@@ -5,6 +5,7 @@ from aidial_sdk.chat_completion.request import Function, StaticFunction, StaticT
 from aidial_sdk.exceptions import InvalidRequestError
 from pydantic import SecretStr
 
+from quickapp.common.tool_allowlist import ToolAllowlist
 from quickapp.config.dial_deployment import DialDeploymentToolConfig
 from quickapp.config.tools.base import (
     JsonTypeEnum,
@@ -169,7 +170,10 @@ def _make_staged_tool(tool_config) -> MagicMock:
 
 def test_provide_openai_tools_hides_quickapps_param_settings():
     [tool] = AgentModule().provide_openai_tools(
-        tools=[_make_staged_tool(COPY_FILE_TOOL_CONFIG)], static_tools=[], deferred_tool_names=[]
+        tools=[_make_staged_tool(COPY_FILE_TOOL_CONFIG)],
+        static_tools=[],
+        deferred_tool_names=[],
+        allowlist=ToolAllowlist(),
     )
 
     source = tool["function"]["parameters"]["properties"]["source"]
@@ -190,9 +194,54 @@ def test_provide_openai_tools_hides_display_on_deployment_tool_default_params():
     )
 
     [tool] = AgentModule().provide_openai_tools(
-        tools=[_make_staged_tool(tool_config)], static_tools=[], deferred_tool_names=[]
+        tools=[_make_staged_tool(tool_config)],
+        static_tools=[],
+        deferred_tool_names=[],
+        allowlist=ToolAllowlist(),
     )
 
     properties = tool["function"]["parameters"]["properties"]
     assert set(properties) == {"query", "attachment_urls"}
     assert all("display" not in param for param in properties.values())
+
+
+def _openai_tool(name: str) -> MagicMock:
+    tool = MagicMock()
+    tool.tool_config = InternalTool(
+        open_ai_tool={
+            "function": {
+                "name": name,
+                "description": "d",
+                "parameters": {"type": "object", "properties": {}},
+            }
+        }
+    )
+    tool.openai_function_name.return_value = name
+    tool.enrich_openai_tool_schema.side_effect = lambda t: t
+    return tool
+
+
+@pytest.mark.parametrize(
+    "allowlist, expected",
+    [
+        (ToolAllowlist(), ["a", "b", "s1", "s2"]),
+        (ToolAllowlist(names=frozenset({"a", "s2"})), ["a", "s2"]),
+    ],
+)
+def test_provide_openai_tools_respects_the_allowlist(allowlist, expected):
+    statics = [
+        StaticTool(type="static_function", static_function=StaticFunction(name=name))
+        for name in ("s1", "s2")
+    ]
+
+    result = AgentModule().provide_openai_tools(
+        tools=[_openai_tool("a"), _openai_tool("b")],
+        static_tools=statics,
+        deferred_tool_names=[],
+        allowlist=allowlist,
+    )
+
+    names = [
+        t["function"]["name"] if "function" in t else t["static_function"]["name"] for t in result
+    ]
+    assert names == expected
