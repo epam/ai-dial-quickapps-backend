@@ -14,6 +14,7 @@ from quickapp.common._di_types import (
 )
 from quickapp.common.dial_request_fields import ORCHESTRATOR_MODEL_KEY
 from quickapp.common.forwarded_headers import extract_x_headers_from_request
+from quickapp.common.tool_allowlist import ToolAllowlist
 from quickapp.config.application import ApplicationConfig
 
 
@@ -42,6 +43,8 @@ class CompletionInputs(BaseModel):
     extra_tools: list[Tool] = Field(default_factory=list)
     # Only a completion request can carry a pick; a configuration request runs on the default.
     orchestrator_model: str | None = None
+    # Never set from an HTTP request: only a delegated task narrows its own run.
+    tool_allowlist: ToolAllowlist = Field(default_factory=ToolAllowlist)
 
     @classmethod
     async def from_request(
