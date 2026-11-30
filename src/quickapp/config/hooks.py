@@ -39,18 +39,19 @@ RefreshConditionConfig = TTLRefreshCondition
 
 
 class HookExecution(StrEnum):
-    SYNC = "sync"
-    ASYNC = "async"
+    BLOCKING = "blocking"
+    BACKGROUND = "background"
 
 
 class _BaseHookConfig(BaseModel):
     event: HookEvent
     execution: HookExecution = Field(
-        default=HookExecution.SYNC,
+        default=HookExecution.BLOCKING,
         description=(
-            "'sync' (default) awaits the hook before the response closes. 'async' runs "
+            "'blocking' (default) awaits the hook before the response closes. 'background' runs "
             "it without delaying the response: its result is discarded and failures are only "
-            "logged; its stage shows the arguments only. Only supported for 'on_completion'."
+            "logged; its stage (shown at the 'debug' stage display level) shows the arguments "
+            "only. Only supported for 'on_completion'."
         ),
     )
     name: str | None = None
@@ -65,11 +66,11 @@ class _BaseHookConfig(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _reject_async_outside_completion(self) -> Self:
-        # Only 'async' is rejected: 'sync' is the default and a dumped config always
+    def _reject_background_outside_completion(self) -> Self:
+        # Only 'background' is rejected: 'blocking' is the default and a dumped config always
         # carries it, so rejecting it would break dump -> validate round trips.
-        if self.execution is HookExecution.ASYNC and self.event is not HookEvent.ON_COMPLETION:
-            raise ValueError("'execution: async' is only supported for event 'on_completion'")
+        if self.execution is HookExecution.BACKGROUND and self.event is not HookEvent.ON_COMPLETION:
+            raise ValueError("'execution: background' is only supported for event 'on_completion'")
         return self
 
 

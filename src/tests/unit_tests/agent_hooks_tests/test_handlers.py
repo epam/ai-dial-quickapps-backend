@@ -1,6 +1,6 @@
 import logging
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -24,7 +24,7 @@ def _tool(function_name: str, content: str = "tool-output") -> MagicMock:
         open_ai_tool=SimpleNamespace(function=SimpleNamespace(name=function_name))
     )
     tool.arun = AsyncMock(return_value=SimpleNamespace(content=content))
-    tool.arun_async_hook = AsyncMock(return_value=SimpleNamespace(content=content))
+    tool.arun_in_background = AsyncMock(return_value=SimpleNamespace(content=content))
     return tool
 
 
@@ -156,25 +156,93 @@ class TestHookHandlerRegistry:
         assert registry.handler_for(_config()) is not registry.handler_for(_config())
 
 
-class TestAsyncExecution:
+class TestBackgroundExecution:
     @pytest.mark.asyncio
-    async def test_async_hook_calls_the_tool_without_a_stage(self) -> None:
+    async def test_background_hook_calls_the_tool_without_a_stage(self) -> None:
         tool = _tool("search")
-        config = _config(event="on_completion", execution="async", arguments={"query": "q"})
+        config = _config(event="on_completion", execution="background", arguments={"query": "q"})
 
         result = await ToolCallHookHandler(config, [tool]).run(_USER_CONTEXT)
 
-        tool.arun_async_hook.assert_awaited_once_with("synthetic_injection_probe", query="q")
+        tool.arun_in_background.assert_awaited_once_with("synthetic_injection_probe", query="q")
         assert result is not None
         assert result.content == "tool-output"
 
     @pytest.mark.asyncio
     async def test_blocking_hook_keeps_the_hidden_debug_stage(self) -> None:
         tool = _tool("search")
-        config = _config(event="on_completion", execution="sync")
+        config = _config(event="on_completion", execution="blocking")
 
         await ToolCallHookHandler(config, [tool]).run(_USER_CONTEXT)
 
         tool.arun.assert_awaited_once_with(
             "synthetic_injection_probe", stage_level=StageDisplayLevel.DEBUG
         )
+
+
+class TestOpenBackgroundStage:
+    def test_opens_the_tool_stage_with_the_rendered_arguments(self) -> None:
+        tool = _tool("search")
+        config = _config(
+            event="on_completion",
+            execution="background",
+            arguments={"query": "${last_user_message.content}"},
+        )
+
+        stage = ToolCallHookHandler(config, [tool]).open_background_stage(_USER_CONTEXT)
+
+        tool.open_background_stage.assert_called_once_with(query="find cats")
+        assert stage is tool.open_background_stage.return_value
+
+    def test_unresolvable_template_gives_no_stage(self, caplog: pytest.LogCaptureFixture) -> None:
+        tool = _tool("search")
+        config = _config(
+            event="on_completion",
+            execution="background",
+            arguments={"q": {"$eval": "last_assistant_message.content"}},
+        )
+
+        with caplog.at_level(logging.WARNING):
+            stage = ToolCallHookHandler(config, [tool]).open_background_stage(_USER_CONTEXT)
+
+        assert stage is None
+        tool.open_background_stage.assert_not_called()
+
+    def test_missing_tool_gives_no_stage(self) -> None:
+        config = _config(event="on_completion", execution="background", tool_name="absent")
+
+        assert (
+            ToolCallHookHandler(config, [_tool("other")]).open_background_stage(_USER_CONTEXT)
+            is None
+        )
+
+    @pytest.mark.asyncio
+    async def test_arguments_are_rendered_once_for_the_stage_and_the_run(self) -> None:
+        tool = _tool("search")
+        config = _config(
+            event="on_completion", execution="background", arguments={"q": "${messages}"}
+        )
+        handler = ToolCallHookHandler(config, [tool])
+
+        with patch(
+            "quickapp.agent_hooks._handlers.render_arguments", return_value={"q": "x"}
+        ) as render:
+            handler.open_background_stage(_USER_CONTEXT)
+            await handler.run(_USER_CONTEXT)
+
+        render.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_a_skipped_hook_is_logged_once(self, caplog: pytest.LogCaptureFixture) -> None:
+        config = _config(
+            event="on_completion",
+            execution="background",
+            arguments={"q": {"$eval": "last_assistant_message.content"}},
+        )
+        handler = ToolCallHookHandler(config, [_tool("search")])
+
+        with caplog.at_level(logging.WARNING):
+            handler.open_background_stage(_USER_CONTEXT)
+            await handler.run(_USER_CONTEXT)
+
+        assert caplog.text.count("skipped") == 1

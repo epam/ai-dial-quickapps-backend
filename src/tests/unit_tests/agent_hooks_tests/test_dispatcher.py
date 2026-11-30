@@ -221,23 +221,23 @@ class TestHooksForAndRunAll:
         handlers["a"].run.assert_not_awaited()
 
 
-class TestOpenAsyncStage:
+class TestOpenBackgroundStage:
     def test_returns_the_handlers_stage(self) -> None:
-        hook = _hook("a", "on_completion", execution="async")
+        hook = _hook("a", "on_completion", execution="background")
         handler = _handler()
         stage = MagicMock()
-        handler.open_async_stage.return_value = stage
+        handler.open_background_stage.return_value = stage
         dispatcher = _dispatcher([hook], {"a": handler})
 
-        assert dispatcher.open_async_stage(hook, _CONTEXT) is stage
+        assert dispatcher.open_background_stage(hook, _CONTEXT) is stage
 
     def test_failure_is_logged_and_returns_none(self, caplog: pytest.LogCaptureFixture) -> None:
-        hook = _hook("a", "on_completion", execution="async")
+        hook = _hook("a", "on_completion", execution="background")
         handler = _handler()
-        handler.open_async_stage.side_effect = RuntimeError("boom")
+        handler.open_background_stage.side_effect = RuntimeError("boom")
         dispatcher = _dispatcher([hook], {"a": handler})
 
         with caplog.at_level(logging.ERROR):
-            assert dispatcher.open_async_stage(hook, _CONTEXT) is None
+            assert dispatcher.open_background_stage(hook, _CONTEXT) is None
 
         assert "Could not open the stage" in caplog.text

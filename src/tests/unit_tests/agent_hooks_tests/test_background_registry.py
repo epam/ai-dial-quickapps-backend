@@ -6,8 +6,11 @@ from typing import Any
 import pytest
 from injector import Injector
 
-from quickapp.agent_hooks._async_hook_settings import AsyncHookSettings
-from quickapp.agent_hooks._async_registry import AsyncHookRegistry, _AsyncHookShutdown
+from quickapp.agent_hooks._background_hook_settings import BackgroundHookSettings
+from quickapp.agent_hooks._background_registry import (
+    BackgroundHookRegistry,
+    _BackgroundHookShutdown,
+)
 from quickapp.agent_hooks.agent_hooks_module import AgentHooksModule
 from quickapp.common.base_finalizer import BaseFinalizer
 from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
@@ -15,9 +18,9 @@ from quickapp.common.request_async_close_registry import RequestAsyncCloseRegist
 
 def _registry(
     max_concurrent: int = 50, grace: float = 30.0, warn: int | None = None
-) -> AsyncHookRegistry:
-    return AsyncHookRegistry(
-        AsyncHookSettings(
+) -> BackgroundHookRegistry:
+    return BackgroundHookRegistry(
+        BackgroundHookSettings(
             max_concurrent=max_concurrent,
             warn_threshold=min(40, max_concurrent - 1) if warn is None else warn,
             shutdown_grace_seconds=grace,
@@ -222,7 +225,7 @@ class TestShutdown:
 
         assert tasks[0].cancelled()
         assert calls == ["closed"]
-        assert "Cancelling 1 async hook group(s)" in caplog.text
+        assert "Cancelling 1 background hook group(s)" in caplog.text
 
     @pytest.mark.asyncio
     async def test_shutdown_initializer_drains_the_registry(self) -> None:
@@ -232,7 +235,7 @@ class TestShutdown:
         registry.start([("stuck", _wait_for(asyncio.Event()))], close_registry)
         await close_registry.aclose_all()
 
-        await _AsyncHookShutdown(registry).finalize()
+        await _BackgroundHookShutdown(registry).finalize()
 
         assert calls == ["closed"]
 
@@ -241,12 +244,12 @@ class TestWiring:
     def test_registry_is_one_shared_instance(self) -> None:
         injector = Injector([AgentHooksModule()])
 
-        assert injector.get(AsyncHookRegistry) is injector.get(AsyncHookRegistry)
+        assert injector.get(BackgroundHookRegistry) is injector.get(BackgroundHookRegistry)
 
     @pytest.mark.asyncio
     async def test_finalizers_resolve_through_di_and_drain_the_registry(self) -> None:
         injector = Injector([AgentHooksModule()])
-        registry = injector.get(AsyncHookRegistry)
+        registry = injector.get(BackgroundHookRegistry)
         calls: list[str] = []
         close_registry = _close_registry(calls)
         registry.start([("a", _wait_for(asyncio.Event()))], close_registry)
@@ -257,7 +260,7 @@ class TestWiring:
         for initializer in initializers:
             await initializer.finalize()
 
-        assert any(isinstance(i, _AsyncHookShutdown) for i in initializers)
+        assert any(isinstance(i, _BackgroundHookShutdown) for i in initializers)
         assert calls == ["closed"]
 
 
