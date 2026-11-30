@@ -210,16 +210,36 @@ class TestBackgroundStages:
         stage.__exit__.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_no_stage_for_a_rejected_hook_or_when_the_tool_shows_none(self) -> None:
-        h = _Harness([_completion("a", "background"), _completion("b", "background")])
-        h.registry.start.return_value = StartResult(tasks=[], rejected=["a"])
+    async def test_no_stage_is_deferred_when_the_tool_shows_none(self) -> None:
+        h = _Harness([_completion("a", "background")])
         h.dispatcher.open_background_stage.return_value = None
 
         await h.runner.run(iteration_count=1, total_tool_calls=0)
 
-        # Only "b" was started, so only it is asked for a stage; none was opened.
-        assert h.dispatcher.open_background_stage.call_count == 1
+        h.dispatcher.open_background_stage.assert_called_once()
         h.stage_close_registry.defer_close.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_only_started_hooks_get_a_stage(self) -> None:
+        h = _Harness([_completion("a", "background"), _completion("b", "background")])
+        h.registry.start.return_value = StartResult(tasks=[], rejected=[0])
+
+        await h.runner.run(iteration_count=1, total_tool_calls=0)
+
+        opened = [c.args[0].name for c in h.dispatcher.open_background_stage.call_args_list]
+        assert opened == ["b"]
+
+    @pytest.mark.asyncio
+    async def test_same_named_hooks_are_told_apart_by_position(self) -> None:
+        h = _Harness([_completion("save", "background"), _completion("save", "background")])
+        h.registry.start.return_value = StartResult(tasks=[], rejected=[1])
+
+        await h.runner.run(iteration_count=1, total_tool_calls=0)
+
+        opened = [c.args[0] for c in h.dispatcher.open_background_stage.call_args_list]
+        assert len(opened) == 1
+        assert opened[0] is h.dispatcher.hooks_for(HookEvent.ON_COMPLETION)[0]
+        h.choice.create_stage.assert_called_once_with("Hook save")
 
 
 class TestSplitByExecution:
@@ -236,7 +256,7 @@ class TestRejectedHooks:
     @pytest.mark.asyncio
     async def test_rejected_hook_is_shown_as_a_failed_stage(self) -> None:
         h = _Harness([_completion("bg", "background")])
-        h.registry.start.return_value = StartResult(tasks=[], rejected=["bg"])
+        h.registry.start.return_value = StartResult(tasks=[], rejected=[0])
 
         await h.runner.run(iteration_count=1, total_tool_calls=0)
 
@@ -247,7 +267,7 @@ class TestRejectedHooks:
     @pytest.mark.asyncio
     async def test_stage_failure_does_not_fail_the_run_or_skip_blocking_hooks(self) -> None:
         h = _Harness([_completion("bg", "background"), _completion("inline")])
-        h.registry.start.return_value = StartResult(tasks=[], rejected=["bg"])
+        h.registry.start.return_value = StartResult(tasks=[], rejected=[0])
         h.choice.create_stage.side_effect = RuntimeError("closed choice")
 
         await h.runner.run(iteration_count=1, total_tool_calls=0)
