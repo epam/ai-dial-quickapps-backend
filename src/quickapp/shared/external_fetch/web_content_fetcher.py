@@ -1,7 +1,7 @@
 """Fetch + scheme-classify helper for the built-in ``internal_web_fetch`` tool.
 
-Wraps :class:`ExternalUrlFetcher` with URL-scheme classification and a
-request-scoped fetch cache. It raises only domain errors — its own
+Wraps :class:`ExternalUrlFetcher` with URL-scheme classification. The fetcher
+owns the request-scoped cache. It raises only domain errors — its own
 :class:`WebContentFetchError`, or the fetcher's ``ExternalFetchError`` /
 ``ExternalFetchDisabledError`` — leaving the tool to translate them into its
 parameter-error shape.
@@ -25,15 +25,13 @@ class WebContentFetcher:
 
     Reuses the egress policy of :class:`ExternalUrlFetcher` (admin switch,
     per-app opt-out, host allowlist, SSRF guard, size / redirect / timeout caps)
-    verbatim; adds scheme classification and a per-request fetch cache.
+    verbatim; adds scheme classification. Fetch caching belongs to the shared
+    external fetcher.
     """
 
     def __init__(self, external_fetcher: ExternalUrlFetcher, dial_settings: DialSettings) -> None:
         self.__external_fetcher = external_fetcher
         self.__dial_url = dial_settings.url
-        # Request-scoped (this class is bound request-scoped) so a re-call for the
-        # same URL within one request does not re-download.
-        self.__fetched_by_url: dict[str, FetchedBytes] = {}
 
     async def fetch_external(self, url: str) -> FetchedBytes:
         """Classify ``url`` and fetch it, caching successful fetches per request.
@@ -54,9 +52,4 @@ class WebContentFetcher:
                 "Only http(s) URLs can be fetched."
             )
 
-        cached = self.__fetched_by_url.get(url)
-        if cached is not None:
-            return cached
-        fetched = await self.__external_fetcher.fetch(url)
-        self.__fetched_by_url[url] = fetched
-        return fetched
+        return await self.__external_fetcher.fetch(url)
