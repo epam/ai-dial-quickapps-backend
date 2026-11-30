@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 from injector import inject
 
 from quickapp.agent_hooks._hook_tool_registry import HookToolRegistry
+from quickapp.common.base_stage_wrapper import BaseStageWrapper
 from quickapp.common.hook_context.context import HookContext, HookResult
 from quickapp.common.hook_context.templating import TemplateResolutionError, render_arguments
 from quickapp.common.staged_base_tool import StagedBaseTool
@@ -36,11 +37,25 @@ class HookHandler(ABC):
     @abstractmethod
     async def run(self, context: HookContext) -> HookResult | None: ...
 
+    def open_async_stage(self, context: HookContext) -> BaseStageWrapper | None:
+        """Open the stage shown for an ``async`` run of this hook; ``None`` for no stage."""
+        return None
+
 
 class ToolCallHookHandler(HookHandler):
     def __init__(self, config: ToolCallHookConfig, tools: list[StagedBaseTool]) -> None:
         self._config = config
         self._tools = build_staged_tool_index(tools)
+
+    def open_async_stage(self, context: HookContext) -> BaseStageWrapper | None:
+        try:
+            rendered = render_arguments(self._config.arguments, context)
+        except TemplateResolutionError:
+            return None  # run() logs the skipped hook
+        tool = find_staged_tool(
+            self._tools, resolve_hook_tool_name(self._config), logger, "ToolCallHookHandler"
+        )
+        return tool.open_async_stage(**rendered) if tool is not None else None
 
     async def run(self, context: HookContext) -> HookResult | None:
         hook_name = hook_display_name(self._config)
@@ -55,9 +70,9 @@ class ToolCallHookHandler(HookHandler):
         if tool is None:
             return None
 
-        if self._config.execution is HookExecution.BACKGROUND:
+        if self._config.execution is HookExecution.ASYNC:
             # The single stage-less call: it may run after the response closed.
-            result = await tool.arun_in_background(_PROBE_CALL_ID, **rendered)
+            result = await tool.arun_async_hook(_PROBE_CALL_ID, **rendered)
         else:
             result = await tool.arun(
                 _PROBE_CALL_ID, stage_level=StageDisplayLevel.DEBUG, **rendered

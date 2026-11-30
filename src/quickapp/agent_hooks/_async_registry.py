@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from injector import inject
 from pydantic import BaseModel, ConfigDict
 
-from quickapp.agent_hooks._background_hook_settings import BackgroundHookSettings
+from quickapp.agent_hooks._async_hook_settings import AsyncHookSettings
 from quickapp.common.base_finalizer import BaseFinalizer
 from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
 
@@ -15,7 +15,7 @@ HookJob = tuple[str, Coroutine[object, object, object]]
 
 
 class StartResult(BaseModel):
-    """Outcome of ``BackgroundHookRegistry.start``: the running tasks and the rejected hook names."""
+    """Outcome of ``AsyncHookRegistry.start``: the running tasks and the rejected hook names."""
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
@@ -24,14 +24,14 @@ class StartResult(BaseModel):
 
 
 @inject
-class BackgroundHookRegistry:
-    """Application-scoped owner of ``background`` hooks that outlive their request.
+class AsyncHookRegistry:
+    """Application-scoped owner of ``async`` hooks that outlive their request.
 
     Bounds how many run at once, keeps them referenced until done, runs the request's teardown
     (``RequestAsyncCloseRegistry``) once its hooks are finished, and drains them on shutdown.
     """
 
-    def __init__(self, settings: BackgroundHookSettings) -> None:
+    def __init__(self, settings: AsyncHookSettings) -> None:
         self._settings = settings
         self._hook_tasks: set[asyncio.Task[object]] = set()
         self._supervisors: set[asyncio.Task[None]] = set()
@@ -52,12 +52,12 @@ class BackgroundHookRegistry:
         release = close_registry.hand_off()
         tasks: list[asyncio.Task[object]] = []
         for name, coroutine in accepted:
-            task = asyncio.create_task(coroutine, name=f"background-hook:{name}")
+            task = asyncio.create_task(coroutine, name=f"async-hook:{name}")
             self._hook_tasks.add(task)
             task.add_done_callback(self._hook_tasks.discard)
             tasks.append(task)
 
-        supervisor = asyncio.create_task(self._supervise(tasks, release), name="background-hooks")
+        supervisor = asyncio.create_task(self._supervise(tasks, release), name="async-hooks")
         self._supervisors.add(supervisor)
         supervisor.add_done_callback(self._supervisors.discard)
         return StartResult(tasks=tasks, rejected=rejected)
@@ -74,7 +74,7 @@ class BackgroundHookRegistry:
                 coroutine.close()
                 rejected.append(name)
                 logger.error(
-                    "Background hook %r rejected: %d already running (limit %d)",
+                    "Async hook %r rejected: %d already running (limit %d)",
                     name,
                     running,
                     limit,
@@ -84,7 +84,7 @@ class BackgroundHookRegistry:
             accepted.append((name, coroutine))
             if running > threshold:
                 logger.warning(
-                    "Background hook pool is filling up: %d running after starting %r "
+                    "Async hook pool is filling up: %d running after starting %r "
                     "(warning threshold %d, limit %d)",
                     running,
                     name,
@@ -114,9 +114,7 @@ class BackgroundHookRegistry:
         logged = False
         while pending := {task for task in self._supervisors if not task.done()}:
             if not logged:
-                logger.info(
-                    "Draining %d background hook group(s), up to %.0fs", len(pending), grace
-                )
+                logger.info("Draining %d async hook group(s), up to %.0fs", len(pending), grace)
                 logged = True
             remaining = deadline - loop.time()
             if remaining <= 0:
@@ -126,7 +124,7 @@ class BackgroundHookRegistry:
         unfinished = {task for task in self._supervisors if not task.done()}
         if unfinished:
             logger.warning(
-                "Cancelling %d background hook group(s) that did not finish in time",
+                "Cancelling %d async hook group(s) that did not finish in time",
                 len(unfinished),
             )
             for task in unfinished:
@@ -135,10 +133,10 @@ class BackgroundHookRegistry:
 
 
 @inject
-class _BackgroundHookShutdown(BaseFinalizer):
-    """Drains background hooks when the application stops."""
+class _AsyncHookShutdown(BaseFinalizer):
+    """Drains async hooks when the application stops."""
 
-    def __init__(self, registry: BackgroundHookRegistry) -> None:
+    def __init__(self, registry: AsyncHookRegistry) -> None:
         self._registry = registry
 
     async def finalize(self) -> None:

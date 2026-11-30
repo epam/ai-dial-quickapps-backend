@@ -4,11 +4,8 @@ from fastapi_injector import request_scope
 from injector import Binder, Module, ProviderOf, multiprovider, singleton
 
 from quickapp.agent_hooks._agent_hooks_context import _AgentHooksContext
-from quickapp.agent_hooks._background_hook_settings import BackgroundHookSettings
-from quickapp.agent_hooks._background_registry import (
-    BackgroundHookRegistry,
-    _BackgroundHookShutdown,
-)
+from quickapp.agent_hooks._async_hook_settings import AsyncHookSettings
+from quickapp.agent_hooks._async_registry import AsyncHookRegistry, _AsyncHookShutdown
 from quickapp.agent_hooks._completion_runner import _CompletionHookRunner
 from quickapp.agent_hooks._config_driven_hooks import _ConfigDrivenToolCallHook
 from quickapp.agent_hooks._context_factory import HookContextFactory
@@ -35,8 +32,8 @@ class AgentHooksModule(Module):
         binder.bind(HookHandlerRegistry, to=HookHandlerRegistry, scope=request_scope)
         binder.bind(HookDispatcher, to=HookDispatcher, scope=request_scope)
         binder.bind(_CompletionHookRunner, to=_CompletionHookRunner, scope=request_scope)
-        binder.bind(BackgroundHookSettings, to=BackgroundHookSettings, scope=singleton)
-        binder.bind(BackgroundHookRegistry, to=BackgroundHookRegistry, scope=singleton)
+        binder.bind(AsyncHookSettings, to=AsyncHookSettings, scope=singleton)
+        binder.bind(AsyncHookRegistry, to=AsyncHookRegistry, scope=singleton)
 
     @multiprovider
     def _provide_messages_transformers(
@@ -61,7 +58,7 @@ class AgentHooksModule(Module):
         return [runner]
 
     @multiprovider
-    def _provide_finalizers(self, shutdown: _BackgroundHookShutdown) -> list[BaseFinalizer]:
+    def _provide_finalizers(self, shutdown: _AsyncHookShutdown) -> list[BaseFinalizer]:
         return [shutdown]
 
     @multiprovider
