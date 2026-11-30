@@ -1,11 +1,11 @@
-# Design: Background (Non-Blocking) Hooks
+# Design: Async (Non-Sync) Hooks
 
 - **Status:** Implemented
 - **Issue:** [#616](https://github.com/epam/ai-dial-quickapps-backend/issues/616)
-- **User-facing:** [CONFIGURATION - Hooks](../../CONFIGURATION.md#hooks-configuration) / [Hooks guide: background hooks](../hooks.md#background-hooks)
+- **User-facing:** [CONFIGURATION - Hooks](../../CONFIGURATION.md#hooks-configuration) / [Hooks guide: async hooks](../hooks.md#async-hooks)
 - **Dependencies:**
   - [Hook Context, Parameter Templating, and Lifecycle Events](hook_context_and_lifecycle_events.md) — this is its
-    "Phase 2: background execution"
+    "Phase 2: async execution"
 
 ## Problem Statement
 
@@ -28,17 +28,17 @@ problem to every tool author and does not help with third-party MCP or REST tool
 - The save keeps working after the user's stream has closed, including when the hook calls a DIAL application
   (which itself calls tools).
 - Failures and timeouts never reach the user.
-- Background work is bounded: concurrency, lifetime, and behaviour on shutdown are defined.
+- Async work is bounded: concurrency, lifetime, and behaviour on shutdown are defined.
 - Default behaviour (`execution` omitted) is unchanged.
 
 ## Use Cases
 
 ### UC-1: Memory save after the answer
 
-**Trigger:** An `on_completion` hook with `execution: background` calls the memory `save` tool.
+**Trigger:** An `on_completion` hook with `execution: async` calls the memory `save` tool.
 **Behavior:** The call is started and accepted by DIAL Core before the response closes; the response then closes
 without waiting for the save to finish.
-**Outcome:** The save completes in the background; a failure is only logged. A save that finishes within the hold
+**Outcome:** The save completes asynchronously; a failure is only logged. A save that finishes within the hold
 period adds no more than its run time; a slower one holds the stream open for the whole hold period (3 s by
 default) after the answer, which is the normal case for a long save.
 
@@ -78,38 +78,38 @@ Conclusions:
 2. The call must be **accepted by Core before the response closes**.
 3. A 401 on the result return can happen and must not be treated as a failure of the work.
 4. Detached work that creates stages writes into the already-closed choice (`Trying to create stage to a
-   closed choice`); a background hook therefore runs [without any stage](#6-no-ui-no-interaction-a-stage-less-call).
+   closed choice`); a async hook therefore runs [without any stage](#6-no-ui-no-interaction-a-stage-less-call).
 
 ## Proposed Design
 
 ### 1. Configuration shape
 
-`execution: blocking | background`, a `StrEnum` (`HookExecution`) on the hook, default `blocking`, valid only for
+`execution: sync | async`, a `StrEnum` (`HookExecution`) on the hook, default `sync`, valid only for
 `on_completion`. This is the shape the parent design prescribes ([Schema evolution
 rule 1](hook_context_and_lifecycle_events.md#schema-evolution-rules): a closed set of values is an enum, never a
 `bool`); a later mode (for example a durable queue) becomes a new member instead of a breaking change.
 
-The manifest validator rejects `execution: background` on `on_request_start`, because a background hook cannot
-inject its result into the current request. `execution: blocking` is accepted on every event: it is the default,
+The manifest validator rejects `execution: async` on `on_request_start`, because a async hook cannot
+inject its result into the current request. `execution: sync` is accepted on every event: it is the default,
 and a dumped config always carries it, so rejecting it would break dump → validate round trips. (The parent
-design says explicitly setting the field on `on_request_start` is an error; that is relaxed for `blocking`
+design says explicitly setting the field on `on_request_start` is an error; that is relaxed for `sync`
 only.) The validator lives on the base hook config, so a future hook `kind` inherits it.
 
 ### 2. Keeping the response open until Core has the call
 
-The response must not close before every background hook's call has reached Core (conclusion 2). Core exposes no
+The response must not close before every async hook's call has reached Core (conclusion 2). Core exposes no
 "accepted" signal, so this has to be inferred.
 
 | Option | Notes |
 |---|---|
 | Response headers as the signal | Rejected for MCP: **measured** — through Core the headers of a slow `tools/call` arrive only when the tool finishes (9.2 s for an 8 s tool), although the MCP server itself sends them immediately. Core buffers them, so the signal arrives too late to be useful. Deployment tools (first streamed chunk) may behave differently; not verified |
-| Capped wait | After starting the background hooks, wait until they all finish **or** a hold period expires (3 s by default), whichever comes first. A fast hook adds no delay; a slow one adds at most the hold period; the hooks are not cancelled |
+| Capped wait | After starting the async hooks, wait until they all finish **or** a hold period expires (3 s by default), whichever comes first. A fast hook adds no delay; a slow one adds at most the hold period; the hooks are not cancelled |
 | Fixed delay | Always wait the full period. Rejected: adds delay even for fast hooks |
 | Change in Core | Flush headers immediately on proxied calls, or expose an accepted indicator. Rejected for now: needs a Core change this feature does not otherwise need |
 
-**Decision:** capped wait. All background hooks are started first and awaited together, so with several hooks
-the delay is at most one hold period, not one per hook. The period is the `BACKGROUND_HOOKS_RESPONSE_HOLD_SECONDS` setting
-(default 3 s), and it is measured from the moment the hooks start, so blocking hooks that run meanwhile eat into it
+**Decision:** capped wait. All async hooks are started first and awaited together, so with several hooks
+the delay is at most one hold period, not one per hook. The period is the `ASYNC_HOOKS_RESPONSE_HOLD_SECONDS` setting
+(default 3 s), and it is measured from the moment the hooks start, so sync hooks that run meanwhile eat into it
 rather than adding to it. It is still a timing assumption: on a Core slower than the hold period the call can
 reach Core after the response closed and fail with 401 (logged, never shown to the user). A signal for deployment
 tools can be added later as an early exit without changing the manifest.
@@ -120,12 +120,12 @@ Follows the parent design's Phasing rule 4. `HookDispatcher` knows nothing about
 (timeout and failure isolation) applies to any mode, and `run_all` runs a list of hooks in order.
 `_CompletionHookRunner`, the `on_completion` seam, splits the event's hooks:
 
-1. For each `background` hook, `dispatcher.run_hook(hook, context)` is created as a coroutine (nothing runs yet).
-2. The coroutines go to the `BackgroundHookRegistry` (§4), which starts them as tasks.
-3. The `blocking` hooks run in manifest order through `run_all`.
-4. The runner waits for the background hooks for what is left of the hold period (§2).
+1. For each `async` hook, `dispatcher.run_hook(hook, context)` is created as a coroutine (nothing runs yet).
+2. The coroutines go to the `AsyncHookRegistry` (§4), which starts them as tasks.
+3. The `sync` hooks run in manifest order through `run_all`.
+4. The runner waits for the async hooks for what is left of the hold period (§2).
 
-Background hooks therefore start before blocking ones and overlap with them, so their calls reach Core while the
+Async hooks therefore start before sync ones and overlap with them, so their calls reach Core while the
 per-request key is certainly valid.
 
 **Lookup timing.** `HookDispatcher.prepare_hook` resolves the hook's handler and tools synchronously, inside the
@@ -139,17 +139,17 @@ afterwards.
 
 ### 4. Ownership of the work and of the request's teardown
 
-`BackgroundHookRegistry` is application-scoped (singleton). Per request it receives the hook coroutines and the
+`AsyncHookRegistry` is application-scoped (singleton). Per request it receives the hook coroutines and the
 request's `RequestAsyncCloseRegistry`:
 
-- **Bounded concurrency.** At most `BACKGROUND_HOOKS_MAX_CONCURRENT` (default 50) hooks run per process. A hook
+- **Bounded concurrency.** At most `ASYNC_HOOKS_MAX_CONCURRENT` (default 50) hooks run per process. A hook
   that does not fit is rejected: an ERROR is logged and the runner shows a failed stage for it while the response
   is still open (dropping protects the process, and the user can see the loss). Above
-  `BACKGROUND_HOOKS_WARN_THRESHOLD` (default 40, below the limit) each newly started hook is logged with a warning,
+  `ASYNC_HOOKS_WARN_THRESHOLD` (default 40, below the limit) each newly started hook is logged with a warning,
   an early signal to raise the limit. If nothing is accepted, the teardown stays with the request.
 - **Hand-off of teardown.** `RequestAsyncCloseRegistry` counts shares of the teardown. The request holds one;
   `hand_off()` takes one more and returns a callable that releases it (once). The closers run when the *last* share
-  is released, whether that is the request's `aclose_all()` or the background registry's release after the request's
+  is released, whether that is the request's `aclose_all()` or the async registry's release after the request's
   hooks finished (or failed, or were cancelled), so per-request MCP sessions stay open exactly as long as a hook
   uses them. Their extra lifetime is bounded by the hook's `timeout_seconds`.
 - **Strong references.** The registry keeps the tasks, so they are not garbage-collected.
@@ -162,23 +162,25 @@ manifest.
 ### 5. Shutdown
 
 A `shutdown` initializer (the counterpart of the existing `startup` ones, run from the application lifespan)
-calls `BackgroundHookRegistry.shutdown()`: wait up to `BACKGROUND_HOOKS_SHUTDOWN_GRACE_SECONDS` (default 30) for
+calls `AsyncHookRegistry.shutdown()`: wait up to `ASYNC_HOOKS_SHUTDOWN_GRACE_SECONDS` (default 30) for
 running hooks, then cancel the rest and log how many. The teardown of each request still runs after a
 cancellation, so MCP sessions are closed. A hard kill (SIGKILL, crash) still loses pending hooks: saves are
 best-effort, and a durable queue is out of scope.
 
 ### 6. No UI, no interaction: a stage-less call
 
-The parent design's single change point is `ToolCallHookHandler`. For a `background` hook it calls
-`tool.arun_in_background(...)` instead of the hidden DEBUG-stage call. This is a separate method rather than a
-flag on `arun`, so a tool argument can never collide with a control parameter. `arun_in_background`:
+The parent design's single change point is `ToolCallHookHandler`. For a `async` hook it calls
+`tool.arun_async_hook(...)` instead of the hidden DEBUG-stage call. This is a separate method rather than a
+flag on `arun`, so a tool argument can never collide with a control parameter. `arun_async_hook`:
 
-- builds **no stage**, not even an error stage, so nothing touches the response choice (which may be closed). The
-  one exception is outside the call: a hook rejected over the concurrency limit gets a failed stage, created by the
-  runner while the response is still open (§4). A
+- builds **no stage**, not even an error stage, so nothing touches the response choice (which may be closed).
+  The stages around the call are created by the runner while the response is still open: a marker stage per
+  started hook (tool name and arguments, "running asynchronously"; opened at start, closed just before the
+  response closes, never updated afterwards) and a failed stage for a hook rejected over the concurrency limit
+  (§4). A
   DIAL deployment tool called without a stage has no parent stage, so its nested-application stage deltas have no
   destination on the outer choice either;
-- sets a context flag (`is_background_execution()`) for the duration of the call. `InteractiveLoginService`
+- sets a context flag (`is_async_execution()`) for the duration of the call. `InteractiveLoginService`
   returns `NO_CHANNEL` while it is set, so a 401 or an external-service sign-in challenge never opens an
   interactive prompt on a request that has ended, and never retries the tool call (which would run a save twice).
 
@@ -187,8 +189,8 @@ request.
 
 ### 7. Failure handling
 
-A background hook never fails the request and its result is discarded. Failures and timeouts are logged by the
-same two places as for a blocking hook: the tool layer's single `Tool call failed` warning (type and duration, no
+A async hook never fails the request and its result is discarded. Failures and timeouts are logged by the
+same two places as for a sync hook: the tool layer's single `Tool call failed` warning (type and duration, no
 body or arguments) and `run_hook`'s timeout/exception lines. A 401 on the result return after the work was
 accepted (conclusion 3) is therefore logged at warning level with the rest of the failures; the work may have
 completed, so the line is not proof of loss. Logs carry metadata only (hook name, event, elapsed, outcome), per
@@ -213,11 +215,11 @@ choice's `with` block, so the guards cannot fire and are not part of this change
 
 ## Known Risks
 
-- **Loss over the concurrency limit.** A background hook that does not fit under
-  `BACKGROUND_HOOKS_MAX_CONCURRENT` is not run, and whatever it should have written (for example a memory) is lost.
+- **Loss over the concurrency limit.** A async hook that does not fit under
+  `ASYNC_HOOKS_MAX_CONCURRENT` is not run, and whatever it should have written (for example a memory) is lost.
   It is now visible: an ERROR in the logs and a failed stage for the user, and the warning threshold gives an early
   signal. Size the limit for peak load and alert on the warning. Possible follow-ups: queue instead of reject, or
-  fall back to running the hook as `blocking`.
+  fall back to running the hook as `sync`.
 - **Dependence on Core's key behaviour.** The design relies on an observed, undocumented behaviour: Core issues the
   child key for a hook's call only while the user's request is still open (see the experiment above). Holding the
   response open for a few seconds is how we make sure the call arrives in time. Core may change this, and on a slow
@@ -226,8 +228,8 @@ choice's `with` block, so the guards cannot fire and are not part of this change
 
 ## Out of Scope
 
-- **Background `on_request_start` hooks.** Needs a rule for injecting a late result; deferred.
-- **Retries and persistence of background hooks** (a durable queue). Saves are best-effort; a queue is a
+- **Async `on_request_start` hooks.** Needs a rule for injecting a late result; deferred.
+- **Retries and persistence of async hooks** (a durable queue). Saves are best-effort; a queue is a
   separate system.
 - **Separate session per hook.** See §4.
 - **Per-app concurrency limit.** One global limit protects the process; per-app limits can be added.
@@ -238,7 +240,7 @@ choice's `with` block, so the guards cannot fire and are not part of this change
 {
   "kind": "tool_call",
   "event": "on_completion",
-  "execution": "background",
+  "execution": "async",
   "timeout_seconds": 120,
   "toolset_name": "dial-llm-wiki-memory",
   "tool_name": "save",
@@ -255,24 +257,24 @@ choice's `with` block, so the guards cannot fire and are not part of this change
 
 ### Breaking changes
 
-None. `execution` defaults to `blocking`.
+None. `execution` defaults to `sync`.
 
 ### Non-breaking changes
 
-Manifests that set `execution: background` on `on_request_start` are rejected when loaded. The field is new, so
+Manifests that set `execution: async` on `on_request_start` are rejected when loaded. The field is new, so
 no existing manifest is affected.
 
 ## Summary of Changes
 
 - **Config:** `HookExecution` enum and `execution` on the hook config; validator on the base config
-  (`background` only for `on_completion`).
-- **`_CompletionHookRunner`:** split blocking / background, start background hooks via the registry, hold-period wait.
+  (`async` only for `on_completion`).
+- **`_CompletionHookRunner`:** split sync / async, start async hooks via the registry, hold-period wait.
 - **`HookDispatcher`:** mode-agnostic; gains `hooks_for`, `run_all`.
-- **`ToolCallHookHandler` / `StagedBaseTool.arun`:** stage-less `arun_in_background` call.
-- **`InteractiveLoginService`:** no prompt while the background flag is set.
-- **`BackgroundHookRegistry` (new, singleton):** bounded concurrency, hand-off of teardown, drain on shutdown.
+- **`ToolCallHookHandler` / `StagedBaseTool.arun`:** stage-less `arun_async_hook` call.
+- **`InteractiveLoginService`:** no prompt while the async flag is set.
+- **`AsyncHookRegistry` (new, singleton):** bounded concurrency, hand-off of teardown, drain on shutdown.
 - **`RequestAsyncCloseRegistry`:** share-counted teardown, `hand_off()`.
-- **Settings (env):** `BACKGROUND_HOOKS_MAX_CONCURRENT`, `BACKGROUND_HOOKS_RESPONSE_HOLD_SECONDS`,
-  `BACKGROUND_HOOKS_SHUTDOWN_GRACE_SECONDS`.
+- **Settings (env):** `ASYNC_HOOKS_MAX_CONCURRENT`, `ASYNC_HOOKS_RESPONSE_HOLD_SECONDS`,
+  `ASYNC_HOOKS_SHUTDOWN_GRACE_SECONDS`.
 - **Lifespan:** `shutdown` initializer type.
 - **Docs:** `docs/hooks.md`, `CONFIGURATION.md`, JSON schema (`make dump_app_schema`).

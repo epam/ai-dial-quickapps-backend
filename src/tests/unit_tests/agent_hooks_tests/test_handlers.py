@@ -24,7 +24,7 @@ def _tool(function_name: str, content: str = "tool-output") -> MagicMock:
         open_ai_tool=SimpleNamespace(function=SimpleNamespace(name=function_name))
     )
     tool.arun = AsyncMock(return_value=SimpleNamespace(content=content))
-    tool.arun_in_background = AsyncMock(return_value=SimpleNamespace(content=content))
+    tool.arun_async_hook = AsyncMock(return_value=SimpleNamespace(content=content))
     return tool
 
 
@@ -156,22 +156,22 @@ class TestHookHandlerRegistry:
         assert registry.handler_for(_config()) is not registry.handler_for(_config())
 
 
-class TestBackgroundExecution:
+class TestAsyncExecution:
     @pytest.mark.asyncio
-    async def test_background_hook_calls_the_tool_without_a_stage(self) -> None:
+    async def test_async_hook_calls_the_tool_without_a_stage(self) -> None:
         tool = _tool("search")
-        config = _config(event="on_completion", execution="background", arguments={"query": "q"})
+        config = _config(event="on_completion", execution="async", arguments={"query": "q"})
 
         result = await ToolCallHookHandler(config, [tool]).run(_USER_CONTEXT)
 
-        tool.arun_in_background.assert_awaited_once_with("synthetic_injection_probe", query="q")
+        tool.arun_async_hook.assert_awaited_once_with("synthetic_injection_probe", query="q")
         assert result is not None
         assert result.content == "tool-output"
 
     @pytest.mark.asyncio
     async def test_blocking_hook_keeps_the_hidden_debug_stage(self) -> None:
         tool = _tool("search")
-        config = _config(event="on_completion", execution="blocking")
+        config = _config(event="on_completion", execution="sync")
 
         await ToolCallHookHandler(config, [tool]).run(_USER_CONTEXT)
 

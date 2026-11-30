@@ -9,7 +9,7 @@ from aidial_sdk.chat_completion import Attachment, Status
 from injector import AssistedBuilder
 
 from quickapp.common import StagedBaseTool, ToolCallResult
-from quickapp.common.background_execution import is_background_execution
+from quickapp.common.async_execution import is_async_execution
 from quickapp.common.base_stage_wrapper import BaseStageWrapper
 from quickapp.common.chat_completion_stream.adopted_tool_stage import AdoptedToolStage
 from quickapp.common.exceptions import FallbackAgentStopException
@@ -590,15 +590,15 @@ async def test_tool_parameter_named_background_reaches_the_tool(
         return_value=ToolCallResult(content="ok", content_type="text/plain"),
     ) as run:
         await tool.arun("call-id", background="transparent")
-        await tool.arun_in_background("call-id", background="transparent")
+        await tool.arun_async_hook("call-id", background="transparent")
 
     assert [c.kwargs["background"] for c in run.call_args_list] == ["transparent"] * 2
-    assert not is_background_execution()
+    assert not is_async_execution()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("display_level", [StageDisplayLevel.DEBUG, StageDisplayLevel.INFO])
-async def test_background_call_never_builds_a_stage(mock_stage_wrapper_factory, display_level):
+async def test_async_call_never_builds_a_stage(mock_stage_wrapper_factory, display_level):
     tool = CustomTestStagedBaseTool(
         stage_wrapper_builder=mock_stage_wrapper_factory,
         tool_config=_make_tool_config(),
@@ -606,14 +606,14 @@ async def test_background_call_never_builds_a_stage(mock_stage_wrapper_factory, 
         stage_display_level=display_level,
     )
 
-    result = await tool.arun_in_background("call-id")
+    result = await tool.arun_async_hook("call-id")
 
     mock_stage_wrapper_factory.build.assert_not_called()
     assert result.content == "response content"
 
 
 @pytest.mark.asyncio
-async def test_background_call_failure_gets_no_error_stage_and_returns_fallback(
+async def test_async_call_failure_gets_no_error_stage_and_returns_fallback(
     mock_stage_wrapper_factory,
 ):
     tool = FailingTestTool(
@@ -624,19 +624,19 @@ async def test_background_call_failure_gets_no_error_stage_and_returns_fallback(
         stage_display_level=StageDisplayLevel.DEBUG,
     )
 
-    result = await tool.arun_in_background("call-id")
+    result = await tool.arun_async_hook("call-id")
 
     mock_stage_wrapper_factory.build.assert_not_called()
     assert result.tool_call_id == "call-id"
 
 
 @pytest.mark.asyncio
-async def test_background_call_marks_the_context_only_while_it_runs(mock_stage_wrapper_factory):
+async def test_async_call_marks_the_context_only_while_it_runs(mock_stage_wrapper_factory):
     seen: list[bool] = []
 
     class _Probe(CustomTestStagedBaseTool):
         async def _run_in_stage_async(self, stage_wrapper, tool_call_id, *args, **kwargs):
-            seen.append(is_background_execution())
+            seen.append(is_async_execution())
             return await super()._run_in_stage_async(stage_wrapper, tool_call_id, *args, **kwargs)
 
     tool = _Probe(
@@ -645,8 +645,8 @@ async def test_background_call_marks_the_context_only_while_it_runs(mock_stage_w
         perf_timer=Mock(),
     )
 
-    await tool.arun_in_background("call-id")
+    await tool.arun_async_hook("call-id")
     await tool.arun("call-id")
 
     assert seen == [True, False]
-    assert is_background_execution() is False
+    assert is_async_execution() is False

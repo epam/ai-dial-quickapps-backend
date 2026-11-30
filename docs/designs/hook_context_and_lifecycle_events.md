@@ -3,8 +3,8 @@
 - **Status:** Implemented
 - **Graduated:** out of preview, stable since [PR#693](https://github.com/epam/ai-dial-quickapps-backend/pull/693)
 - **User-facing:** [CONFIGURATION - Hooks](../../CONFIGURATION.md#hooks-configuration) / [Hooks guide](../hooks.md)
-- **Phases:** Phase 1 (this iteration, specified in detail) and Phase 2 (background execution —
-  implemented, see [Background hooks](background_hooks.md); a hook-level `condition` and role-filtered message
+- **Phases:** Phase 1 (this iteration, specified in detail) and Phase 2 (async execution —
+  implemented, see [Async hooks](async_hooks.md); a hook-level `condition` and role-filtered message
   lists, conditional) — see [Phasing](#phasing)
 - **Dependencies:**
   - [Config-Driven Synthetic Tool Call Injection](config_driven_hooks.md) — supersedes its runtime once implemented
@@ -59,22 +59,22 @@ HTTP call), has nowhere to plug in.
 
 | Phase | Scope | Status |
 |---|---|---|
-| **1** | `on_completion` (blocking), hook context, JSON-e argument templating with best-effort config validation, handler / dispatcher / seam-adapter split | Specified in this document |
-| **2** | `execution: background` for `on_completion`; hook-level `condition`; role-filtered message lists in the context | Background execution implemented ([Background hooks](background_hooks.md)); the rest conditional — see [Phase 2](#phase-2-background-execution-implemented) |
+| **1** | `on_completion` (sync), hook context, JSON-e argument templating with best-effort config validation, handler / dispatcher / seam-adapter split | Specified in this document |
+| **2** | `execution: async` for `on_completion`; hook-level `condition`; role-filtered message lists in the context | Async execution implemented ([Async hooks](async_hooks.md)); the rest conditional — see [Phase 2](#phase-2-async-execution-implemented) |
 
-Phase 2 holds three independent items. Background execution starts only if Phase 1 proves the hook model
-worthwhile **and** the memory PoC shows that blocking `on_completion` latency is a real problem; it may
+Phase 2 holds three independent items. Async execution starts only if Phase 1 proves the hook model
+worthwhile **and** the memory PoC shows that sync `on_completion` latency is a real problem; it may
 never be built. The hook-level [`condition`](#hook-level-condition) has no latency precondition and is
 built when the PoC needs to gate a hook on the conversation state. The
 [role-filtered message lists](#role-filtered-message-lists) are built when manifests need them often
 enough that the `$map` + `$if` filter becomes boilerplate.
 
 Phase 1 is shaped so that Phase 2 is additive, but implements none of it: no `execution` field, no
-`condition` field, no background registry, no stage-less tool call. The rules below cost nothing in
+`condition` field, no async registry, no stage-less tool call. The rules below cost nothing in
 Phase 1 and are what keeps Phase 2 from becoming a rewrite:
 
 1. **The hook context is a self-contained immutable snapshot.** It holds plain data only — no `choice`,
-   no DI objects, no `MessagesMixin`. A background task can keep it after the request ends.
+   no DI objects, no `MessagesMixin`. An async task can keep it after the request ends.
 2. **One place touches stage / choice.** Only `ToolCallHookHandler` calls `tool.arun(...)` (with the hidden
    DEBUG stage). Phase 2 swaps a stage-less call in there and nowhere else.
 3. **`HookResult` carries plain data only.**
@@ -502,7 +502,7 @@ class CompletionHookRunner(ABC):
 - `AgentModule` provides an empty `@multiprovider list[CompletionHookRunner]` — the established pattern
   for extension lists (`MessagesTransformer`, `ToolCallResultEnricher`).
 - `AgentHooksModule` (preview) contributes one runner that builds `CompletionHookContext` via the
-  factory and splits the `on_completion` hooks (`hooks_for`) by `execution`, runs blocking ones via `run_all` and hands background ones to `BackgroundHookRegistry`, discarding results.
+  factory and splits the `on_completion` hooks (`hooks_for`) by `execution`, runs sync ones via `run_all` and hands async ones to `AsyncHookRegistry`, discarding results.
 - `Orchestrator.invoke()` calls the runners **after the loop, inside `_persisting_state()`**, with
   per-runner isolation at the seam:
 
@@ -546,8 +546,8 @@ open until the hooks finish (`_quick_app_completion.py` awaits `Orchestrator.inv
 default of 30s (Component 4). Hooks run sequentially, so the open response is bounded by the **sum** of
 their effective timeouts. Errors and timeouts are logged and never fail the request.
 
-Blocking is the only execution mode in Phase 1. Whether this latency is acceptable for the memory PoC is
-measured during Phase 1 and was the input to the decision on [Phase 2](#phase-2-background-execution-implemented).
+Sync is the only execution mode in Phase 1. Whether this latency is acceptable for the memory PoC is
+measured during Phase 1 and was the input to the decision on [Phase 2](#phase-2-async-execution-implemented).
 
 **Change:** New `common/abstract/completion_hook_runner.py`; `AgentModule` empty multiprovider;
 `Orchestrator` injects `list[CompletionHookRunner]` and calls it in `invoke()`.
@@ -563,13 +563,13 @@ measured during Phase 1 and was the input to the decision on [Phase 2](#phase-2-
 | Field | On | Type | Default | Description |
 |---|---|---|---|---|
 | `event` | base | `HookEvent` | required | Adds `on_completion` |
-| `timeout_seconds` | base | `float \| None` | `None` | Per-hook timeout. `None` = event default, resolved by `HookDispatcher.run_hook` (Component 4): 30 for `on_completion`, 15 for `on_request_start` (blocking hooks hold the response; background hooks do not; the tool's own timeout still applies if shorter) |
+| `timeout_seconds` | base | `float \| None` | `None` | Per-hook timeout. `None` = event default, resolved by `HookDispatcher.run_hook` (Component 4): 30 for `on_completion`, 15 for `on_request_start` (sync hooks hold the response; async hooks do not; the tool's own timeout still applies if shorter) |
 | `arguments` | `tool_call` | `dict[str, Any]` | `{}` | Now a JSON-e template (`${expr}`, `{"$eval": "expr"}`, operators) rendered against the hook context |
 | `frequency` | `tool_call` | `InjectionFrequency` | `append_if_changed` | `on_request_start` only (unchanged) |
 | `refresh_condition` | `tool_call` | `RefreshConditionConfig \| None` | `None` | `on_request_start` only (unchanged); not allowed together with a template in `arguments` |
 
 No field is added "for the future": Phase 1 adds only `timeout_seconds` and the templated `arguments`.
-The `execution` field belongs to [Phase 2](#phase-2-background-execution-implemented); adding a new
+The `execution` field belongs to [Phase 2](#phase-2-async-execution-implemented); adding a new
 optional field with a default is a non-breaking schema change.
 
 **Cross-field validation** is enforced by `model_validator`s on the hook config:
@@ -592,7 +592,7 @@ that cannot grow without breaking old manifests is a defect. Rules for every fie
 
 1. **A closed set of values is a `StrEnum`, never a `bool`, a free `str`, or a `Literal`.** Adding a member
    is non-breaking; turning a `str` or `bool` into an enum later is breaking. Example: Phase 2 adds
-   `execution: blocking | background` as an enum from day one, not an `async: bool`.
+   `execution: sync | async` as an enum from day one, not an `async: bool`.
 2. **New behavior arrives as a new enum member or a new optional field with a default equal to today's
    behavior.** Existing manifests must validate and behave identically.
 3. **Variants are discriminated by `kind`** (`kind: tool_call` today; `predefined`, `http` later), never by
@@ -614,7 +614,7 @@ that cannot grow without breaking old manifests is a defect. Rules for every fie
 - **Decision protocol.** `HookResult` fields for `decision` (allow/deny), `updated_input`, and
   `additional_context`, with Claude Code merge semantics (most restrictive decision wins). Only needed by
   tool-call seams.
-- **`background` execution** for `on_completion` — deferred to [Phase 2](#phase-2-background-execution-implemented).
+- **`async` execution** for `on_completion` — deferred to [Phase 2](#phase-2-async-execution-implemented).
 - **Deciding whether a hook runs.** JSON-e conditionals (`$if`, `$switch`) shape argument *values*; they
   cannot skip the tool call (`$if` without `else` only drops that argument key). A hook-level `condition`
   is deferred to [Phase 2](#hook-level-condition).
@@ -633,10 +633,10 @@ that cannot grow without breaking old manifests is a defect. Rules for every fie
 
 ---
 
-## Phase 2: Background execution (implemented)
+## Phase 2: Async execution (implemented)
 
-**Start condition.** Phase 1 shipped and was used by the memory PoC, and blocking latency of
-`on_completion` hooks was a problem. Background execution was built on top of Phase 1 as planned; the
+**Start condition.** Phase 1 shipped and was used by the memory PoC, and sync latency of
+`on_completion` hooks was a problem. Async execution was built on top of Phase 1 as planned; the
 [Phasing](#phasing) rules kept it additive.
 
 **Configuration.** One new optional field on `tool_call` hooks, an enum from the start (see
@@ -644,25 +644,25 @@ that cannot grow without breaking old manifests is a defect. Rules for every fie
 
 ```python
 class HookExecution(StrEnum):
-    BLOCKING = "blocking"      # Phase 1 behavior, the default
-    BACKGROUND = "background"
+    BLOCKING = "sync"      # Phase 1 behavior, the default
+    ASYNC = "async"
 ```
 
-`execution: background` is valid only on `on_completion` (on `on_request_start` it is a validation error).
-`blocking`, the default, is accepted everywhere so that a dumped config validates again. Existing manifests
-are unaffected. Detailed design: [Async (non-blocking) hooks](background_hooks.md).
+`execution: async` is valid only on `on_completion` (on `on_request_start` it is a validation error).
+`sync`, the default, is accepted everywhere so that a dumped config validates again. Existing manifests
+are unaffected. Detailed design: [Async (non-sync) hooks](async_hooks.md).
 
 **Semantics.**
 
 - The hook runs after the answer, outside the request's lifetime. It writes **only to logs**: no stage, no
   choice output, no usage statistics — none of them can be guaranteed to be open.
 - Best-effort: a replica restart loses pending tasks.
-- No read-your-writes guarantee: a background write of turn N may not be visible to a recall at turn N+1.
-  Hooks that need it stay `blocking` — which is why `blocking` remains the default.
+- No read-your-writes guarantee: an async write of turn N may not be visible to a recall at turn N+1.
+  Hooks that need it stay `sync` — which is why `sync` remains the default.
 
 **Mechanism — ownership handoff.** `_persisting_state`'s `finally` calls
 `request_async_close_registry.aclose_all()`, which closes per-request MCP sessions. The registry counts
-shares of that teardown: for background hooks the application-scoped `BackgroundHookRegistry` takes a share
+shares of that teardown: for async hooks the application-scoped `AsyncHookRegistry` takes a share
 (`hand_off()`), so the closers run when the last share is released, either by the request or by the registry
 after the hook tasks finish. The registry also bounds concurrency and drains pending tasks on shutdown; the per-hook timeout is applied
 by `run_hook`, not by the registry. A hook's handler and tools are looked up on the task's first step, which
@@ -672,7 +672,7 @@ after the request ends.
 rules.
 
 **What a hook tool depends on** (from `_RequestContext` and the tool clients). These constraints apply to
-the `background` mode of any event, not only `on_completion`:
+the `async` mode of any event, not only `on_completion`:
 
 | Resource | After the response |
 |---|---|
@@ -680,19 +680,19 @@ the `background` mode of any event, not only `on_completion`:
 | Live MCP sessions (`_MCPSessionManager`) | Closed by `aclose_all()` — kept alive by the hand-off |
 | Static authorization from the manifest (API key, Basic, OAuth client secret) | Independent of the request, remains valid |
 | `DIAL_BEARER` (user token) | Valid for the token's own TTL, normally outlives the response |
-| `DIAL_API_KEY` (per-request key) | A call accepted by Core before the response closes keeps working on its own child key; a call that reaches Core later gets 401 — see [the experiment](background_hooks.md#experiment-prototype) |
+| `DIAL_API_KEY` (per-request key) | A call accepted by Core before the response closes keeps working on its own child key; a call that reaches Core later gets 401 — see [the experiment](async_hooks.md#experiment-prototype) |
 | `choice`, stages, usage statistics | Tied to the response — unavailable, hence log-only |
 | Interactive MCP login (`MCPUnauthorizedException`) | Needs the user — the hook ends silently with a log line |
 
 **Open questions.**
 
-- ~~Does `DIAL_API_KEY` survive the response?~~ Answered by the experiment in [Background hooks](background_hooks.md):
+- ~~Does `DIAL_API_KEY` survive the response?~~ Answered by the experiment in [Async hooks](async_hooks.md):
   accepted calls keep working, so no restriction is needed; the response is held open for a short hold period.
 - Is per-replica best-effort delivery acceptable, or does the memory PoC need a durable queue?
 
 ### Hook-level `condition`
 
-Independent of background execution: no latency precondition, and it works for every event.
+Independent of async execution: no latency precondition, and it works for every event.
 
 **Problem.** `arguments` are rendered by JSON-e, so `$if` / `$switch` can pick a value — for example
 `{"$if": "len(messages) > 1", "then": {"$eval": "messages[-2:]"}, "else": []}` — but the tool is still
