@@ -55,8 +55,11 @@ class _CompletionHookRunner(CompletionHookRunner):
         deadline = self._hold_deadline()
 
         started = self._start_background(background, context)
-        self._report_rejected(started.rejected)
-        self._open_background_stages(background, started.rejected, context)
+        refused = set(started.rejected)
+        self._report_rejected([h for i, h in enumerate(background) if i in refused])
+        self._open_background_stages(
+            [h for i, h in enumerate(background) if i not in refused], context
+        )
         await self._dispatcher.run_all(blocking, context)
         await self._hold_for(started.tasks, deadline)
 
@@ -88,27 +91,21 @@ class _CompletionHookRunner(CompletionHookRunner):
         ]
         return self._background_registry.start(jobs, self._close_registry)
 
-    def _open_background_stages(
-        self, hooks: list[HookConfig], rejected: list[str], context: HookContext
-    ) -> None:
+    def _open_background_stages(self, started: list[HookConfig], context: HookContext) -> None:
         """Open one stage per started background hook and leave its closing to the orchestrator.
 
         The deferred registry closes it in the orchestrator's teardown, after the hold and before the
         choice closes: completed normally, failed if the request failed.
         """
-        not_started = list(rejected)
-        for hook in hooks:
-            name = hook_display_name(hook)
-            if name in not_started:
-                not_started.remove(name)
-                continue
+        for hook in started:
             stage = self._dispatcher.open_background_stage(hook, context)
             if stage is not None:
                 self._stage_close_registry.defer_close(stage)
 
-    def _report_rejected(self, names: list[str]) -> None:
+    def _report_rejected(self, hooks: list[HookConfig]) -> None:
         """Show each hook the pool refused as a failed stage, so the user knows it did not run."""
-        for name in names:
+        for hook in hooks:
+            name = hook_display_name(hook)
             try:
                 with self._choice.create_stage(f"Hook {name}") as stage:
                     stage.append_content(

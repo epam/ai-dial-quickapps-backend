@@ -17,7 +17,11 @@ def _stage_hook_from_tool_message(wrapper: BaseStageWrapper, msg: Message) -> Ca
 
 
 class DeferredStageCloseRegistry:
-    """Defers stage wrapper exit until orchestrator finishes the tool-execution phase (parallel tools)."""
+    """Defers stage wrapper exit until the orchestrator flushes it.
+
+    Holds the stages of parallel tool calls until the tool-execution phase ends, and the marker stages
+    of ``background`` completion hooks until the request teardown (after the response hold).
+    """
 
     def __init__(self) -> None:
         self._pending: dict[int, tuple[BaseStageWrapper, list[Callable[[], None]]]] = {}

@@ -79,7 +79,7 @@ Conclusions:
 3. A 401 on the result return can happen and must not be treated as a failure of the work.
 4. Detached work that creates stages writes into the already-closed choice (`Trying to create stage to a
    closed choice`); the hook's own call therefore [builds no stage](#6-stages-a-stage-less-call-and-a-marker-stage). The stage that shows the hook
-   to the user is opened by the runner while the response is still open.
+   to the user (a marker stage) is opened by the runner while the response is still open.
 
 ## Proposed Design
 
@@ -175,7 +175,7 @@ The parent design's single change point is `ToolCallHookHandler`. For a `backgro
 `tool.arun_in_background(...)` instead of the hidden DEBUG-stage call. This is a separate method rather than a
 flag on `arun`, so a tool argument can never collide with a control parameter. `arun_in_background`:
 
-- builds **no stage**, not even an error stage, so nothing touches the response choice (which may be closed). A
+- builds **no stage** itself (the runner opens a separate marker stage, see below), not even an error stage, so nothing touches the response choice (which may be closed). A
   DIAL deployment tool called without a stage has no parent stage, so its nested-application stage deltas have no
   destination on the outer choice either;
 - sets a context flag (`is_background_execution()`) for the duration of the call. `InteractiveLoginService`
