@@ -866,12 +866,14 @@ model) see [docs/hooks.md](docs/hooks.md); the design is in
 | `tool_name`         | Yes      | String | Tool name within the toolset (or exact function name) | - |
 | `arguments`         | No       | Object | Arguments forwarded to the tool. Rendered as a [JSON-e](https://json-e.js.org) template against the hook context, see [Argument templates](#hook-argument-templates) | `{}` |
 | `name`              | No       | String | Optional hook label used in logs | `null` |
+| `execution`         | No       | String | `"blocking"` awaits the hook before the response closes; `"background"` runs it without delaying the response (no result, no stage, failures only logged). `"background"` is valid for `on_completion` only. See [Background hooks](docs/hooks.md#background-hooks) | `blocking` |
 | `timeout_seconds`   | No       | Number | Per-hook timeout (`> 0`). A hook that times out is logged and skipped. Defaults: 15 s for `on_request_start`, 30 s for `on_completion` | `null` |
 | `frequency`         | No       | String | `on_request_start` only: `"always"` or `"append_if_changed"` | `append_if_changed` |
 | `refresh_condition` | No       | Object | `on_request_start` only: optional TTL refresh (`{"kind":"ttl","ttl_minutes":N}`). Cannot be combined with templated `arguments` | `null` |
 
 `frequency` and `refresh_condition` describe how the injected message pair is kept in the history, so they
-are rejected for `on_completion`. An `on_completion` hook runs for its side effect only: the tool result is
+are rejected for `on_completion`. `execution: background` is rejected for `on_request_start`, whose result
+the model needs before it answers. An `on_completion` hook runs for its side effect only: the tool result is
 discarded and is never shown to the user or added to the conversation. A failing or timed-out hook never
 fails the request: the error is logged and the hook is skipped.
 
@@ -1185,6 +1187,8 @@ have different semantics and will diverge once the deployment-scoped endpoint la
 | attachment             | No       | AttachmentConfig   | Propagated on both branches. See also: [AttachmentConfig](#attachment-configuration)                                                                                                       | -             |
 | fallback_configuration | No       | ToolFallbackConfig | Propagated on both branches. See also: [Tool fallback configuration](#tool-fallback-configuration)                                                                                         | -             |
 | conversation_mode      | No       | Object             | Resumable conversation for the **chat-completion** branch only; ignored (with a warning) on MCP. See [Conversation mode](#conversation-mode)                                              | `null`        |
+| propagate_form_schema_to_choice | No       | Boolean            | Propagate the deployment's `custom_content.form_schema` to the app's answer on the **chat-completion** branch only; ignored (with a warning) on MCP. See [Form schema propagation](#form-schema-propagation) | `null`        |
+| propagate_form_value_to_content | No       | Boolean            | Append the submitted `custom_content.form_value` to the message content as a `<form_value>` block so the orchestrator model can use it. See [Form schema propagation](#form-schema-propagation) | `null`        |
 
 #### MCP per-tool configuration
 
@@ -1348,6 +1352,8 @@ The same as ApiKeyAuthorization but for mcp location is not configurable and alw
 | display                | No                                   | Object | Representation (display) configuration for tool execution results. See [Display configuration](#display-configuration), See [Tool stage configuration](#display-tool-stage-configuration) | -                | `null`        |
 | fallback_configuration | No                                   | Object | Tools fallback configuration. If not present will always raise Error. See [Tool fallback configuration](#tool-fallback-configuration)                                                     | -                | `null`        |
 | propagate_annotations_to_choice | No                          | Boolean | Only for `deployment-tool` and `dial-deployment-simple`. Propagate citation annotations returned by the deployment to the app's answer. See [Citation annotations](#citation-annotations)               | `true`, `false`  | `null`        |
+| propagate_form_schema_to_choice | No                            | Boolean | Only for `deployment-tool`, `dial-deployment-simple`, and `dial-app` (chat-completion branch only). Propagate the deployment's `custom_content.form_schema` to the app's answer. See [Form schema propagation](#form-schema-propagation) | `true`, `false`  | `null`        |
+| propagate_form_value_to_content | No                            | Boolean | Only for `deployment-tool`, `dial-deployment-simple`, and `dial-app` (chat-completion branch only). Append the submitted `custom_content.form_value` to the message content as a `<form_value>` block so the orchestrator model can use it. See [Form schema propagation](#form-schema-propagation) | `true`, `false`  | `null`        |
 | conversation_mode               | No                          | Object  | Resumable subagent conversation. Applies to `deployment-tool`, `dial-deployment-simple`, and `dial-app` (chat-completion branch only). See [Conversation mode](#conversation-mode) | - | `null` |
 | content_propagation             | No                          | Object  | Header / **deprecated** history propagation. Prefer `conversation_mode`. See [Content propagation](#content-propagation-deprecated-history-flag) | - | `null` |
 | system_prompt                   | No                          | Object  | Only for `deployment-tool`. Sent to the deployment as a system message. Accepts `custom` and `dial`, not `predefined`. See [System prompt configuration](#system-prompt-configuration) | - | `null` |
@@ -1406,6 +1412,34 @@ DIAL Chat does not render annotations yet.
   "type": "dial-deployment-simple",
   "deployment_id": "dial-document",
   "propagate_annotations_to_choice": true
+}
+```
+
+#### Form schema propagation
+
+A DIAL application used as a deployment tool can return a form schema under
+`choices[].delta.custom_content.form_schema`. Set `propagate_form_schema_to_choice: true` on that tool
+(or on a `dial-app` toolset, chat-completion branch) to forward the schema to your app's answer via
+`choice.set_form_schema` — the client renders it as an interactive form. The SDK allows sending the
+schema only once per response, so when several tools return one, the first wins.
+
+The schema is kept on the tool message's `custom_content.form_schema` in the conversation history.
+On the next request, when the client submits the form
+(`custom_content.form_value` on a message), QuickApps recovers the form's source tool from the
+history before that message: it takes the first tool message carrying a `form_schema` in the latest
+turn segment that has one, and resolves the tool name via that message's `tool_call_id` and the
+assistant message's `tool_calls`. The value is then routed by that tool, through two independent
+mechanisms: if the tool being called is the source tool, the value is attached to the final user
+message of the deployment request as `custom_content.form_value`; and if the source tool has
+`propagate_form_value_to_content: true`, the value is also appended to the message content as a
+`<form_value>` block so the orchestrator model can use it
+(with the flag unset or false, the value stays only in `custom_content`).
+
+```json
+{
+  "type": "dial-deployment-simple",
+  "deployment_id": "report-generator",
+  "propagate_form_schema_to_choice": true
 }
 ```
 
@@ -1874,6 +1908,11 @@ behave the same. Use `true` only for apps that make no sense outside a project.
 | `DIAL_API_VERSION`                         | `2025-01-01-preview`                                            | No       | API version for DIAL Core API                                                                                |
 | `APP_SCHEMA_ID`                            | `https://mydial.epam.com/custom_application_schemas/quickapps2` | No       | Full application type schema `$id` emitted in the generated app schema. When unset, the built-in default is used. |
 | `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS`   | `120.0`                                                         | No       | Wall-clock timeout (seconds) waiting for the user to complete interactive sign-in when an MCP toolset returns 401 / an external-service sign-in challenge. See [docs/agent.md](./agent.md) (Interactive login). |
+| **Background hooks**                       |                                                                 |          |                                                                                                              |
+| `BACKGROUND_HOOKS_MAX_CONCURRENT`          | `50`                                                            | No       | Maximum `execution: background` hooks running at once in one process. A hook over the limit is rejected: logged at ERROR level and shown to the user as a failed stage. See [docs/hooks.md](docs/hooks.md#background-hooks). |
+| `BACKGROUND_HOOKS_WARN_THRESHOLD`          | `40`                                                            | No       | Running background hooks above which each newly started hook is logged with a warning. Must be below `BACKGROUND_HOOKS_MAX_CONCURRENT`. |
+| `BACKGROUND_HOOKS_RESPONSE_HOLD_SECONDS`   | `3.0`                                                           | No       | At most how long the response stays open after a turn so background hooks' calls can reach DIAL Core (a call arriving after the response closed gets a 401). Fast hooks end the wait early. |
+| `BACKGROUND_HOOKS_SHUTDOWN_GRACE_SECONDS`  | `30.0`                                                          | No       | On shutdown, how long to wait for running background hooks before cancelling them. Keep it below the pod's termination grace period (Kubernetes default: 30 s), or the drain is killed partway. |
 | **Proxy**                                  |                                                                 |          |                                                                                                              |
 | `PROXY_LANGUAGE_HEADER`                    | `accept-language`                                               | No       | Name of the incoming HTTP request header that carries the locale for UI display (stage name localization). Override when a reverse proxy rewrites the standard `Accept-Language` header before forwarding the request. |
 | **Logging**                                |                                                                 |          |                                                                                                              |
