@@ -55,10 +55,12 @@ class HookDispatcher:
             )
         return self._execute(hook, handler, context)
 
-    def open_async_stage(self, hook: HookConfig, context: HookContext) -> BaseStageWrapper | None:
-        """Open the stage for a async hook, in the caller's request. Never raises."""
+    def open_background_stage(
+        self, hook: HookConfig, context: HookContext
+    ) -> BaseStageWrapper | None:
+        """Open the stage for a background hook, in the caller's request. Never raises."""
         try:
-            return self._registry.handler_for(hook).open_async_stage(context)
+            return self._registry.handler_for(hook).open_background_stage(context)
         except Exception:
             logger.exception(
                 "Could not open the stage of hook %r (event=%s)",

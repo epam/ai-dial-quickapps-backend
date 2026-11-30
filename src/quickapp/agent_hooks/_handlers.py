@@ -1,5 +1,6 @@
 import logging
 from abc import ABC, abstractmethod
+from typing import Any
 
 from injector import inject
 
@@ -37,48 +38,69 @@ class HookHandler(ABC):
     @abstractmethod
     async def run(self, context: HookContext) -> HookResult | None: ...
 
-    def open_async_stage(self, context: HookContext) -> BaseStageWrapper | None:
-        """Open the stage shown for an ``async`` run of this hook; ``None`` for no stage."""
-        return None
+    @abstractmethod
+    def open_background_stage(self, context: HookContext) -> BaseStageWrapper | None:
+        """Open the stage shown for a ``background`` run of this hook; ``None`` for no stage."""
 
 
 class ToolCallHookHandler(HookHandler):
     def __init__(self, config: ToolCallHookConfig, tools: list[StagedBaseTool]) -> None:
         self._config = config
         self._tools = build_staged_tool_index(tools)
-
-    def open_async_stage(self, context: HookContext) -> BaseStageWrapper | None:
-        try:
-            rendered = render_arguments(self._config.arguments, context)
-        except TemplateResolutionError:
-            return None  # run() logs the skipped hook
-        tool = find_staged_tool(
-            self._tools, resolve_hook_tool_name(self._config), logger, "ToolCallHookHandler"
+        self._resolved: tuple[HookContext, tuple[StagedBaseTool, dict[str, Any]] | None] | None = (
+            None
         )
-        return tool.open_async_stage(**rendered) if tool is not None else None
 
-    async def run(self, context: HookContext) -> HookResult | None:
-        hook_name = hook_display_name(self._config)
+    def _resolve(self, context: HookContext) -> tuple[StagedBaseTool, dict[str, Any]] | None:
+        """Render the arguments and find the tool, once per context.
+
+        ``open_background_stage`` and ``run`` both need the result; the cache keeps a hook from
+        rendering its templates (they may embed the whole conversation) and logging a missing tool
+        twice.
+        """
+        cached = self._resolved
+        if cached is not None and cached[0] is context:
+            return cached[1]
+        resolved = self._resolve_uncached(context)
+        self._resolved = (context, resolved)
+        return resolved
+
+    def _resolve_uncached(
+        self, context: HookContext
+    ) -> tuple[StagedBaseTool, dict[str, Any]] | None:
         try:
             rendered = render_arguments(self._config.arguments, context)
         except TemplateResolutionError as error:
-            logger.warning("Hook %r skipped: %s", hook_name, error)
+            logger.warning("Hook %r skipped: %s", hook_display_name(self._config), error)
             return None
+        tool = find_staged_tool(
+            self._tools, resolve_hook_tool_name(self._config), logger, "ToolCallHookHandler"
+        )
+        return (tool, rendered) if tool is not None else None
 
+    def open_background_stage(self, context: HookContext) -> BaseStageWrapper | None:
+        resolved = self._resolve(context)
+        if resolved is None:
+            return None  # the skipped hook was logged by _resolve
+        tool, rendered = resolved
+        return tool.open_background_stage(**rendered)
+
+    async def run(self, context: HookContext) -> HookResult | None:
+        resolved = self._resolve(context)
+        if resolved is None:
+            return None
+        tool, rendered = resolved
         tool_name = resolve_hook_tool_name(self._config)
-        tool = find_staged_tool(self._tools, tool_name, logger, "ToolCallHookHandler")
-        if tool is None:
-            return None
 
-        if self._config.execution is HookExecution.ASYNC:
+        if self._config.execution is HookExecution.BACKGROUND:
             # The single stage-less call: it may run after the response closed.
-            result = await tool.arun_async_hook(_PROBE_CALL_ID, **rendered)
+            result = await tool.arun_in_background(_PROBE_CALL_ID, **rendered)
         else:
             result = await tool.arun(
                 _PROBE_CALL_ID, stage_level=StageDisplayLevel.DEBUG, **rendered
             )
         return HookResult(
-            hook_name=hook_name,
+            hook_name=hook_display_name(self._config),
             content=result.content,
             tool_name=tool_name,
             arguments=rendered,

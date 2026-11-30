@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 class CompletionHookRunner(ABC):
     """Runs ``on_completion`` hooks after the orchestrator loop finished normally.
 
-    Sync hooks are awaited; async ones are handed off and may outlive the request.
+    Blocking hooks are awaited; background ones are handed off and may outlive the request.
 
     Implementations must not raise ``Exception``: a failing hook never fails the request.
     ``asyncio.CancelledError`` must propagate.

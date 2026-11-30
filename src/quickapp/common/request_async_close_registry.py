@@ -16,7 +16,7 @@ class RequestAsyncCloseRegistry:
     misbehaving resource cannot break teardown of the others or mask the original
     error being re-raised.
 
-    Async hook work that outlives the request shares the teardown with ``hand_off``. The
+    Background work that outlives the request shares the teardown with ``hand_off``. The
     registry counts shares: the request holds one (released by ``aclose_all``) and every hand-off
     adds one. The closers run when the last share is released, whichever owner that is.
     """
