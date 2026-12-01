@@ -59,7 +59,7 @@ _MSG_AI_MODEL_CONTEXT_LENGTH = (
 )
 _MSG_AI_MODEL_TOO_MANY_TOOLS = (
     "This application exposes more tools than the AI model accepts. "
-    "Please enable tool discovery or reduce the number of toolsets."
+    "Please enable tool discovery or reduce the number of tools."
 )
 _MSG_AI_MODEL_PAYLOAD_TOO_LARGE = (
     "The request payload is too large. Please reduce the size of your message or attachments."
