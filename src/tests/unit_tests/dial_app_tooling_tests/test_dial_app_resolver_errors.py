@@ -1,6 +1,6 @@
 import pytest
 
-from quickapp.common.exceptions import ToolInitializationException
+from quickapp.common.initialization_issue import IssueCategory
 from quickapp.config.toolsets.dial_app import DialAppToolSet
 
 from ._helpers import make_metadata, make_resolver, make_tool_config
@@ -16,10 +16,10 @@ async def test_metadata_fetch_runtime_error_becomes_initialization_exception():
 
     await resolver.resolve()
 
-    assert len(context.exceptions) == 1
-    exc = context.exceptions[0]
-    assert isinstance(exc, ToolInitializationException)
-    assert exc.toolset_name == "my-app"
+    assert len(context.issues) == 1
+    exc = context.issues[0]
+    assert exc.category == IssueCategory.TOOLS
+    assert exc.subject == "my-app"
     assert "Neither deployment nor application found" in exc.message
 
 
@@ -33,8 +33,8 @@ async def test_metadata_fetch_generic_exception_is_wrapped():
 
     await resolver.resolve()
 
-    assert len(context.exceptions) == 1
-    assert context.exceptions[0].toolset_name == "my-app"
+    assert len(context.issues) == 1
+    assert context.issues[0].subject == "my-app"
 
 
 @pytest.mark.asyncio
@@ -48,9 +48,9 @@ async def test_fallback_loader_returning_none_raises_initialization_exception():
 
     await resolver.resolve()
 
-    assert len(context.exceptions) == 1
-    exc = context.exceptions[0]
-    assert exc.toolset_name == "my-app"
+    assert len(context.issues) == 1
+    exc = context.issues[0]
+    assert exc.subject == "my-app"
     assert "No tool config for dep" in exc.message
 
 
@@ -76,8 +76,8 @@ async def test_first_toolset_failing_does_not_abort_later_toolsets():
     # Both toolsets were visited.
     assert tool_config_service.get_deployment_metadata.await_count == 2
     # One error captured, one MCP toolset resolved.
-    assert len(context.exceptions) == 1
-    assert context.exceptions[0].toolset_name == "failing"
+    assert len(context.issues) == 1
+    assert context.issues[0].subject == "failing"
     assert len(context.resolved_mcp_toolsets) == 1
     assert context.resolved_mcp_toolsets[0].name == "good"
 
@@ -95,7 +95,7 @@ async def test_tool_initialization_exception_from_inside_fallback_is_recorded_as
 
     await resolver.resolve()
 
-    assert len(context.exceptions) == 1
-    assert isinstance(context.exceptions[0], ToolInitializationException)
+    assert len(context.issues) == 1
+    assert context.issues[0].category == IssueCategory.TOOLS
     # Message is the resolver's own message, not wrapped.
-    assert "No tool config" in context.exceptions[0].message
+    assert "No tool config" in context.issues[0].message

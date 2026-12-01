@@ -1,9 +1,10 @@
+import asyncio
 from unittest.mock import MagicMock
 
-from quickapp.common.exceptions import (
-    InitializationException,
+from quickapp.common.initialization_issue import (
+    InitializationIssue,
     InitializationIssueLevel,
-    OffloadConfigurationException,
+    IssueCategory,
 )
 from quickapp.config.dial_files import DialFilesConfig
 from quickapp.dial_files_tooling.dial_files_tooling_module import DialFilesToolingModule
@@ -39,10 +40,11 @@ def _resolve(app_config):
     return DialFilesToolingModule()._provide_offload_config(app_config)
 
 
-def _exceptions(app_config) -> list[InitializationException]:
+def _exceptions(app_config) -> list[InitializationIssue]:
     module = DialFilesToolingModule()
     resolved = module._provide_offload_config(app_config)
-    return module._provide_initialization_exceptions(resolved)
+    [check] = module._provide_completion_initializers(resolved)
+    return asyncio.run(check.initialize())
 
 
 class TestOffloadConfigResolution:
@@ -129,15 +131,15 @@ class TestOffloadInitializationExceptions:
     def test_exception_when_read_back_tools_missing(self):
         exceptions = _exceptions(_make_app_config(enabled_tools=["write"]))
         assert len(exceptions) == 1
-        assert isinstance(exceptions[0], OffloadConfigurationException)
-        assert exceptions[0].missing_tools == ["read_lines", "search"]
+        assert exceptions[0].category == IssueCategory.OFFLOAD
+        assert "(read_lines/search)" in exceptions[0].message
 
     def test_exception_lists_only_missing_tool(self):
         exceptions = _exceptions(_make_app_config(enabled_tools=["read_lines"]))
         assert len(exceptions) == 1
         exc = exceptions[0]
-        assert isinstance(exc, OffloadConfigurationException)
-        assert exc.missing_tools == ["search"]
+        assert exc.category == IssueCategory.OFFLOAD
+        assert "(search)" in exc.message
 
     def test_exception_is_soft(self):
         exceptions = _exceptions(_make_app_config(enabled_tools=["write"]))

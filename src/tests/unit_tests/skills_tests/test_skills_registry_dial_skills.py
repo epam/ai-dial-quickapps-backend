@@ -64,7 +64,7 @@ class TestMerge:
         registry = SkillsRegistry(providers=[predefined_provider, dial_context])
 
         assert registry.get_skill_content("shared") == "predefined"
-        assert "already provided by predefined skills" in registry.collision_exceptions[0].reason
+        assert "already provided by predefined skills" in registry.collision_issues()[0].message
 
     def test_dial_prompt_wins_over_dial_skill(self):
         prompt_context = _DialPromptSkillsContext()
@@ -75,7 +75,7 @@ class TestMerge:
         registry = SkillsRegistry(providers=[_predefined_provider(), prompt_context, dial_context])
 
         assert registry.get_skill_content("shared") == "from prompt"
-        assert "already provided by DIAL prompt skills" in registry.collision_exceptions[0].reason
+        assert "already provided by DIAL prompt skills" in registry.collision_issues()[0].message
 
     def test_all_three_providers_coexist(self):
         prompt_context = _DialPromptSkillsContext()

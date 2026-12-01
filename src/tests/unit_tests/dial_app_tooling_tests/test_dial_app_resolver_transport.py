@@ -1,6 +1,6 @@
 import pytest
 
-from quickapp.common.exceptions import ToolInitializationException
+from quickapp.common.initialization_issue import IssueCategory
 from quickapp.config.tools.base import AttachmentConfig
 from quickapp.config.tools.tool_fallback import StopStrategyModel, ToolFallbackConfig
 from quickapp.config.toolsets.dial_app import DialAppToolSet
@@ -21,7 +21,7 @@ async def test_transport_mcp_succeeds_when_features_mcp_true():
     tool_config_service.get_deployment_metadata.assert_awaited_once()
     assert len(context.resolved_mcp_toolsets) == 1
     assert len(context.resolved_deployment_tools) == 0
-    assert not context.exceptions
+    assert not context.issues
 
 
 @pytest.mark.asyncio
@@ -36,10 +36,10 @@ async def test_transport_mcp_raises_when_features_mcp_false():
 
     assert len(context.resolved_mcp_toolsets) == 0
     assert len(context.resolved_deployment_tools) == 0
-    assert len(context.exceptions) == 1
-    exc = context.exceptions[0]
-    assert isinstance(exc, ToolInitializationException)
-    assert exc.toolset_name == "my-app"
+    assert len(context.issues) == 1
+    exc = context.issues[0]
+    assert exc.category == IssueCategory.TOOLS
+    assert exc.subject == "my-app"
     assert "transport=mcp requested but features.mcp is not advertised on dep" in exc.message
     tool_config_service.get_basic_tool_config.assert_not_awaited()
 
@@ -55,9 +55,9 @@ async def test_transport_mcp_raises_when_features_absent():
     await resolver.resolve()
 
     assert len(context.resolved_mcp_toolsets) == 0
-    assert len(context.exceptions) == 1
-    exc = context.exceptions[0]
-    assert isinstance(exc, ToolInitializationException)
+    assert len(context.issues) == 1
+    exc = context.issues[0]
+    assert exc.category == IssueCategory.TOOLS
     assert "transport=mcp requested but features.mcp is not advertised on dep" in exc.message
     tool_config_service.get_basic_tool_config.assert_not_awaited()
 
@@ -76,7 +76,7 @@ async def test_transport_chat_completion_skips_metadata_fetch():
     tool_config_service.get_deployment_metadata.assert_not_awaited()
     assert len(context.resolved_mcp_toolsets) == 0
     assert len(context.resolved_deployment_tools) == 1
-    assert not context.exceptions
+    assert not context.issues
 
 
 @pytest.mark.asyncio

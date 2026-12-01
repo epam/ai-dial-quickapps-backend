@@ -3,29 +3,35 @@ from unittest.mock import MagicMock
 
 from aidial_sdk.chat_completion import Stage, Status
 
-from quickapp.common.exceptions import (
-    ConfigResolutionException,
-    HookInitializationException,
+from quickapp.common.exceptions import ConfigResolutionException, OrchestratorSystemPromptException
+from quickapp.common.initialization_issue import (
+    InitializationIssue,
     InitializationIssueLevel,
-    OffloadConfigurationException,
-    OrchestratorSystemPromptException,
-    ProjectInstructionsException,
-    SkillInitializationException,
-    ToolInitializationException,
+    InitializationReport,
+    IssueCategory,
 )
 from quickapp.core.application import _InitializationErrorHandler
 
 
+class _Handler:
+    def __init__(self, handler: _InitializationErrorHandler, issues: list[InitializationIssue]):
+        self._handler = handler
+        self._issues = issues
+
+    def handle(self) -> None:
+        self._handler.handle(InitializationReport(issues=self._issues))
+
+
 def _make_handler(
     stage: MagicMock,
-    exceptions: list,
+    issues: list[InitializationIssue],
     level: InitializationIssueLevel = InitializationIssueLevel.WARNING,
-) -> _InitializationErrorHandler:
-    return _InitializationErrorHandler(
+) -> _Handler:
+    handler = _InitializationErrorHandler(
         stage_provider=SimpleNamespace(get=lambda: stage),
-        initialization_exceptions_provider=SimpleNamespace(get=lambda: exceptions),
         level_provider=SimpleNamespace(get=lambda: level),
     )
+    return _Handler(handler, issues)
 
 
 def _stage_content(stage: MagicMock) -> str:
@@ -41,13 +47,14 @@ class TestConfigResolutionExceptionRendering:
             json_path="/deployment/name",
             details="/deployment/name: must be string",
         )
-        handler = _make_handler(stage, [exc])
+        handler = _make_handler(stage, [exc.to_issue()])
 
-        handler.handle_initialization_issues()
+        handler.handle()
 
         stage.open.assert_called_once()
         stage.append_name.assert_called_once_with("Initialization issues")
         rendered = _stage_content(stage)
+        assert rendered.startswith("#### System prompt\n")
         assert "template 'dial_rag'" in rendered
         assert "value is not a string" in rendered
         assert "/deployment/name: must be string" in rendered
@@ -62,9 +69,9 @@ class TestConfigResolutionExceptionRendering:
             json_path="/deployment/name",
             details=details,
         )
-        handler = _make_handler(stage, [exc])
+        handler = _make_handler(stage, [exc.to_issue(IssueCategory.TOOLS)])
 
-        handler.handle_initialization_issues()
+        handler.handle()
 
         rendered = _stage_content(stage)
         assert f"````\n{details}\n````" in rendered
@@ -73,42 +80,24 @@ class TestConfigResolutionExceptionRendering:
         stage = MagicMock(spec=Stage)
         handler = _make_handler(stage, [])
 
-        handler.handle_initialization_issues()
+        handler.handle()
 
         stage.open.assert_not_called()
         stage.append_name.assert_not_called()
 
-    def test_provider_failure_is_swallowed(self):
-        stage = MagicMock(spec=Stage)
-        provider = MagicMock()
-        provider.get.side_effect = RuntimeError("provider exploded")
 
-        handler = _InitializationErrorHandler(
-            stage_provider=SimpleNamespace(get=lambda: stage),
-            initialization_exceptions_provider=provider,
-            level_provider=SimpleNamespace(get=lambda: InitializationIssueLevel.WARNING),
-        )
-        handler.handle_initialization_issues()
-        stage.open.assert_not_called()
-
-
-class TestHookInitializationExceptionRendering:
+class TestHookIssueRendering:
     def test_hook_error_renders_under_hook_section(self):
         stage = MagicMock(spec=Stage)
-        exc = HookInitializationException(
-            message="tool 'my_tool' not found in initialized tools",
-            toolset_name="hook 'my_toolset'",
-        )
-        handler = _make_handler(stage, [exc])
+        handler = _make_handler(stage, [InitializationIssue.hook_tool_missing("my_tool")])
 
-        handler.handle_initialization_issues()
+        handler.handle()
 
         stage.open.assert_called_once()
         stage.append_name.assert_called_once_with("Initialization issues")
         rendered = _stage_content(stage)
         assert "Hook initialization" in rendered
-        assert "my_toolset" in rendered
-        assert "my_tool" in rendered
+        assert "- **my_tool**: Initialization Error: tool 'my_tool' not found" in rendered
         assert "Tool initialization" not in rendered
         stage.close.assert_called_once_with(Status.COMPLETED)
 
@@ -116,14 +105,14 @@ class TestHookInitializationExceptionRendering:
 class TestSkillInitializationWarningRendering:
     def test_warning_renders_under_warnings_subheader_and_keeps_completed(self):
         stage = MagicMock(spec=Stage)
-        warning = SkillInitializationException(
+        warning = InitializationIssue.skill(
             reason="Could not list bundled files",
             url="skills/bucket/no-listing",
             level=InitializationIssueLevel.WARNING,
         )
         handler = _make_handler(stage, [warning])
 
-        handler.handle_initialization_issues()
+        handler.handle()
 
         rendered = _stage_content(stage)
         assert "Warnings:" in rendered
@@ -137,13 +126,13 @@ class TestSkillInitializationWarningRendering:
         invoked than a message may carry — used to fall through to the unhandled branch,
         opening the stage with no content in it."""
         stage = MagicMock(spec=Stage)
-        warning = SkillInitializationException(
+        warning = InitializationIssue.skill(
             reason="At most 5 skills can be invoked per message; these were ignored: b, c",
             level=InitializationIssueLevel.WARNING,
         )
         handler = _make_handler(stage, [warning])
 
-        handler.handle_initialization_issues()
+        handler.handle()
 
         rendered = _stage_content(stage)
         assert "Warnings:" in rendered
@@ -153,9 +142,9 @@ class TestSkillInitializationWarningRendering:
 
     def test_a_url_less_error_is_rendered_under_errors(self):
         stage = MagicMock(spec=Stage)
-        handler = _make_handler(stage, [SkillInitializationException(reason="boom")])
+        handler = _make_handler(stage, [InitializationIssue.skill(reason="boom")])
 
-        handler.handle_initialization_issues()
+        handler.handle()
 
         rendered = _stage_content(stage)
         assert "Errors:" in rendered
@@ -163,13 +152,13 @@ class TestSkillInitializationWarningRendering:
 
     def test_error_and_warning_render_in_separate_subheaders(self):
         stage = MagicMock(spec=Stage)
-        error = SkillInitializationException(reason="boom", url="prompts/bucket/broken")
-        warning = SkillInitializationException(
+        error = InitializationIssue.skill(reason="boom", url="prompts/bucket/broken")
+        warning = InitializationIssue.skill(
             reason="bad format", url="prompts/bucket/iffy", level=InitializationIssueLevel.WARNING
         )
         handler = _make_handler(stage, [error, warning])
 
-        handler.handle_initialization_issues()
+        handler.handle()
 
         rendered = _stage_content(stage)
         assert "Errors:" in rendered
@@ -184,10 +173,11 @@ class TestSkillInitializationWarningRendering:
 class TestOffloadConfigurationRendering:
     def test_renders_offload_section_as_completed_warning(self):
         stage = MagicMock(spec=Stage)
-        exc = OffloadConfigurationException(missing_tools=["read_lines", "search"])
-        handler = _make_handler(stage, [exc])
+        handler = _make_handler(
+            stage, [InitializationIssue.offload_tools_missing(["read_lines", "search"])]
+        )
 
-        handler.handle_initialization_issues()
+        handler.handle()
 
         rendered = _stage_content(stage)
         assert "Large tool-response offload" in rendered
@@ -202,9 +192,9 @@ class TestOrchestratorSystemPromptRendering:
         exc = OrchestratorSystemPromptException(
             message="DIAL prompt has no content", path="prompts/b/p"
         )
-        handler = _make_handler(stage, [exc])
+        handler = _make_handler(stage, [exc.to_issue()])
 
-        handler.handle_initialization_issues()
+        handler.handle()
 
         rendered = _stage_content(stage)
         assert rendered == (
@@ -217,10 +207,11 @@ class TestOrchestratorSystemPromptRendering:
 class TestProjectInstructionsRendering:
     def test_renders_under_project_instructions_as_a_warning(self):
         stage = MagicMock(spec=Stage)
-        exc = ProjectInstructionsException("DIAL Core returned 500")
-        handler = _make_handler(stage, [exc])
+        handler = _make_handler(
+            stage, [InitializationIssue.project_instructions_unavailable("DIAL Core returned 500")]
+        )
 
-        handler.handle_initialization_issues()
+        handler.handle()
 
         rendered = _stage_content(stage)
         assert "#### Project instructions" in rendered
@@ -228,13 +219,13 @@ class TestProjectInstructionsRendering:
         stage.close.assert_called_once_with(Status.COMPLETED)
 
 
-def _mixed_issues() -> list:
+def _mixed_issues() -> list[InitializationIssue]:
     return [
-        SkillInitializationException(
+        InitializationIssue.skill(
             url="prompts/b/w", reason="a warning", level=InitializationIssueLevel.WARNING
         ),
-        SkillInitializationException(url="prompts/b/e", reason="an error"),
-        ToolInitializationException(message="connection refused", tool_name="mcp"),
+        InitializationIssue.skill(url="prompts/b/e", reason="an error"),
+        InitializationIssue.tool("connection refused", tool_name="mcp"),
     ]
 
 
@@ -242,7 +233,7 @@ class TestLevelThreshold:
     def test_default_warning_level_shows_everything(self):
         stage = MagicMock(spec=Stage)
 
-        _make_handler(stage, _mixed_issues()).handle_initialization_issues()
+        _make_handler(stage, _mixed_issues()).handle()
 
         rendered = _stage_content(stage)
         assert "a warning" in rendered
@@ -252,9 +243,7 @@ class TestLevelThreshold:
     def test_error_level_hides_warnings(self):
         stage = MagicMock(spec=Stage)
 
-        _make_handler(
-            stage, _mixed_issues(), InitializationIssueLevel.ERROR
-        ).handle_initialization_issues()
+        _make_handler(stage, _mixed_issues(), InitializationIssueLevel.ERROR).handle()
 
         rendered = _stage_content(stage)
         assert "a warning" not in rendered
@@ -264,9 +253,7 @@ class TestLevelThreshold:
     def test_critical_level_shows_only_hard_issues(self):
         stage = MagicMock(spec=Stage)
 
-        _make_handler(
-            stage, _mixed_issues(), InitializationIssueLevel.CRITICAL
-        ).handle_initialization_issues()
+        _make_handler(stage, _mixed_issues(), InitializationIssueLevel.CRITICAL).handle()
 
         rendered = _stage_content(stage)
         assert "a warning" not in rendered
@@ -276,13 +263,11 @@ class TestLevelThreshold:
 
     def test_stage_not_rendered_when_every_issue_is_hidden(self):
         stage = MagicMock(spec=Stage)
-        warning = SkillInitializationException(
+        warning = InitializationIssue.skill(
             url="prompts/b/w", reason="w", level=InitializationIssueLevel.WARNING
         )
 
-        _make_handler(
-            stage, [warning], InitializationIssueLevel.ERROR
-        ).handle_initialization_issues()
+        _make_handler(stage, [warning], InitializationIssueLevel.ERROR).handle()
 
         stage.open.assert_not_called()
 
@@ -290,11 +275,9 @@ class TestLevelThreshold:
         stage = MagicMock(spec=Stage)
 
         with caplog.at_level("INFO"):
-            _make_handler(
-                stage, _mixed_issues(), InitializationIssueLevel.CRITICAL
-            ).handle_initialization_issues()
+            _make_handler(stage, _mixed_issues(), InitializationIssueLevel.CRITICAL).handle()
 
-        assert "SkillInitializationException" in caplog.text
+        assert "skills (warning)" in caplog.text
         assert "prompts/b/w" in caplog.text
         assert "prompts/b/e" in caplog.text
         # Reasons are free text and stay out of the logs.
@@ -303,16 +286,14 @@ class TestLevelThreshold:
 
     def test_url_query_is_sanitized_in_log_and_stage(self, caplog):
         url = "https://host/prompts/b/s?sig=secret"
-        warning = SkillInitializationException(
+        warning = InitializationIssue.skill(
             url=url, reason="w", level=InitializationIssueLevel.WARNING
         )
-        error = SkillInitializationException(url=url, reason="e")
+        error = InitializationIssue.skill(url=url, reason="e")
         stage = MagicMock(spec=Stage)
 
         with caplog.at_level("INFO"):
-            _make_handler(
-                stage, [warning, error], InitializationIssueLevel.ERROR
-            ).handle_initialization_issues()
+            _make_handler(stage, [warning, error], InitializationIssueLevel.ERROR).handle()
 
         rendered = _stage_content(stage)
         assert "https://host/prompts/b/s" in caplog.text

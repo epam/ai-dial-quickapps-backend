@@ -9,12 +9,18 @@ from aidial_sdk.exceptions import InvalidRequestError
 from httpx import HTTPError
 
 import quickapp.core.application._quick_app_completion as quick_app_completion
+from quickapp.common.base_initializer import InitializationCrashed
 from quickapp.common.exceptions import (
     ConfigResolutionException,
     OrchestratorExceedMaxIterationsException,
     OrchestratorSystemPromptException,
 )
 from quickapp.common.feature_settings import FeatureSettings
+from quickapp.common.initialization_issue import (
+    InitializationIssue,
+    InitializationReport,
+    IssueCategory,
+)
 from quickapp.config.agent_settings import AgentSettings
 from quickapp.config.config_template_resolver import ConfigResolver
 from quickapp.core.application import _MessagesSetup, _RequestContext
@@ -80,7 +86,7 @@ class FakeInjector:
 def patch_invoke_initializers(monkeypatch):
     # make invoke_initializers a no-op async function
     async def _noop(injector, itype):
-        return None
+        return InitializationReport()
 
     monkeypatch.setattr(quick_app_completion, "invoke_initializers", _noop)
     yield
@@ -132,7 +138,7 @@ def make_request_completion():
         request.request_dial_application_properties = valid_app_props
 
         if init_handler is None:
-            init_handler = SimpleNamespace(handle_initialization_issues=lambda: None)
+            init_handler = SimpleNamespace(handle=lambda report: None)
 
         request_context = _RequestContext()
         provider = SimpleNamespace(get=lambda: request_context)
@@ -195,17 +201,44 @@ def make_request_completion():
 async def test_system_prompt_error_from_initializer_stops_request(
     make_request_completion, monkeypatch
 ):
-    async def _raise(injector, itype):
-        raise OrchestratorSystemPromptException(message="bad", path="prompts/b/p")
+    report = InitializationReport(
+        issues=[OrchestratorSystemPromptException(message="bad", path="prompts/b/p").to_issue()],
+        aborted=True,
+    )
 
-    monkeypatch.setattr(quick_app_completion, "invoke_initializers", _raise)
+    async def _aborted(injector, itype):
+        return report
+
+    monkeypatch.setattr(quick_app_completion, "invoke_initializers", _aborted)
     init_handler = Mock()
     orchestrator = Mock()
     request, completion, _ = make_request_completion(orchestrator, init_handler=init_handler)
 
     await completion.chat_completion(request, FakeResponse(FakeChoice()))
 
-    init_handler.handle_initialization_issues.assert_called_once()
+    init_handler.handle.assert_called_once_with(report)
+    orchestrator.invoke.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_initializer_crash_renders_collected_issues_then_raises_original_error(
+    make_request_completion, monkeypatch
+):
+    issue = InitializationIssue.tool("connection refused", tool_name="mcp")
+
+    async def _crash(injector, itype):
+        raise InitializationCrashed([issue]) from OrchestratorExceedMaxIterationsException()
+
+    monkeypatch.setattr(quick_app_completion, "invoke_initializers", _crash)
+    init_handler = Mock()
+    orchestrator = Mock()
+    request, completion, _ = make_request_completion(orchestrator, init_handler=init_handler)
+
+    with pytest.raises(DialHTTPException) as exc:
+        await completion.chat_completion(request, FakeResponse(FakeChoice()))
+
+    init_handler.handle.assert_called_once_with(InitializationReport(issues=[issue], aborted=True))
+    assert "Agent stopped due to max iterations." in (exc.value.display_message or "")
     orchestrator.invoke.assert_not_called()
 
 
@@ -447,12 +480,8 @@ async def test_chat_completion_system_prompt_failure_renders_initialization_stag
             json_path="/deployment/name",
         )
 
-    handler_calls = {"count": 0}
-    init_handler = SimpleNamespace(
-        handle_initialization_issues=lambda: handler_calls.__setitem__(
-            "count", handler_calls["count"] + 1
-        )
-    )
+    reports: list[InitializationReport] = []
+    init_handler = SimpleNamespace(handle=reports.append)
 
     orchestrator_called = {"count": 0}
 
@@ -468,7 +497,9 @@ async def test_chat_completion_system_prompt_failure_renders_initialization_stag
 
     await completion.chat_completion(request, response)
 
-    assert handler_calls["count"] == 1
+    assert len(reports) == 1
+    assert reports[0].aborted
+    assert [i.category for i in reports[0].issues] == [IssueCategory.SYSTEM_PROMPT]
     assert orchestrator_called["count"] == 0
     assert not any(
         "Something went wrong with the execution of your request" in c for c in choice.contents

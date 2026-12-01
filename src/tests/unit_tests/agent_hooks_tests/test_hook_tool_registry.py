@@ -1,9 +1,11 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from quickapp.agent_hooks._agent_hooks_context import _AgentHooksContext
+import pytest
+
+from quickapp.agent_hooks._agent_hooks_validator import _AgentHooksValidator
 from quickapp.agent_hooks._hook_tool_registry import HookToolRegistry
-from quickapp.common.exceptions import HookInitializationException
+from quickapp.common.initialization_issue import IssueCategory
 from quickapp.config.hooks import ToolCallHookConfig
 from tests.unit_tests.common.common import make_provider
 
@@ -29,21 +31,23 @@ def test_registry_returns_visible_then_model_hidden_tools() -> None:
     assert registry.tools == [visible, hidden]
 
 
-def test_hook_validation_accepts_model_hidden_tool() -> None:
+@pytest.mark.asyncio
+async def test_hook_validation_accepts_model_hidden_tool() -> None:
     registry = HookToolRegistry(make_provider([]), make_provider([_tool("memory_save")]))
     config = SimpleNamespace(hooks=[_hook("memory", "save")])
 
-    context = _AgentHooksContext(make_provider(config), registry)
+    issues = await _AgentHooksValidator(make_provider(config), registry).initialize()
 
-    assert context.exceptions == []
+    assert issues == []
 
 
-def test_hook_validation_still_reports_missing_tool() -> None:
+@pytest.mark.asyncio
+async def test_hook_validation_still_reports_missing_tool() -> None:
     registry = HookToolRegistry(make_provider([]), make_provider([_tool("memory_save")]))
     config = SimpleNamespace(hooks=[_hook("memory", "typo")])
 
-    exceptions = _AgentHooksContext(make_provider(config), registry).exceptions
+    issues = await _AgentHooksValidator(make_provider(config), registry).initialize()
 
-    assert len(exceptions) == 1
-    assert isinstance(exceptions[0], HookInitializationException)
-    assert "memory_typo" in exceptions[0].message
+    assert len(issues) == 1
+    assert issues[0].category == IssueCategory.HOOKS
+    assert "memory_typo" in issues[0].message

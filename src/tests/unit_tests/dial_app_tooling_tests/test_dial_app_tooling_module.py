@@ -1,21 +1,12 @@
 from unittest.mock import MagicMock
 
-from injector import Binder, Injector
+import pytest
 
-from quickapp.common.exceptions import InitializationException, ToolInitializationException
-from quickapp.dial_app_tooling._dial_app_resolver_context import _DialAppResolverContext
+from quickapp.common.initialization_issue import IssueCategory
+from quickapp.config.toolsets.dial_app import DialAppToolSet
 from quickapp.dial_app_tooling.dial_app_tooling_module import DialAppToolingModule
 
-
-def test_provide_initialization_exceptions_returns_context_list():
-    module = DialAppToolingModule()
-    context = _DialAppResolverContext()
-    exc = ToolInitializationException(message="boom", toolset_name="t")
-    context.append_exception(exc)
-
-    result = module._DialAppToolingModule__provide_initialization_exceptions(context)  # type: ignore[attr-defined]
-
-    assert result == [exc]
+from ._helpers import make_resolver
 
 
 def test_provide_initializers_returns_resolver():
@@ -30,21 +21,13 @@ def test_provide_initializers_returns_resolver():
     provider.get.assert_called_once()
 
 
-def test_resolver_exceptions_reach_init_exception_multibinding():
-    """Regression: the multiprovider must bind under list[InitializationException]
-    so resolver-captured exceptions reach _InitializationErrorHandler. A previous
-    revision typed it as list[ToolInitializationException], which the injector
-    treats as a separate binding key — the exceptions silently never made it to
-    the error stage."""
-    context = _DialAppResolverContext()
-    seeded = ToolInitializationException(message="boom", toolset_name="t")
-    context.append_exception(seeded)
+@pytest.mark.asyncio
+async def test_initialize_returns_resolver_issues():
+    """Resolver-captured failures reach the Initialization issues stage through the
+    value initialize() returns."""
+    toolset = DialAppToolSet(name="my-app", deployment_id="dep")
+    resolver, _, _, _ = make_resolver(toolsets=[toolset], metadata=RuntimeError("boom"))
 
-    def configure(binder: Binder) -> None:
-        binder.bind(_DialAppResolverContext, to=context)
+    issues = await resolver.initialize()
 
-    injector = Injector(modules=[DialAppToolingModule(), configure])
-    exceptions = injector.get(list[InitializationException])
-
-    assert len(exceptions) == 1
-    assert exceptions[0] is seeded
+    assert [(i.category, i.subject) for i in issues] == [(IssueCategory.TOOLS, "my-app")]

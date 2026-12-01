@@ -270,10 +270,10 @@ class TestOverrideOnDisabledTool:
 
 class TestResolveConfigSystemPromptFailFast:
     """Group F — system-prompt resolution still aborts the request: the exception
-    is recorded on `_PredefinedToolingContext` and re-raised so the caller can
-    short-circuit. (Tool/toolset failures are skip-and-record; see Group G.)"""
+    propagates (not recorded) so the caller can short-circuit. (Tool/toolset
+    failures are skip-and-record; see Group G.)"""
 
-    def test_system_prompt_failure_appends_exception_to_context_and_reraises(
+    def test_system_prompt_failure_propagates_without_recording(
         self,
         resolver: PredefinedConfigResolver,
         context: _PredefinedToolingContext,
@@ -298,7 +298,7 @@ class TestResolveConfigSystemPromptFailFast:
             resolver.resolve_config(raw_config)
 
         assert excinfo.value is raised
-        assert context.exceptions == [raised]
+        assert context.issues == []
 
 
 class TestResolveConfigPartialTolerance:
@@ -339,8 +339,7 @@ class TestResolveConfigPartialTolerance:
         ]
         assert resolved_names == ["dial-rag", "dial-rag"]
         assert len(result.tools) == 2
-        assert len(context.exceptions) == 1
-        assert context.exceptions[0].template_name == "bad_tool"
+        assert [i.subject for i in context.issues] == ["template 'bad_tool'"]
 
     def test_bad_toolset_override_drops_toolset_peers_resolve(
         self,
@@ -369,8 +368,7 @@ class TestResolveConfigPartialTolerance:
         assert len(result.tool_sets) == 1
         assert isinstance(result.tool_sets[0], DeploymentToolSet)
         assert result.tool_sets[0].name == "chat-hub"
-        assert len(context.exceptions) == 1
-        assert context.exceptions[0].template_name == "broken"
+        assert [i.subject for i in context.issues] == ["template 'broken'"]
 
     def test_resolve_config_succeeds_with_no_failures(
         self,
@@ -387,7 +385,7 @@ class TestResolveConfigPartialTolerance:
         result = resolver.resolve_config(raw_config)
 
         assert len(result.tool_sets) == 1
-        assert context.exceptions == []
+        assert context.issues == []
 
 
 class TestGetDefaultConfigurationResolved:
