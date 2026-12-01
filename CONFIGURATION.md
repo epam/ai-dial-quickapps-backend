@@ -515,7 +515,7 @@ initialization issues level falls back to `DEFAULT_INITIALIZATION_ISSUES_LEVEL`)
 | `dial_files`             | No       | Object or null | Built-in DIAL workspace file tools. Omitted (default) exposes all tools, same as `{}`; `null` is accepted for backward compatibility and treated the same. See [DIAL files configuration](#dial-files-configuration). | `{}`                                   |
 | `tool_call_result_offload` | No     | Object         | Offload oversized tool responses to a DIAL file. See [Tool-call result offload](#tool-call-result-offload). | defaults from env |
 | `web_fetch`              | No       | Object or null | Built-in `internal_web_fetch` tool. See [Web fetch configuration](#web-fetch-configuration).                                                                                 | `null`                                 |
-| `representation_tooling` | No       | Object or null | Tools that control how the agent surfaces output (e.g. add attachment to the answer). See [Representation tooling](#representation-tooling-configuration).                   | `null`                                 |
+| `representation_tooling` | No       | Object or null | Tools that control how the agent surfaces output (e.g. add attachment to the answer). See [Representation tooling](#representation-tooling-configuration).                   | `{}`                                   |
 
 #### Timestamp configuration
 
@@ -773,8 +773,8 @@ initialization fails with a hard `ToolInitializationException` — fix the egres
 
 #### Representation tooling configuration
 
-Omit or set `null` to disable the whole section.
-Set to `{}` to enable with defaults.
+Enabled by default: omitting the section or setting `{}` exposes all tools.
+Set a sub-field to `false` to disable a single tool, or set the section to `null` to disable it entirely.
 
 | Field            | Required | Type    | Description                                                              | Default Value |
 |------------------|----------|---------|--------------------------------------------------------------------------|---------------|
