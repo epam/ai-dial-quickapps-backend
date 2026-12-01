@@ -12,6 +12,7 @@ from quickapp.agent_hooks._handlers import hook_display_name
 from quickapp.common.abstract.completion_hook_runner import CompletionHookRunner
 from quickapp.common.hook_context.context import HookContext
 from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
+from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.config.hooks import HookConfig, HookEvent, HookExecution
 
 logger = logging.getLogger(__name__)
@@ -33,8 +34,10 @@ class _CompletionHookRunner(CompletionHookRunner):
         close_registry: RequestAsyncCloseRegistry,
         settings: BackgroundHookSettings,
         choice: Choice,
+        stage_close_registry: DeferredStageCloseRegistry,
     ) -> None:
         self._choice = choice
+        self._stage_close_registry = stage_close_registry
         self._settings = settings
         self._context_factory = context_factory
         self._dispatcher = dispatcher
@@ -52,7 +55,11 @@ class _CompletionHookRunner(CompletionHookRunner):
         deadline = self._hold_deadline()
 
         started = self._start_background(background, context)
-        self._report_rejected(started.rejected)
+        refused = set(started.rejected)
+        self._report_rejected([h for i, h in enumerate(background) if i in refused])
+        self._open_background_stages(
+            [h for i, h in enumerate(background) if i not in refused], context
+        )
         await self._dispatcher.run_all(blocking, context)
         await self._hold_for(started.tasks, deadline)
 
@@ -84,9 +91,21 @@ class _CompletionHookRunner(CompletionHookRunner):
         ]
         return self._background_registry.start(jobs, self._close_registry)
 
-    def _report_rejected(self, names: list[str]) -> None:
+    def _open_background_stages(self, started: list[HookConfig], context: HookContext) -> None:
+        """Open one stage per started background hook and leave its closing to the orchestrator.
+
+        The deferred registry closes it in the orchestrator's teardown, after the hold and before the
+        choice closes: completed normally, failed if the request failed.
+        """
+        for hook in started:
+            stage = self._dispatcher.open_background_stage(hook, context)
+            if stage is not None:
+                self._stage_close_registry.defer_close(stage)
+
+    def _report_rejected(self, hooks: list[HookConfig]) -> None:
         """Show each hook the pool refused as a failed stage, so the user knows it did not run."""
-        for name in names:
+        for hook in hooks:
+            name = hook_display_name(hook)
             try:
                 with self._choice.create_stage(f"Hook {name}") as stage:
                     stage.append_content(
