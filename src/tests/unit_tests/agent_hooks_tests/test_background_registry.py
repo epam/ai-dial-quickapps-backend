@@ -133,7 +133,7 @@ class TestStart:
             )
 
         assert len(result.tasks) == 1
-        assert result.rejected == ["extra"]
+        assert result.rejected == [1]
         assert [r.levelname for r in caplog.records if "'extra' rejected" in r.message] == ["ERROR"]
         assert dropped.cr_frame is None  # closed, never awaited
         gate.set()
@@ -148,7 +148,7 @@ class TestStart:
         result = registry.start([("second", _wait_for(gate))], _close_registry([]))
 
         assert result.tasks == []
-        assert result.rejected == ["second"]
+        assert result.rejected == [0]
         gate.set()
         await registry.shutdown()
 
@@ -334,6 +334,6 @@ class TestThresholds:
         )
 
         assert len(result.tasks) == 2
-        assert result.rejected == ["c"]
+        assert result.rejected == [2]
         gate.set()
         await registry.shutdown()

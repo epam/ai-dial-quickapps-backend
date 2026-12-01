@@ -6,6 +6,7 @@ from collections.abc import Coroutine
 from injector import ProviderOf, inject
 
 from quickapp.agent_hooks._handlers import HookHandler, HookHandlerRegistry, hook_display_name
+from quickapp.common.base_stage_wrapper import BaseStageWrapper
 from quickapp.common.hook_context.context import HookContext, HookResult
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.hooks import HookConfig, HookEvent
@@ -53,6 +54,20 @@ class HookDispatcher:
                 "Hook %r failed (event=%s) - skipping", hook_display_name(hook), hook.event.value
             )
         return self._execute(hook, handler, context)
+
+    def open_background_stage(
+        self, hook: HookConfig, context: HookContext
+    ) -> BaseStageWrapper | None:
+        """Open the stage for a background hook, in the caller's request. Never raises."""
+        try:
+            return self._registry.handler_for(hook).open_background_stage(context)
+        except Exception:
+            logger.exception(
+                "Could not open the stage of hook %r (event=%s)",
+                hook_display_name(hook),
+                hook.event.value,
+            )
+            return None
 
     async def run_hook(self, hook: HookConfig, context: HookContext) -> HookResult | None:
         return await self.prepare_hook(hook, context)

@@ -650,12 +650,14 @@ class HookExecution(StrEnum):
 
 `execution: background` is valid only on `on_completion` (on `on_request_start` it is a validation error).
 `blocking`, the default, is accepted everywhere so that a dumped config validates again. Existing manifests
-are unaffected. Detailed design: [Async (non-blocking) hooks](background_hooks.md).
+are unaffected. Detailed design: [Background hooks](background_hooks.md).
 
 **Semantics.**
 
-- The hook runs after the answer, outside the request's lifetime. It writes **only to logs**: no stage, no
-  choice output, no usage statistics — none of them can be guaranteed to be open.
+- The hook runs after the answer, outside the request's lifetime. Its result goes **only to logs**: no choice
+  output and no usage statistics, since neither can be guaranteed to be open. The one thing shown is a marker
+  stage (tool name and arguments) that the runner opens and closes while the response is still open; see
+  [Background hooks](background_hooks.md#6-stages-a-stage-less-call-and-a-marker-stage).
 - Best-effort: a replica restart loses pending tasks.
 - No read-your-writes guarantee: a background write of turn N may not be visible to a recall at turn N+1.
   Hooks that need it stay `blocking` — which is why `blocking` remains the default.
