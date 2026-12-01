@@ -6,10 +6,10 @@ from aidial_client import DialException, ResourceNotFoundError
 from quickapp.common.exceptions import InitializationIssueLevel, ProjectInstructionsException
 from quickapp.common.project_context import ProjectContext
 from quickapp.dial_core_services.exceptions import FileTooLargeError
-from quickapp.dial_core_services.storage._project_file_storage import ProjectFileStorage
-from quickapp.shared.project._project_instructions import _ProjectInstructions, strip_frontmatter
-from quickapp.shared.project._project_prompt_provider import _ProjectPromptProvider
-from quickapp.shared.project._settings import ProjectSettings
+from quickapp.dial_core_services.storage.project_file_storage import ProjectFileStorage
+from quickapp.project._project_instructions import _ProjectInstructions, strip_frontmatter
+from quickapp.project._project_prompt_provider import _ProjectPromptProvider
+from quickapp.project._settings import ProjectSettings
 
 PROJECT = ProjectContext(url="projects/b/My Project")
 

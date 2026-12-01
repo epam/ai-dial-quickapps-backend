@@ -8,7 +8,7 @@ from injector import inject
 from quickapp.common.exceptions import InitializationException, ProjectInstructionsException
 from quickapp.common.project_context import PROJECT_CONTEXT
 from quickapp.dial_core_services.exceptions import FileTooLargeError
-from quickapp.dial_core_services.storage._project_file_storage import ProjectFileStorage
+from quickapp.dial_core_services.storage.project_file_storage import ProjectFileStorage
 
 logger = logging.getLogger(__name__)
 

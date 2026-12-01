@@ -8,7 +8,6 @@ from aidial_client import DialException, EtagMismatchError
 
 from quickapp.common.project_context import ProjectContext
 from quickapp.common.state_holder import StateHolder
-from quickapp.dial_core_services._project_files import ProjectFilesClient, ProjectItem
 from quickapp.dial_core_services.dial_file_service import DialFileService
 from quickapp.dial_core_services.exceptions import (
     FileAccessDeniedError,
@@ -18,10 +17,11 @@ from quickapp.dial_core_services.exceptions import (
     ProjectFileTooLargeException,
     SameSourceAndDestinationException,
 )
-from quickapp.dial_core_services.storage._project_file_storage import ProjectFileStorage
+from quickapp.dial_core_services.project_files import ProjectFilesClient, ProjectItem
 from quickapp.dial_core_services.storage._routed_file_storage import RoutedFileStorage
 from quickapp.dial_core_services.storage._v1_file_storage import V1FileStorage
 from quickapp.dial_core_services.storage.file_storage import FileStorage
+from quickapp.dial_core_services.storage.project_file_storage import ProjectFileStorage
 from quickapp.shared.config_resolvers.file_loading_size_limit_resolver import (
     FileLoadingSizeLimitResolver,
 )

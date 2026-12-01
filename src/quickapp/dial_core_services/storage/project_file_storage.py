@@ -8,8 +8,8 @@ from injector import inject
 
 from quickapp.common.project_context import PROJECT_CONTEXT
 from quickapp.common.utils import canonical_url
-from quickapp.dial_core_services._project_files import ProjectFilesClient, project_file_metadata
 from quickapp.dial_core_services.exceptions import FileAccessDeniedError
+from quickapp.dial_core_services.project_files import ProjectFilesClient, project_file_metadata
 from quickapp.dial_core_services.storage._transfer import copy_via_download, move_via_download
 from quickapp.dial_core_services.storage.file_storage import (
     FileStorage,

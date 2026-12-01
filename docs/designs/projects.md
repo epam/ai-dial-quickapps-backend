@@ -143,7 +143,7 @@ flowchart LR
   | Class | Role |
   |---|---|
   | `V1FileStorage` | `files/…` through the v1 API (native conditional upload, copy, move) |
-  | `ProjectFileStorage` | current-project files through a small v2 client (`_project_files.py`), as the agent may read them (D10); `read_instructions` for the prompt; copy/move = download + upload |
+  | `ProjectFileStorage` | current-project files through a small v2 client (`project_files.py`), as the agent may read them (D10); `read_instructions` for the prompt; copy/move = download + upload |
   | `RoutedFileStorage` | the file tools' current-project check: `files/…` → v1, current-project URLs → project storage (canonical), any other `projects/…` URL → refused with `FileAccessDeniedError` (403), which the file tools report as "access denied"; copy/move between the two = download + upload |
 
   DI always returns `RoutedFileStorage`, so a `projects/…` URL is refused outside a project chat too. `DialFileService` (cache, write
@@ -364,9 +364,9 @@ None for non-project chats. Project behaviour is preview-gated and triggered onl
 | Component | Change |
 |---|---|
 | `common/project_context.py` (new), `core/application/` (`AppModule`, request context) | `ProjectContext`, `PROJECT_CONTEXT` |
-| `shared/project/` (new, PR2) | `ProjectModule` (`@preview_module`): project prompt provider, access preflight |
+| `project/` (new, PR2) | `ProjectModule` (`@preview_module`, registered right after `core_module` and `shared_module`): project prompt provider, access preflight |
 | `shared/home_path/` | home = `artifacts/` in a project |
-| `dial_core_services/` | `_project_files.py` (v2 client); `storage/` (`FileStorage`, v1 and project storages, `RoutedFileStorage` = current-project routing); `PartialMoveException` in `exceptions.py`; `AttachmentService` split into output-root and appdata-root uploads |
+| `dial_core_services/` | `project_files.py` (v2 client); `storage/` (`FileStorage`, v1 and project storages, `RoutedFileStorage` = current-project routing); `PartialMoveException` in `exceptions.py`; `AttachmentService` split into output-root and appdata-root uploads |
 | `shared/home_path/home_path_resolver.py`, `dial_files_tooling/` (`_base_file_tool.py`, write tools), `web_tooling/`, `common/url_classification.py` | `projects/` prefix as absolute; `require_relative`; `DialFilePermissionException` on 403 |
 | `dial_deployment_tooling/_attachment_resolver.py`, `orchestrator_attachment_strategies/lazy_on_demand/` | current-project URLs pass through |
 | `internal_tooling/py_interpreter_tooling/handlers/display_content_processor.py` | own upload replaced by `AttachmentService.upload_output_bytes` |

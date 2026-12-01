@@ -3,9 +3,9 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from quickapp.common.project_context import ProjectContext
-from quickapp.dial_core_services._project_files import ProjectFilesClient, ProjectItem
 from quickapp.dial_core_services.exceptions import FileAccessDeniedError, FileTooLargeError
-from quickapp.dial_core_services.storage._project_file_storage import (
+from quickapp.dial_core_services.project_files import ProjectFilesClient, ProjectItem
+from quickapp.dial_core_services.storage.project_file_storage import (
     ProjectFileStorage,
     read_within_size_limit,
 )

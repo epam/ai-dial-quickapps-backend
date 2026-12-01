@@ -9,11 +9,11 @@ from aidial_client import AsyncDial
 from quickapp.common.project_context import ProjectContext
 from quickapp.common.state_holder import StateHolder
 from quickapp.config.application import StageDisplayLevel
-from quickapp.dial_core_services._project_files import ProjectFilesClient
 from quickapp.dial_core_services.dial_file_service import DialFileService
-from quickapp.dial_core_services.storage._project_file_storage import ProjectFileStorage
+from quickapp.dial_core_services.project_files import ProjectFilesClient
 from quickapp.dial_core_services.storage._routed_file_storage import RoutedFileStorage
 from quickapp.dial_core_services.storage._v1_file_storage import V1FileStorage
+from quickapp.dial_core_services.storage.project_file_storage import ProjectFileStorage
 from quickapp.dial_files_tooling._find_files_tool import _FindFilesTool
 from quickapp.dial_files_tooling._list_files_tool import _ListFilesTool
 from quickapp.dial_files_tooling._read_file_lines_tool import _ReadFileLinesTool
