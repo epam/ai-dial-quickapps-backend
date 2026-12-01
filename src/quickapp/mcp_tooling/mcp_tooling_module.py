@@ -13,7 +13,6 @@ from quickapp.common.deferred_tool_types import (
     DeferredToolName,
     DeferredToolsetSummary,
 )
-from quickapp.common.exceptions import InitializationException
 from quickapp.common.model_hidden_tool import ModelHiddenTool
 from quickapp.common.tool_names import INTERNAL_MCP_READ_RESOURCE_TOOL_NAME
 from quickapp.config.application import ApplicationConfig
@@ -114,12 +113,6 @@ class MCPToolingModule(Module):
         self, mcp_context: _MCPToolingContext
     ) -> list[DeferredToolsetSummary]:
         return mcp_context.toolset_summaries
-
-    @multiprovider
-    def __provide_initialization_exceptions(
-        self, context: _MCPToolingContext
-    ) -> list[InitializationException]:
-        return context.exceptions
 
     @multiprovider
     def _provide_prompt_parts(

@@ -7,7 +7,8 @@ from injector import AssistedBuilder, Binder, Module, multiprovider, provider
 from quickapp.common import StagedBaseTool
 from quickapp.common.abstract.base_tool_argument_transformer import ToolArgumentTransformer
 from quickapp.common.abstract.tool_call_result_processor import ToolCallResultProcessor
-from quickapp.common.exceptions import InitializationException, OffloadConfigurationException
+from quickapp.common.base_initializer import CompletionInitializer, IssueCheck
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.common.tool_names import (
     INTERNAL_FILE_READ_CHARS_TOOL_NAME,
     INTERNAL_FILE_READ_LINES_TOOL_NAME,
@@ -197,18 +198,17 @@ class DialFilesToolingModule(Module):
         return [processor]
 
     @multiprovider
-    def _provide_initialization_exceptions(
+    def _provide_completion_initializers(
         self,
         offload_config: ResolvedOffloadConfig,
-    ) -> list[InitializationException]:
+    ) -> list[CompletionInitializer]:
         # Warn (not fail) when offload was requested but its read-back tools are
         # not exposed. missing_read_back_tools is empty when offload was never
         # requested or is fully satisfied, so there is nothing to warn about.
-        if not offload_config.missing_read_back_tools:
-            return []
+        missing = list(offload_config.missing_read_back_tools)
         return [
-            OffloadConfigurationException(
-                missing_tools=list(offload_config.missing_read_back_tools)
+            IssueCheck(
+                lambda: [InitializationIssue.offload_tools_missing(missing)] if missing else []
             )
         ]
 

@@ -1,9 +1,12 @@
-from quickapp.common.utils import fenced_code_block
+from quickapp.common.exceptions.blocking_initialization import BlockingInitializationError
+from quickapp.common.initialization_issue import (
+    InitializationIssue,
+    InitializationIssueLevel,
+    IssueCategory,
+)
 
-from .initialization import InitializationException
 
-
-class ConfigResolutionException(InitializationException):
+class ConfigResolutionException(BlockingInitializationError):
     """Raised when a predefined template's override patch fails to merge or validate."""
 
     def __init__(
@@ -22,7 +25,14 @@ class ConfigResolutionException(InitializationException):
         self.json_path = json_path
         self.details = details
 
-    @property
-    def user_facing_message(self) -> str:
-        message = f"**template '{self.template_name}'**: {self}"
-        return f"{message}\n{fenced_code_block(self.details)}" if self.details else message
+    def to_issue(
+        self, category: IssueCategory = IssueCategory.SYSTEM_PROMPT
+    ) -> InitializationIssue:
+        # Raised only for the system prompt; recorded toolset failures pass TOOLS.
+        return InitializationIssue(
+            category=category,
+            level=InitializationIssueLevel.CRITICAL,
+            subject=f"template '{self.template_name}'",
+            message=str(self),
+            details=self.details or None,
+        )

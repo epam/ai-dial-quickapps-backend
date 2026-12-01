@@ -3,18 +3,14 @@ import logging
 from aidial_sdk.chat_completion import Stage, Status
 from injector import ProviderOf, inject
 
-from quickapp.common.exceptions import (
-    ConfigResolutionException,
-    HookInitializationException,
-    InitializationException,
+from quickapp.common.initialization_issue import (
+    InitializationIssue,
     InitializationIssueLevel,
-    OffloadConfigurationException,
-    OrchestratorSystemPromptException,
-    ProjectInstructionsException,
-    SkillCatastrophicInitializationException,
-    SkillInitializationException,
-    ToolInitializationException,
+    InitializationReport,
+    IssueCategory,
+    SkillIssueKind,
 )
+from quickapp.common.utils import fenced_code_block
 
 logger = logging.getLogger(__name__)
 
@@ -30,11 +26,29 @@ _CATASTROPHIC_HEADER = (
 )
 _PER_URL_ERRORS_HEADER = "> Errors:"
 _PER_URL_WARNINGS_HEADER = "> Warnings:"
-_LEVEL_ORDER = {
-    InitializationIssueLevel.WARNING: 0,
-    InitializationIssueLevel.ERROR: 1,
-    InitializationIssueLevel.CRITICAL: 2,
-}
+
+
+class _MarkdownSections:
+    """Collects stage sections; empty groups are skipped."""
+
+    def __init__(self) -> None:
+        self.__sections: list[list[str]] = []
+
+    def add(self, header: str, *groups: tuple[str | None, list[InitializationIssue]]) -> None:
+        lines: list[str] = []
+        for sub_header, issues in groups:
+            if issues:
+                lines += ([sub_header] if sub_header else []) + [_line(i) for i in issues]
+        if lines:
+            self.__sections.append([header, *lines])
+
+    def build(self) -> str:
+        return "\n\n".join("\n".join(section) for section in self.__sections)
+
+
+def _line(issue: InitializationIssue) -> str:
+    line = f"- **{issue.subject}**: {issue.message}" if issue.subject else f"- {issue.message}"
+    return f"{line}\n{fenced_code_block(issue.details)}" if issue.details else line
 
 
 @inject
@@ -42,112 +56,63 @@ class _InitializationErrorHandler:
     def __init__(
         self,
         stage_provider: ProviderOf[Stage],
-        initialization_exceptions_provider: ProviderOf[list[InitializationException]],
         level_provider: ProviderOf[InitializationIssueLevel],
     ):
-        self.__initialization_exceptions_provider = initialization_exceptions_provider
         self.__stage_provider = stage_provider
         self.__level_provider = level_provider
 
-    def handle_initialization_issues(self) -> None:
-        try:
-            exceptions = self.__initialization_exceptions_provider.get()
-        except Exception:
-            logger.warning(
-                "Initialization exceptions provider failed; skipping stage render",
-                exc_info=True,
-            )
-            exceptions = []
-
-        exceptions = self.__filter_by_level(exceptions)
-        if not exceptions:
+    def handle(self, report: InitializationReport) -> None:
+        if not report.issues:
+            return
+        visible = self.__visible(report)
+        if not visible.issues:
             return
 
-        system_prompt_lines: list[str] = []
-        tool_lines: list[str] = []
-        hook_lines: list[str] = []
-        catastrophic_lines: list[str] = []
-        per_url_error_lines: list[str] = []
-        per_url_warning_lines: list[str] = []
-        offload_lines: list[str] = []
-        project_lines: list[str] = []
-        for exc in exceptions:
-            if isinstance(exc, OrchestratorSystemPromptException):
-                system_prompt_lines.append(f"- {exc.user_facing_message}")
-            elif isinstance(exc, (ToolInitializationException, ConfigResolutionException)):
-                tool_lines.append(f"- {exc.user_facing_message}")
-            elif isinstance(exc, HookInitializationException):
-                hook_lines.append(f"- {exc.user_facing_message}")
-            elif isinstance(exc, OffloadConfigurationException):
-                offload_lines.append(f"- {exc.user_facing_message}")
-            elif isinstance(exc, ProjectInstructionsException):
-                project_lines.append(f"- {exc.user_facing_message}")
-            elif isinstance(exc, SkillCatastrophicInitializationException):
-                catastrophic_lines.append(f"- {exc.user_facing_message}")
-            elif isinstance(exc, SkillInitializationException):
-                if exc.level == InitializationIssueLevel.WARNING:
-                    per_url_warning_lines.append(f"- {exc.user_facing_message}")
-                else:
-                    per_url_error_lines.append(f"- {exc.user_facing_message}")
-            else:
-                logger.warning(
-                    "Unhandled InitializationException subclass %s; not rendered to stage",
-                    type(exc).__name__,
-                )
-
-        sections: list[list[str]] = []
-        if system_prompt_lines:
-            sections.append([_SYSTEM_PROMPT_SECTION, *system_prompt_lines])
-        if tool_lines:
-            sections.append([_TOOL_SECTION, *tool_lines])
-        if hook_lines:
-            sections.append([_HOOK_SECTION, *hook_lines])
-        if catastrophic_lines or per_url_error_lines or per_url_warning_lines:
-            skill_section = [_SKILL_SECTION]
-            if catastrophic_lines:
-                skill_section.append(_CATASTROPHIC_HEADER)
-                skill_section.extend(catastrophic_lines)
-            if per_url_error_lines:
-                skill_section.append(_PER_URL_ERRORS_HEADER)
-                skill_section.extend(per_url_error_lines)
-            if per_url_warning_lines:
-                skill_section.append(_PER_URL_WARNINGS_HEADER)
-                skill_section.extend(per_url_warning_lines)
-            sections.append(skill_section)
-        if offload_lines:
-            sections.append([_OFFLOAD_SECTION, *offload_lines])
-        if project_lines:
-            sections.append([_PROJECT_SECTION, *project_lines])
+        skills = visible.select(IssueCategory.SKILLS)
+        sections = _MarkdownSections()
+        sections.add(_SYSTEM_PROMPT_SECTION, (None, visible.select(IssueCategory.SYSTEM_PROMPT)))
+        sections.add(_TOOL_SECTION, (None, visible.select(IssueCategory.TOOLS)))
+        sections.add(_HOOK_SECTION, (None, visible.select(IssueCategory.HOOKS)))
+        sections.add(
+            _SKILL_SECTION,
+            (
+                _CATASTROPHIC_HEADER,
+                visible.select(IssueCategory.SKILLS, kind=SkillIssueKind.CATASTROPHIC),
+            ),
+            (
+                _PER_URL_ERRORS_HEADER,
+                [i for i in skills if i.level != InitializationIssueLevel.WARNING],
+            ),
+            (
+                _PER_URL_WARNINGS_HEADER,
+                [i for i in skills if i.level == InitializationIssueLevel.WARNING],
+            ),
+        )
+        sections.add(_OFFLOAD_SECTION, (None, visible.select(IssueCategory.OFFLOAD)))
+        sections.add(_PROJECT_SECTION, (None, visible.select(IssueCategory.PROJECT)))
 
         status = (
             Status.FAILED
-            if any(exc.level == InitializationIssueLevel.CRITICAL for exc in exceptions)
+            if any(i.level == InitializationIssueLevel.CRITICAL for i in visible.issues)
             else Status.COMPLETED
         )
         stage = self.__stage_provider.get()
         stage.open()
         try:
             stage.append_name(_STAGE_NAME)
-            stage.append_content("\n\n".join("\n".join(section) for section in sections))
+            stage.append_content(sections.build())
         finally:
             stage.close(status)
 
-    def __filter_by_level(
-        self, exceptions: list[InitializationException]
-    ) -> list[InitializationException]:
-        if not exceptions:
-            return exceptions
+    def __visible(self, report: InitializationReport) -> InitializationReport:
         level = self.__level_provider.get()
-        shown: list[InitializationException] = []
-        for exc in exceptions:
-            if _LEVEL_ORDER[exc.level] >= _LEVEL_ORDER[level]:
-                shown.append(exc)
-            else:
+        for issue in report.issues:
+            if not issue.is_at_least(level):
                 logger.info(
                     "Initialization issue hidden below level '%s': %s (%s) %s",
                     level.value,
-                    type(exc).__name__,
-                    exc.level.value,
-                    exc,
+                    issue.category.value,
+                    issue.level.value,
+                    issue.subject or "",
                 )
-        return shown
+        return report.at_least(level)

@@ -4,7 +4,8 @@ from fastapi_injector import request_scope
 from injector import AssistedBuilder, Binder, Module, multiprovider
 
 from quickapp.common import StagedBaseTool
-from quickapp.common.exceptions import InitializationException, ToolInitializationException
+from quickapp.common.base_initializer import CompletionInitializer, IssueCheck
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.web_fetch import WebFetchConfig
 from quickapp.shared.external_fetch.external_url_fetch_policy_resolver import (
@@ -32,7 +33,7 @@ class WebToolingModule(Module):
     The tool cannot function without external egress, so it is gated on the egress
     policy at initialization: if ``features.web_fetch.enabled`` is set while external
     fetching is disabled (admin cap or per-app opt-out), the tool is **not** exposed
-    and a hard ``ToolInitializationException`` surfaces the contradictory config —
+    and a critical tool initialization issue surfaces the contradictory config —
     rather than exposing a tool that would fail on every call.
     """
 
@@ -69,17 +70,20 @@ class WebToolingModule(Module):
         ]
 
     @multiprovider
-    def _provide_initialization_exceptions(
+    def _provide_completion_initializers(
         self,
         app_config: ApplicationConfig,
         policy: ExternalUrlFetchPolicyResolver,
-    ) -> list[InitializationException]:
-        cfg = self._web_fetch_config(app_config)
-        if cfg is not None and cfg.enabled and not policy.is_enabled():
-            return [
-                ToolInitializationException(
-                    _EGRESS_DISABLED_MESSAGE,
-                    tool_name=WEB_FETCH_TOOL_CONFIG.open_ai_tool.function.name,
-                )
-            ]
-        return []
+    ) -> list[CompletionInitializer]:
+        def check() -> list[InitializationIssue]:
+            cfg = self._web_fetch_config(app_config)
+            if cfg is not None and cfg.enabled and not policy.is_enabled():
+                return [
+                    InitializationIssue.tool(
+                        _EGRESS_DISABLED_MESSAGE,
+                        tool_name=WEB_FETCH_TOOL_CONFIG.open_ai_tool.function.name,
+                    )
+                ]
+            return []
+
+        return [IssueCheck(check)]

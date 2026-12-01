@@ -72,15 +72,11 @@ class PredefinedConfigResolver(ConfigResolver):
 
     def _resolve_system_prompt(self, raw_config: ApplicationConfig) -> None:
         # Fail-fast: a missing predefined prompt leaves no LLM to call, so the
-        # request cannot proceed.
-        try:
-            spc = raw_config.orchestrator.system_prompt
-            if isinstance(spc, PredefinedSystemPromptConfig):
-                content = self.read_template_content(ContentType.PROMPT, spc.template)
-                spc.content = str(content)
-        except ConfigResolutionException as e:
-            self._record_exception(e)
-            raise
+        # ConfigResolutionException propagates and stops the request.
+        spc = raw_config.orchestrator.system_prompt
+        if isinstance(spc, PredefinedSystemPromptConfig):
+            content = self.read_template_content(ContentType.PROMPT, spc.template)
+            spc.content = str(content)
 
     def _resolve_tool_sets(
         self, tool_sets: list[ToolSet], *, log_only: bool = False

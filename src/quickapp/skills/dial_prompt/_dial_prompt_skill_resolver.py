@@ -3,12 +3,11 @@ import asyncio
 from aidial_client import AsyncDial
 from injector import inject
 
-from quickapp.common.exceptions import SkillInitializationException
 from quickapp.config.skill import DialPromptSkillConfig
 from quickapp.skills.exceptions import SkillValidationError
 from quickapp.skills.frontmatter import parse_frontmatter
 from quickapp.skills.skill_metadata import SkillMetadata
-from quickapp.skills.skill_resolver import SkillResolution
+from quickapp.skills.skill_resolver import SkillIssue, SkillResolution
 from quickapp.skills.skills_provider import ResolvedSkill
 
 
@@ -43,8 +42,8 @@ class DialPromptSkillResolver:
         - Deduplicates by URL before fetching.
         - Fetches in parallel with ``asyncio.gather(return_exceptions=True)``.
         - Deduplicates by skill name after fetching (first configured wins).
-        - Per-URL failures become ``SkillInitializationException`` entries in
-          the ``exceptions`` list and ride the unified initialization-issues flow.
+        - Per-URL failures become ``SkillIssue`` entries in
+          the ``issues`` list and ride the unified initialization-issues flow.
         """
         seen_urls: set[str] = set()
         unique_configs: list[DialPromptSkillConfig] = []
@@ -54,7 +53,7 @@ class DialPromptSkillResolver:
                 unique_configs.append(cfg)
 
         if not unique_configs:
-            return SkillResolution(resolved=[], exceptions=[])
+            return SkillResolution(resolved=[], issues=[])
 
         results = await asyncio.gather(
             *(self._fetch_one(cfg) for cfg in unique_configs),
@@ -62,18 +61,18 @@ class DialPromptSkillResolver:
         )
 
         resolved: list[ResolvedSkill] = []
-        exceptions: list[SkillInitializationException] = []
+        issues: list[SkillIssue] = []
         seen_names: set[str] = set()
 
         for i, result in enumerate(results):
             url = unique_configs[i].url
             if isinstance(result, BaseException):
-                exceptions.append(SkillInitializationException(url=url, reason=str(result)))
+                issues.append(SkillIssue(url=url, reason=str(result)))
                 continue
 
             if result.metadata.name in seen_names:
-                exceptions.append(
-                    SkillInitializationException(
+                issues.append(
+                    SkillIssue(
                         url=url,
                         reason=(
                             f"Duplicate skill name '{result.metadata.name}';"
@@ -86,7 +85,7 @@ class DialPromptSkillResolver:
             seen_names.add(result.metadata.name)
             resolved.append(result)
 
-        return SkillResolution(resolved=resolved, exceptions=exceptions)
+        return SkillResolution(resolved=resolved, issues=issues)
 
     async def _fetch_one(
         self,

@@ -3,7 +3,7 @@ import logging
 from fastapi_injector import request_scope
 from injector import Binder, Module, ProviderOf, multiprovider, singleton
 
-from quickapp.agent_hooks._agent_hooks_context import _AgentHooksContext
+from quickapp.agent_hooks._agent_hooks_validator import _AgentHooksValidator
 from quickapp.agent_hooks._background_hook_settings import BackgroundHookSettings
 from quickapp.agent_hooks._background_registry import (
     BackgroundHookRegistry,
@@ -19,7 +19,7 @@ from quickapp.common.abstract.base_transformer import MessagesTransformer
 from quickapp.common.abstract.completion_hook_runner import CompletionHookRunner
 from quickapp.common.abstract.tool_call_result_enricher import ToolCallResultEnricher
 from quickapp.common.base_finalizer import BaseFinalizer
-from quickapp.common.exceptions import InitializationException
+from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.hooks import HookEvent, ToolCallHookConfig
 
@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 class AgentHooksModule(Module):
 
     def configure(self, binder: Binder) -> None:
-        binder.bind(_AgentHooksContext, to=_AgentHooksContext, scope=request_scope)
+        binder.bind(_AgentHooksValidator, to=_AgentHooksValidator, scope=request_scope)
         binder.bind(HookContextFactory, to=HookContextFactory, scope=request_scope)
         binder.bind(HookToolRegistry, to=HookToolRegistry, scope=request_scope)
         binder.bind(HookHandlerRegistry, to=HookHandlerRegistry, scope=request_scope)
@@ -65,10 +65,10 @@ class AgentHooksModule(Module):
         return [shutdown]
 
     @multiprovider
-    def __provide_initialization_exceptions(
-        self, context: _AgentHooksContext
-    ) -> list[InitializationException]:
-        return context.exceptions
+    def _provide_completion_initializers(
+        self, validator: _AgentHooksValidator
+    ) -> list[CompletionInitializer]:
+        return [validator]
 
     @staticmethod
     def _build_on_request_message_transformers(

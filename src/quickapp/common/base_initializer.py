@@ -1,8 +1,12 @@
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from enum import Enum
 from typing import Annotated, ClassVar
 
 from injector import Injector
+
+from quickapp.common.exceptions.blocking_initialization import BlockingInitializationError
+from quickapp.common.initialization_issue import InitializationIssue, InitializationReport
 
 
 class InitializerType(str, Enum):
@@ -27,7 +31,8 @@ class BaseInitializer(ABC):
     order: ClassVar[int] = 0
 
     @abstractmethod
-    async def initialize(self) -> None:  # pragma: no cover
+    async def initialize(self) -> list[InitializationIssue]:  # pragma: no cover
+        """Return the issues to report; raise ``BlockingInitializationError`` to stop the request."""
         ...
 
 
@@ -36,9 +41,37 @@ ConfigurationInitializer = Annotated[BaseInitializer, InitializerType.configurat
 StartupInitializer = Annotated[BaseInitializer, InitializerType.startup]
 
 
-async def invoke_initializers(injector: Injector, initializer_type: InitializerType) -> None:
+class IssueCheck(BaseInitializer):
+    """A synchronous check that needs no I/O, e.g. a config consistency check."""
+
+    def __init__(self, check: Callable[[], list[InitializationIssue]]):
+        self._check = check
+
+    async def initialize(self) -> list[InitializationIssue]:
+        return self._check()
+
+
+class InitializationCrashed(Exception):
+    """An initializer raised unexpectedly; carries the issues collected before it.
+    The original error is ``__cause__``."""
+
+    def __init__(self, issues: list[InitializationIssue]):
+        super().__init__("Initialization crashed")
+        self.issues = issues
+
+
+async def invoke_initializers(
+    injector: Injector, initializer_type: InitializerType
+) -> InitializationReport:
+    issues: list[InitializationIssue] = []
     initializer_type_to_get = list[Annotated[BaseInitializer, initializer_type]]
-    if injector.binder.has_explicit_binding_for(initializer_type_to_get):
-        initializers = sorted(injector.get(initializer_type_to_get), key=lambda i: i.order)
-        for initializer in initializers:
-            await initializer.initialize()
+    if not injector.binder.has_explicit_binding_for(initializer_type_to_get):
+        return InitializationReport()
+    for initializer in sorted(injector.get(initializer_type_to_get), key=lambda i: i.order):
+        try:
+            issues += await initializer.initialize()
+        except BlockingInitializationError as e:
+            return InitializationReport(issues=[*issues, e.to_issue()], aborted=True)
+        except Exception as e:
+            raise InitializationCrashed(issues) from e
+    return InitializationReport(issues=issues)
