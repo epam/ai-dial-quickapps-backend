@@ -1,9 +1,11 @@
 import logging
 from abc import ABC, abstractmethod
+from typing import Any
 
 from injector import inject
 
 from quickapp.agent_hooks._hook_tool_registry import HookToolRegistry
+from quickapp.common.base_stage_wrapper import BaseStageWrapper
 from quickapp.common.hook_context.context import HookContext, HookResult
 from quickapp.common.hook_context.templating import TemplateResolutionError, render_arguments
 from quickapp.common.staged_base_tool import StagedBaseTool
@@ -36,24 +38,59 @@ class HookHandler(ABC):
     @abstractmethod
     async def run(self, context: HookContext) -> HookResult | None: ...
 
+    @abstractmethod
+    def open_background_stage(self, context: HookContext) -> BaseStageWrapper | None:
+        """Open the stage shown for a ``background`` run of this hook; ``None`` for no stage."""
+
 
 class ToolCallHookHandler(HookHandler):
     def __init__(self, config: ToolCallHookConfig, tools: list[StagedBaseTool]) -> None:
         self._config = config
         self._tools = build_staged_tool_index(tools)
+        self._resolved: tuple[HookContext, tuple[StagedBaseTool, dict[str, Any]] | None] | None = (
+            None
+        )
 
-    async def run(self, context: HookContext) -> HookResult | None:
-        hook_name = hook_display_name(self._config)
+    def _resolve(self, context: HookContext) -> tuple[StagedBaseTool, dict[str, Any]] | None:
+        """Render the arguments and find the tool, once per context.
+
+        ``open_background_stage`` and ``run`` both need the result; the cache keeps a hook from
+        rendering its templates (they may embed the whole conversation) and logging a missing tool
+        twice.
+        """
+        cached = self._resolved
+        if cached is not None and cached[0] is context:
+            return cached[1]
+        resolved = self._resolve_uncached(context)
+        self._resolved = (context, resolved)
+        return resolved
+
+    def _resolve_uncached(
+        self, context: HookContext
+    ) -> tuple[StagedBaseTool, dict[str, Any]] | None:
         try:
             rendered = render_arguments(self._config.arguments, context)
         except TemplateResolutionError as error:
-            logger.warning("Hook %r skipped: %s", hook_name, error)
+            logger.warning("Hook %r skipped: %s", hook_display_name(self._config), error)
             return None
+        tool = find_staged_tool(
+            self._tools, resolve_hook_tool_name(self._config), logger, "ToolCallHookHandler"
+        )
+        return (tool, rendered) if tool is not None else None
 
-        tool_name = resolve_hook_tool_name(self._config)
-        tool = find_staged_tool(self._tools, tool_name, logger, "ToolCallHookHandler")
-        if tool is None:
+    def open_background_stage(self, context: HookContext) -> BaseStageWrapper | None:
+        resolved = self._resolve(context)
+        if resolved is None:
+            return None  # the skipped hook was logged by _resolve
+        tool, rendered = resolved
+        return tool.open_background_stage(**rendered)
+
+    async def run(self, context: HookContext) -> HookResult | None:
+        resolved = self._resolve(context)
+        if resolved is None:
             return None
+        tool, rendered = resolved
+        tool_name = resolve_hook_tool_name(self._config)
 
         if self._config.execution is HookExecution.BACKGROUND:
             # The single stage-less call: it may run after the response closed.
@@ -63,7 +100,7 @@ class ToolCallHookHandler(HookHandler):
                 _PROBE_CALL_ID, stage_level=StageDisplayLevel.DEBUG, **rendered
             )
         return HookResult(
-            hook_name=hook_name,
+            hook_name=hook_display_name(self._config),
             content=result.content,
             tool_name=tool_name,
             arguments=rendered,

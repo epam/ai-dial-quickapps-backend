@@ -78,7 +78,8 @@ Conclusions:
 2. The call must be **accepted by Core before the response closes**.
 3. A 401 on the result return can happen and must not be treated as a failure of the work.
 4. Detached work that creates stages writes into the already-closed choice (`Trying to create stage to a
-   closed choice`); a background hook therefore runs [without any stage](#6-no-ui-no-interaction-a-stage-less-call).
+   closed choice`); the hook's own call therefore [builds no stage](#6-stages-a-stage-less-call-and-a-marker-stage). The stage that shows the hook
+   to the user (a marker stage) is opened by the runner while the response is still open.
 
 ## Proposed Design
 
@@ -122,8 +123,9 @@ Follows the parent design's Phasing rule 4. `HookDispatcher` knows nothing about
 
 1. For each `background` hook, `dispatcher.run_hook(hook, context)` is created as a coroutine (nothing runs yet).
 2. The coroutines go to the `BackgroundHookRegistry` (§4), which starts them as tasks.
-3. The `blocking` hooks run in manifest order through `run_all`.
-4. The runner waits for the background hooks for what is left of the hold period (§2).
+3. For each started hook, the runner opens a marker stage and hands it to the `DeferredStageCloseRegistry` (§6).
+4. The `blocking` hooks run in manifest order through `run_all`.
+5. The runner waits for the background hooks for what is left of the hold period (§2).
 
 Background hooks therefore start before blocking ones and overlap with them, so their calls reach Core while the
 per-request key is certainly valid.
@@ -167,15 +169,13 @@ running hooks, then cancel the rest and log how many. The teardown of each reque
 cancellation, so MCP sessions are closed. A hard kill (SIGKILL, crash) still loses pending hooks: saves are
 best-effort, and a durable queue is out of scope.
 
-### 6. No UI, no interaction: a stage-less call
+### 6. Stages: a stage-less call and a marker stage
 
 The parent design's single change point is `ToolCallHookHandler`. For a `background` hook it calls
 `tool.arun_in_background(...)` instead of the hidden DEBUG-stage call. This is a separate method rather than a
 flag on `arun`, so a tool argument can never collide with a control parameter. `arun_in_background`:
 
-- builds **no stage**, not even an error stage, so nothing touches the response choice (which may be closed). The
-  one exception is outside the call: a hook rejected over the concurrency limit gets a failed stage, created by the
-  runner while the response is still open (§4). A
+- builds **no stage** itself (the runner opens a separate marker stage, see below), not even an error stage, so nothing touches the response choice (which may be closed). A
   DIAL deployment tool called without a stage has no parent stage, so its nested-application stage deltas have no
   destination on the outer choice either;
 - sets a context flag (`is_background_execution()`) for the duration of the call. `InteractiveLoginService`
@@ -184,6 +184,19 @@ flag on `arun`, so a tool argument can never collide with a control parameter. `
 
 Hook usage is not reported: nothing in the hook path adds to the usage statistics, which are written inside the
 request.
+
+**Marker stage.** The user still needs to see that the hook ran, so the runner, not the detached call, creates the
+stage while the response is still open:
+
+- A stage per started hook, named like the stage of a blocking hook, showing the tool's arguments and the line
+  "Running in the background". It is shown at the `debug` stage display level, the same as a blocking hook's
+  stage.
+- It is opened when the hook starts and never written to afterwards, so the hook's result and any error stay out
+  of it. Its content shows the arguments before argument transformers (such as `file:`) run.
+- The runner hands it to `DeferredStageCloseRegistry`, so the orchestrator's teardown closes it after the hold and
+  before the choice closes: completed normally, failed if the request failed.
+- Opening it renders the hook's arguments and finds its tool once; the run reuses that result.
+- A hook rejected over the concurrency limit gets no marker stage, only a failed stage (§4).
 
 ### 7. Failure handling
 
@@ -266,9 +279,12 @@ no existing manifest is affected.
 
 - **Config:** `HookExecution` enum and `execution` on the hook config; validator on the base config
   (`background` only for `on_completion`).
-- **`_CompletionHookRunner`:** split blocking / background, start background hooks via the registry, hold-period wait.
-- **`HookDispatcher`:** mode-agnostic; gains `hooks_for`, `run_all`.
-- **`ToolCallHookHandler` / `StagedBaseTool.arun`:** stage-less `arun_in_background` call.
+- **`_CompletionHookRunner`:** split blocking / background, start background hooks via the registry, open a marker
+  stage per started hook and defer its closing to `DeferredStageCloseRegistry`, hold-period wait.
+- **`HookDispatcher`:** mode-agnostic; gains `hooks_for`, `run_all`, `open_background_stage`.
+- **`HookHandler` / `ToolCallHookHandler`:** `open_background_stage`; arguments and tool are resolved once per
+  context.
+- **`StagedBaseTool`:** stage-less `arun_in_background` call; `open_background_stage` for the marker stage.
 - **`InteractiveLoginService`:** no prompt while the background flag is set.
 - **`BackgroundHookRegistry` (new, singleton):** bounded concurrency, hand-off of teardown, drain on shutdown.
 - **`RequestAsyncCloseRegistry`:** share-counted teardown, `hand_off()`.

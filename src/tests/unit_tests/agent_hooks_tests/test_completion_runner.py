@@ -11,6 +11,7 @@ from quickapp.agent_hooks._context_factory import HookContextFactory
 from quickapp.agent_hooks._dispatcher import HookDispatcher
 from quickapp.common.hook_context.context import CompletionHookContext
 from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
+from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.config.hooks import HookEvent, ToolCallHookConfig
 
 
@@ -30,6 +31,7 @@ class _Harness:
         self.registry = MagicMock(spec=BackgroundHookRegistry)
         self.registry.start.return_value = StartResult(tasks=[], rejected=[])
         self.choice = MagicMock()
+        self.stage_close_registry = MagicMock(spec=DeferredStageCloseRegistry)
         self.close_registry = RequestAsyncCloseRegistry()
         self.runner = _CompletionHookRunner(
             self.factory,
@@ -38,6 +40,7 @@ class _Harness:
             self.close_registry,
             BackgroundHookSettings(response_hold_seconds=hold),
             self.choice,
+            self.stage_close_registry,
         )
 
 
@@ -193,6 +196,52 @@ class TestCompletionHookRunner:
         assert order == ["prepare", "start"]
 
 
+class TestBackgroundStages:
+    @pytest.mark.asyncio
+    async def test_stage_is_opened_and_left_to_the_deferred_close_registry(self) -> None:
+        h = _Harness([_completion("bg", "background")])
+        stage = MagicMock()
+        h.dispatcher.open_background_stage.return_value = stage
+
+        await h.runner.run(iteration_count=1, total_tool_calls=0)
+
+        h.dispatcher.open_background_stage.assert_called_once()
+        h.stage_close_registry.defer_close.assert_called_once_with(stage)
+        stage.__exit__.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_no_stage_is_deferred_when_the_tool_shows_none(self) -> None:
+        h = _Harness([_completion("a", "background")])
+        h.dispatcher.open_background_stage.return_value = None
+
+        await h.runner.run(iteration_count=1, total_tool_calls=0)
+
+        h.dispatcher.open_background_stage.assert_called_once()
+        h.stage_close_registry.defer_close.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_only_started_hooks_get_a_stage(self) -> None:
+        h = _Harness([_completion("a", "background"), _completion("b", "background")])
+        h.registry.start.return_value = StartResult(tasks=[], rejected=[0])
+
+        await h.runner.run(iteration_count=1, total_tool_calls=0)
+
+        opened = [c.args[0].name for c in h.dispatcher.open_background_stage.call_args_list]
+        assert opened == ["b"]
+
+    @pytest.mark.asyncio
+    async def test_same_named_hooks_are_told_apart_by_position(self) -> None:
+        h = _Harness([_completion("save", "background"), _completion("save", "background")])
+        h.registry.start.return_value = StartResult(tasks=[], rejected=[1])
+
+        await h.runner.run(iteration_count=1, total_tool_calls=0)
+
+        opened = [c.args[0] for c in h.dispatcher.open_background_stage.call_args_list]
+        assert len(opened) == 1
+        assert opened[0] is h.dispatcher.hooks_for(HookEvent.ON_COMPLETION)[0]
+        h.choice.create_stage.assert_called_once_with("Hook save")
+
+
 class TestSplitByExecution:
     def test_splits_preserving_manifest_order(self) -> None:
         a, b, c = _completion("a"), _completion("b", "background"), _completion("c")
@@ -207,7 +256,7 @@ class TestRejectedHooks:
     @pytest.mark.asyncio
     async def test_rejected_hook_is_shown_as_a_failed_stage(self) -> None:
         h = _Harness([_completion("bg", "background")])
-        h.registry.start.return_value = StartResult(tasks=[], rejected=["bg"])
+        h.registry.start.return_value = StartResult(tasks=[], rejected=[0])
 
         await h.runner.run(iteration_count=1, total_tool_calls=0)
 
@@ -218,7 +267,7 @@ class TestRejectedHooks:
     @pytest.mark.asyncio
     async def test_stage_failure_does_not_fail_the_run_or_skip_blocking_hooks(self) -> None:
         h = _Harness([_completion("bg", "background"), _completion("inline")])
-        h.registry.start.return_value = StartResult(tasks=[], rejected=["bg"])
+        h.registry.start.return_value = StartResult(tasks=[], rejected=[0])
         h.choice.create_stage.side_effect = RuntimeError("closed choice")
 
         await h.runner.run(iteration_count=1, total_tool_calls=0)
