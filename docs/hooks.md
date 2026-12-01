@@ -63,9 +63,13 @@ nobody waits for, such as saving memory.
   expect the stream to end up to 3 s (by default) after the answer.
 - **Order:** background hooks start before blocking ones, so manifest order is not guaranteed between the two
   kinds. Blocking hooks still run in manifest order among themselves.
-- **Output:** none. No stage is shown (not even for an error; the one exception is a hook rejected over the
-  limit, see Best-effort), nothing is added to the conversation, and
-  usage statistics do not include the hook. Failures and timeouts are only logged.
+- **Output:** the hook's result is discarded: nothing is added to the conversation and usage statistics do not
+  include the hook. Failures and timeouts are only logged.
+- **Stage:** like a blocking hook, it gets a stage with the tool's name and arguments, shown at the `debug` stage
+  display level. The stage is opened when the hook starts and closed by the orchestrator's teardown just before
+  the response closes (completed, or failed if the request failed). It says the hook runs in the background and
+  never shows the result or an error, because those may arrive after the response closed. A hook rejected over
+  the limit shows a failed stage instead (see Best-effort).
 - **Best-effort:** a replica restart loses running hooks (shutdown waits up to
   `BACKGROUND_HOOKS_SHUTDOWN_GRACE_SECONDS` first). At most `BACKGROUND_HOOKS_MAX_CONCURRENT` run per
   process; once more than `BACKGROUND_HOOKS_WARN_THRESHOLD` (40 by default) are running, each newly

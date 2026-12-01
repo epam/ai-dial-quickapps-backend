@@ -37,5 +37,10 @@ body:
         constraints between child issues.
   - type: textarea
     attributes:
+      label: What to test / affected area
+      description: Filled in by the developer before moving the issue to In test.
+      value: "_To be filled in by the developer before moving to In test._"
+  - type: textarea
+    attributes:
       label: Additional information
       description: Links to design docs, related issues, prior discussions.

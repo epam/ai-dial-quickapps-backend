@@ -262,12 +262,13 @@ class Features(BaseModel):
         ),
     )
     representation_tooling: RepresentationToolingConfig | None = Field(
-        default=None,
+        default_factory=RepresentationToolingConfig,
         description=(
-            "Enables tools that control how the agent surfaces its output to the user. "
-            "Omit or set to null to disable the whole section. "
-            "Set to {} to enable with defaults, or set individual sub-fields to false to "
-            "disable specific tools while keeping the section enabled."
+            "Tools that control how the agent surfaces its output to the user. "
+            "Enabled by default: when omitted or set to {}, all tools are exposed. "
+            "Set individual sub-fields to false to disable specific tools, or set the "
+            "section to null to disable it entirely (null keeps its pre-existing "
+            "meaning for backward compatibility)."
         ),
     )
 
