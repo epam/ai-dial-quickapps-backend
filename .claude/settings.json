@@ -11,7 +11,7 @@
     "deny": [
       "Read(**/*.env)"
     ],
-    "ask": ["Bash(git *push*)"]
+    "ask": ["Bash(git *push*)", "Bash(gh pr create*)"]
   },
   "enabledPlugins": {
     "pyright-lsp@claude-plugins-official": true,
