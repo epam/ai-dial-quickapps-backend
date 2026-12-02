@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from abc import ABC, abstractmethod
 from typing import Any
@@ -5,9 +6,12 @@ from typing import Any
 from injector import inject
 
 from quickapp.agent_hooks._hook_tool_registry import HookToolRegistry
+from quickapp.common.background_execution import on_background_first_chunk
 from quickapp.common.base_stage_wrapper import BaseStageWrapper
 from quickapp.common.hook_context.context import HookContext, HookResult
 from quickapp.common.hook_context.templating import TemplateResolutionError, render_arguments
+from quickapp.common.payload_logging import log_payload
+from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.common.staged_base_tool import StagedBaseTool
 from quickapp.common.synthetic_injection.staged_tool_lookup import (
     build_staged_tool_index,
@@ -38,14 +42,27 @@ class HookHandler(ABC):
     @abstractmethod
     async def run(self, context: HookContext) -> HookResult | None: ...
 
+    @property
+    @abstractmethod
+    def first_chunk_received(self) -> asyncio.Event:
+        """Set once a ``background`` run produced its first chunk: nobody needs to wait for it."""
+
     @abstractmethod
     def open_background_stage(self, context: HookContext) -> BaseStageWrapper | None:
         """Open the stage shown for a ``background`` run of this hook; ``None`` for no stage."""
 
 
 class ToolCallHookHandler(HookHandler):
-    def __init__(self, config: ToolCallHookConfig, tools: list[StagedBaseTool]) -> None:
+    def __init__(
+        self,
+        config: ToolCallHookConfig,
+        tools: list[StagedBaseTool],
+        stage_close_registry: DeferredStageCloseRegistry | None = None,
+    ) -> None:
         self._config = config
+        self._stage_close_registry = stage_close_registry
+        self._background_stage: BaseStageWrapper | None = None
+        self._first_chunk_received = asyncio.Event()
         self._tools = build_staged_tool_index(tools)
         self._resolved: tuple[HookContext, tuple[StagedBaseTool, dict[str, Any]] | None] | None = (
             None
@@ -83,7 +100,18 @@ class ToolCallHookHandler(HookHandler):
         if resolved is None:
             return None  # the skipped hook was logged by _resolve
         tool, rendered = resolved
-        return tool.open_background_stage(**rendered)
+        self._background_stage = tool.open_background_stage(**rendered)
+        return self._background_stage
+
+    @property
+    def first_chunk_received(self) -> asyncio.Event:
+        return self._first_chunk_received
+
+    def _close_background_stage(self) -> None:
+        """On the first chunk: release the response hold and close the marker stage."""
+        self._first_chunk_received.set()
+        if self._stage_close_registry is not None and self._background_stage is not None:
+            self._stage_close_registry.close_now(self._background_stage)
 
     async def run(self, context: HookContext) -> HookResult | None:
         resolved = self._resolve(context)
@@ -91,10 +119,19 @@ class ToolCallHookHandler(HookHandler):
             return None
         tool, rendered = resolved
         tool_name = resolve_hook_tool_name(self._config)
+        logger.debug(
+            "Hook %r calls tool %r: execution=%s, argument keys=%s",
+            hook_display_name(self._config),
+            tool_name,
+            self._config.execution.value,
+            list(rendered),
+        )
+        log_payload(logger, "Hook %r call arguments: %s", hook_display_name(self._config), rendered)
 
         if self._config.execution is HookExecution.BACKGROUND:
             # The single stage-less call: it may run after the response closed.
-            result = await tool.arun_in_background(_PROBE_CALL_ID, **rendered)
+            with on_background_first_chunk(self._close_background_stage):
+                result = await tool.arun_in_background(_PROBE_CALL_ID, **rendered)
         else:
             result = await tool.arun(
                 _PROBE_CALL_ID, stage_level=StageDisplayLevel.DEBUG, **rendered
@@ -111,8 +148,13 @@ class ToolCallHookHandler(HookHandler):
 class HookHandlerRegistry:
     """Builds one handler per configured hook, lazily, and reuses it for the request."""
 
-    def __init__(self, tool_registry: HookToolRegistry) -> None:
+    def __init__(
+        self,
+        tool_registry: HookToolRegistry,
+        stage_close_registry: DeferredStageCloseRegistry | None = None,
+    ) -> None:
         self._tool_registry = tool_registry
+        self._stage_close_registry = stage_close_registry
         self._handlers: dict[int, HookHandler] = {}
 
     def handler_for(self, hook: HookConfig) -> HookHandler:
@@ -126,4 +168,6 @@ class HookHandlerRegistry:
     def _build(self, hook: HookConfig) -> HookHandler:
         match hook:
             case ToolCallHookConfig():
-                return ToolCallHookHandler(hook, self._tool_registry.tools)
+                return ToolCallHookHandler(
+                    hook, self._tool_registry.tools, self._stage_close_registry
+                )

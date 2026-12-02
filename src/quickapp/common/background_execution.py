@@ -1,4 +1,5 @@
-from collections.abc import Iterator
+import logging
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -17,3 +18,30 @@ def background_execution() -> Iterator[None]:
         yield
     finally:
         _BACKGROUND_EXECUTION.reset(token)
+
+
+_FIRST_CHUNK_CALLBACK: ContextVar[Callable[[], None] | None] = ContextVar(
+    "background_first_chunk_callback", default=None
+)
+
+
+@contextmanager
+def on_background_first_chunk(callback: Callable[[], None]) -> Iterator[None]:
+    """Register what to do when the tool run inside this block receives its first stream chunk."""
+    token = _FIRST_CHUNK_CALLBACK.set(callback)
+    try:
+        yield
+    finally:
+        _FIRST_CHUNK_CALLBACK.reset(token)
+
+
+def notify_background_first_chunk() -> None:
+    """Fire the registered first-chunk callback once; no-op when none is registered."""
+    callback = _FIRST_CHUNK_CALLBACK.get()
+    if callback is None:
+        return
+    _FIRST_CHUNK_CALLBACK.set(None)
+    try:
+        callback()
+    except Exception:
+        logging.getLogger(__name__).exception("Background first-chunk callback failed")
