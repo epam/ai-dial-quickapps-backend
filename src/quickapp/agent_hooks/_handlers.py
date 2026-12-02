@@ -10,6 +10,7 @@ from quickapp.common.background_execution import on_background_first_chunk
 from quickapp.common.base_stage_wrapper import BaseStageWrapper
 from quickapp.common.hook_context.context import HookContext, HookResult
 from quickapp.common.hook_context.templating import TemplateResolutionError, render_arguments
+from quickapp.common.payload_logging import log_payload
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.common.staged_base_tool import StagedBaseTool
 from quickapp.common.synthetic_injection.staged_tool_lookup import (
@@ -118,6 +119,14 @@ class ToolCallHookHandler(HookHandler):
             return None
         tool, rendered = resolved
         tool_name = resolve_hook_tool_name(self._config)
+        logger.debug(
+            "Hook %r calls tool %r: execution=%s, argument keys=%s",
+            hook_display_name(self._config),
+            tool_name,
+            self._config.execution.value,
+            list(rendered),
+        )
+        log_payload(logger, "Hook %r call arguments: %s", hook_display_name(self._config), rendered)
 
         if self._config.execution is HookExecution.BACKGROUND:
             # The single stage-less call: it may run after the response closed.
