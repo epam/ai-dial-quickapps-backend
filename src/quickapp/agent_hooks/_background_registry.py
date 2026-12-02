@@ -15,12 +15,16 @@ HookJob = tuple[str, Coroutine[object, object, object]]
 
 
 class StartResult(BaseModel):
-    """Outcome of ``BackgroundHookRegistry.start``: the running tasks and the rejected hook names."""
+    """Outcome of ``BackgroundHookRegistry.start``: the running tasks and the rejected jobs.
+
+    ``rejected`` holds the positions of the rejected jobs in the list passed to ``start``, not
+    their names: names are not unique, so only a position says which job was refused.
+    """
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     tasks: list[asyncio.Task[object]]
-    rejected: list[str]
+    rejected: list[int]
 
 
 @inject
@@ -41,7 +45,7 @@ class BackgroundHookRegistry:
     ) -> StartResult:
         """Start the jobs of one request and take over that request's teardown.
 
-        Jobs beyond the concurrency limit are rejected (logged at ERROR, named in the result).
+        Jobs beyond the concurrency limit are rejected (logged at ERROR, listed by position in the result).
         Jobs that start above the warning threshold are logged with a warning. When none is
         accepted, the teardown stays with the request.
         """
@@ -62,17 +66,17 @@ class BackgroundHookRegistry:
         supervisor.add_done_callback(self._supervisors.discard)
         return StartResult(tasks=tasks, rejected=rejected)
 
-    def _admit(self, jobs: Sequence[HookJob]) -> tuple[list[HookJob], list[str]]:
-        """Split the jobs into those that fit under the limit and the names of the rest."""
+    def _admit(self, jobs: Sequence[HookJob]) -> tuple[list[HookJob], list[int]]:
+        """Split the jobs into those that fit under the limit and the positions of the rest."""
         running = len(self._hook_tasks)
         limit = self._settings.max_concurrent
         threshold = self._settings.warn_threshold
         accepted: list[HookJob] = []
-        rejected: list[str] = []
-        for name, coroutine in jobs:
+        rejected: list[int] = []
+        for position, (name, coroutine) in enumerate(jobs):
             if running >= limit:
                 coroutine.close()
-                rejected.append(name)
+                rejected.append(position)
                 logger.error(
                     "Background hook %r rejected: %d already running (limit %d)",
                     name,

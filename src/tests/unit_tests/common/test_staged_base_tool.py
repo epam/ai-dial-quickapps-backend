@@ -650,3 +650,57 @@ async def test_background_call_marks_the_context_only_while_it_runs(mock_stage_w
 
     assert seen == [True, False]
     assert is_background_execution() is False
+
+
+@pytest.mark.parametrize(
+    "display_level",
+    [StageDisplayLevel.NONE, StageDisplayLevel.ERROR, StageDisplayLevel.INFO],
+)
+def test_open_background_stage_is_hidden_below_debug_level(
+    mock_stage_wrapper_factory, display_level
+):
+    tool = CustomTestStagedBaseTool(
+        stage_wrapper_builder=mock_stage_wrapper_factory,
+        tool_config=_make_tool_config(),
+        perf_timer=Mock(),
+        stage_display_level=display_level,
+    )
+
+    assert tool.open_background_stage(query="q") is None
+
+    mock_stage_wrapper_factory.build.assert_not_called()
+
+
+def test_open_background_stage_shows_the_arguments_and_stays_open(mock_stage_wrapper_factory):
+    tool = CustomTestStagedBaseTool(
+        stage_wrapper_builder=mock_stage_wrapper_factory,
+        tool_config=_make_tool_config(),
+        perf_timer=Mock(),
+        stage_display_level=StageDisplayLevel.DEBUG,
+    )
+
+    stage = tool.open_background_stage(query="q")
+
+    wrapper = mock_stage_wrapper_factory.build.return_value
+    assert stage is wrapper
+    wrapper.__enter__.assert_called_once()
+    wrapper.add_parameters.assert_called_once_with({"query": "q"})
+    assert "Running in the background" in wrapper.append_stage_content.call_args.args[0]
+    wrapper.__exit__.assert_not_called()
+
+
+def test_open_background_stage_is_closed_when_writing_to_it_fails(mock_stage_wrapper_factory):
+    tool = CustomTestStagedBaseTool(
+        stage_wrapper_builder=mock_stage_wrapper_factory,
+        tool_config=_make_tool_config(),
+        perf_timer=Mock(),
+        stage_display_level=StageDisplayLevel.DEBUG,
+    )
+    wrapper = mock_stage_wrapper_factory.build.return_value
+    wrapper.add_parameters.side_effect = RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        tool.open_background_stage(query="q")
+
+    wrapper.__exit__.assert_called_once()
+    assert wrapper.__exit__.call_args.args[0] is RuntimeError

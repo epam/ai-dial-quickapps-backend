@@ -49,8 +49,9 @@ class _BaseHookConfig(BaseModel):
         default=HookExecution.BLOCKING,
         description=(
             "'blocking' (default) awaits the hook before the response closes. 'background' runs "
-            "it without delaying the response: its result is discarded, it shows no stage and "
-            "failures are only logged. Only supported for 'on_completion'."
+            "it without delaying the response: its result is discarded and failures are only "
+            "logged; its stage (shown at the 'debug' stage display level) shows the arguments "
+            "only. Only supported for 'on_completion'."
         ),
     )
     name: str | None = None

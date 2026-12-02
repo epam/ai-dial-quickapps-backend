@@ -57,15 +57,23 @@ nobody waits for, such as saving memory.
 - **Not delayed by the hook itself:** the response closes without waiting for the hook to finish. It stays
   open for up to `BACKGROUND_HOOKS_RESPONSE_HOLD_SECONDS` (3 s by default) so the hook's call can reach DIAL Core
   first (a call that starts after the response closed is rejected with 401). A hook that finishes sooner adds
-  no more than its own run time.
+  no more than its own run time, and a hook that streams through a DIAL deployment releases the response as
+  soon as its first chunk arrives (DIAL Core has accepted the call), even though it keeps running. MCP and
+  REST hooks emit no chunk: they release the response only by finishing or at the deadline, so a mix of both
+  kinds waits for the slowest non-streaming hook.
 - **Response delay for slow hooks:** every turn that has a hook slower than the hold period is held for the
   whole period before the response closes. For a long memory save that is the normal case, not a worst case:
   expect the stream to end up to 3 s (by default) after the answer.
 - **Order:** background hooks start before blocking ones, so manifest order is not guaranteed between the two
   kinds. Blocking hooks still run in manifest order among themselves.
-- **Output:** none. No stage is shown (not even for an error; the one exception is a hook rejected over the
-  limit, see Best-effort), nothing is added to the conversation, and
-  usage statistics do not include the hook. Failures and timeouts are only logged.
+- **Output:** the hook's result is discarded: nothing is added to the conversation and usage statistics do not
+  include the hook. Failures and timeouts are only logged.
+- **Stage:** like a blocking hook, it gets a stage with the tool's name and arguments, shown at the `debug` stage
+  display level. The stage is opened when the hook starts and closed on the hook's first chunk when it streams
+  through a DIAL deployment, otherwise by the orchestrator's teardown just before the response closes
+  (completed, or failed if the request failed). It says the hook runs in the background and
+  never shows the result or an error, because those may arrive after the response closed. A hook rejected over
+  the limit shows a failed stage instead (see Best-effort).
 - **Best-effort:** a replica restart loses running hooks (shutdown waits up to
   `BACKGROUND_HOOKS_SHUTDOWN_GRACE_SECONDS` first). At most `BACKGROUND_HOOKS_MAX_CONCURRENT` run per
   process; once more than `BACKGROUND_HOOKS_WARN_THRESHOLD` (40 by default) are running, each newly
