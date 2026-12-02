@@ -172,6 +172,52 @@ class TestCompletionHookRunner:
             running.cancel()
 
     @pytest.mark.asyncio
+    async def test_hook_finishing_without_a_chunk_releases_the_response(self) -> None:
+        h = _Harness([_completion("bg", "background")], hold=5.0)
+        finishing = asyncio.create_task(asyncio.sleep(0.1))
+        h.registry.start.return_value = StartResult(tasks=[finishing], rejected=[])
+        started = asyncio.get_running_loop().time()
+
+        await h.runner.run(iteration_count=1, total_tool_calls=0)
+
+        assert finishing.done()
+        assert asyncio.get_running_loop().time() - started < 1
+
+    @pytest.mark.asyncio
+    async def test_mixed_hooks_wait_for_the_slowest_one_without_a_chunk(self) -> None:
+        h = _Harness([_completion("a", "background"), _completion("b", "background")], hold=0.5)
+        streaming = asyncio.create_task(asyncio.sleep(10))
+        silent = asyncio.create_task(asyncio.sleep(10))
+        chunk = asyncio.Event()
+        chunk.set()
+        events = iter([chunk, asyncio.Event()])
+        h.dispatcher.first_chunk_event.side_effect = lambda hook: next(events)
+        h.registry.start.return_value = StartResult(tasks=[streaming, silent], rejected=[])
+        started = asyncio.get_running_loop().time()
+
+        try:
+            await h.runner.run(iteration_count=1, total_tool_calls=0)
+            assert asyncio.get_running_loop().time() - started >= 0.45
+        finally:
+            streaming.cancel()
+            silent.cancel()
+
+    @pytest.mark.asyncio
+    async def test_task_count_mismatch_falls_back_to_waiting_for_completion(self) -> None:
+        h = _Harness([_completion("bg", "background")], hold=0.2)
+        running = [asyncio.create_task(asyncio.sleep(10)) for _ in range(2)]
+        h.registry.start.return_value = StartResult(tasks=running, rejected=[])
+        chunk = asyncio.Event()
+        chunk.set()
+        h.dispatcher.first_chunk_event.side_effect = lambda hook: chunk
+
+        try:
+            await h.runner.run(iteration_count=1, total_tool_calls=0)  # must not raise
+        finally:
+            for task in running:
+                task.cancel()
+
+    @pytest.mark.asyncio
     async def test_hold_period_is_measured_from_the_start_not_after_blocking_hooks(self) -> None:
         h = _Harness([_completion("bg", "background"), _completion("inline")], hold=0.3)
         stuck = asyncio.create_task(asyncio.sleep(10))

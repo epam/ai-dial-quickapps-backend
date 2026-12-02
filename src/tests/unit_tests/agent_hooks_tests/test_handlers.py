@@ -183,26 +183,54 @@ class TestBackgroundExecution:
 
 
 class TestCloseStageOnFirstChunk:
-    @pytest.mark.asyncio
-    async def test_first_chunk_closes_the_marker_stage_once(self) -> None:
-        tool = _tool("search")
-
+    @staticmethod
+    def _streaming(tool: MagicMock, chunks: int = 2) -> None:
         async def _stream(*_a: object, **_k: object) -> SimpleNamespace:
-            notify_background_first_chunk()
-            notify_background_first_chunk()
+            for _ in range(chunks):
+                notify_background_first_chunk()
             return SimpleNamespace(content="out")
 
         tool.arun_in_background = _stream
+
+    @pytest.mark.asyncio
+    async def test_first_chunk_closes_the_marker_stage_before_the_flush(self) -> None:
+        tool = _tool("search")
+        self._streaming(tool)
         registry = DeferredStageCloseRegistry()
-        config = _config(event="on_completion", execution="background")
-        handler = ToolCallHookHandler(config, [tool], registry)
+        handler = ToolCallHookHandler(
+            _config(event="on_completion", execution="background"), [tool], registry
+        )
         stage = handler.open_background_stage(_USER_CONTEXT)
         registry.defer_close(stage)
 
         await handler.run(_USER_CONTEXT)
-        registry.flush()
 
+        stage.__exit__.assert_called_once()  # closed by the chunk, no flush yet
+        registry.flush()
         stage.__exit__.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_first_chunk_sets_the_event_without_a_registry(self) -> None:
+        tool = _tool("search")
+        self._streaming(tool)
+        handler = ToolCallHookHandler(
+            _config(event="on_completion", execution="background"), [tool]
+        )
+        assert not handler.first_chunk_received.is_set()
+
+        await handler.run(_USER_CONTEXT)
+
+        assert handler.first_chunk_received.is_set()
+
+    @pytest.mark.asyncio
+    async def test_hook_without_a_chunk_leaves_the_event_unset(self) -> None:
+        handler = ToolCallHookHandler(
+            _config(event="on_completion", execution="background"), [_tool("search")]
+        )
+
+        await handler.run(_USER_CONTEXT)
+
+        assert not handler.first_chunk_received.is_set()
 
 
 class TestOpenBackgroundStage:
