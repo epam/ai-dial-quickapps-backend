@@ -21,6 +21,7 @@ from quickapp.orchestrator_attachment_strategies.lazy_on_demand.lazy_on_demand_s
     LazyOnDemandStrategyModule,
 )
 from quickapp.predefined_tooling import PredefinedToolingModule
+from quickapp.project.project_module import ProjectModule
 from quickapp.representation_tooling.representation_tooling_module import (
     RepresentationToolingModule,
 )
@@ -43,6 +44,7 @@ class AppFactory:
         modules: list[Module] = [
             *core_module,
             *shared_module,
+            ProjectModule(),
             PredefinedToolingModule(),
             RestApiToolingModule(),
             DialDeploymentToolingModule(),
