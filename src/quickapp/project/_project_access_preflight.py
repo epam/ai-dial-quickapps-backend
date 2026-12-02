@@ -6,7 +6,7 @@ from injector import inject
 
 from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.common.project_context import PROJECT_CONTEXT
-from quickapp.dial_core_services._project_files import ProjectFilesClient
+from quickapp.dial_core_services.project_files import ProjectFilesClient
 
 logger = logging.getLogger(__name__)
 
