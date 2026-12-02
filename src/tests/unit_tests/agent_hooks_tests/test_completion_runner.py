@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -216,6 +217,25 @@ class TestCompletionHookRunner:
         finally:
             for task in running:
                 task.cancel()
+
+    @pytest.mark.asyncio
+    async def test_cancellation_during_the_hold_is_logged_and_propagated(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        h = _Harness([_completion("bg", "background")], hold=5.0)
+        running = asyncio.create_task(asyncio.sleep(10))
+        h.registry.start.return_value = StartResult(tasks=[running], rejected=[])
+        request = asyncio.create_task(h.runner.run(iteration_count=1, total_tool_calls=0))
+        await asyncio.sleep(0.05)
+
+        with caplog.at_level(logging.INFO):
+            request.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await request
+
+        assert "Response hold interrupted" in caplog.text
+        assert not running.done()  # the hook is not cancelled with the request
+        running.cancel()
 
     @pytest.mark.asyncio
     async def test_hold_period_is_measured_from_the_start_not_after_blocking_hooks(self) -> None:

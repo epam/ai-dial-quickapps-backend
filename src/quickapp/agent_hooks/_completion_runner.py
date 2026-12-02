@@ -115,6 +115,16 @@ class _CompletionHookRunner(CompletionHookRunner):
             )
         except TimeoutError:
             pass
+        except asyncio.CancelledError:
+            # The request was cancelled while held (the client or an upstream hop dropped the
+            # stream). The hooks are separate tasks and keep running; the cancellation goes on.
+            logger.info(
+                "Response hold interrupted by request cancellation: %d of %d background hooks "
+                "had not released it",
+                sum(not event.is_set() for _, event in started),
+                len(started),
+            )
+            raise
 
     def _start_background(self, hooks: list[HookConfig], context: HookContext) -> StartResult:
         # prepare_hook resolves each handler here, inside the request, so the tasks need not.
