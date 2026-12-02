@@ -5,8 +5,8 @@ from injector import inject
 from quickapp.common.abstract.base_prompt_provider import PromptPartProvider
 from quickapp.common.project_context import PROJECT_CONTEXT, ProjectContext
 from quickapp.common.utils import readable_url
-from quickapp.shared.project._project_instructions import _ProjectInstructions
-from quickapp.shared.project._settings import ProjectSettings
+from quickapp.project._project_instructions import _ProjectInstructions
+from quickapp.project._settings import ProjectSettings
 
 _INSTRUCTIONS_CLOSING_TAG_RE = re.compile(r"</(project_instructions)", re.IGNORECASE)
 
