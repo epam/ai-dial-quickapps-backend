@@ -1,6 +1,5 @@
 import pytest
 
-from quickapp.common.initialization_issue import IssueCategory
 from quickapp.config.tools.base import AttachmentConfig
 from quickapp.config.tools.tool_fallback import StopStrategyModel, ToolFallbackConfig
 from quickapp.config.toolsets.dial_app import DialAppToolSet
@@ -38,7 +37,6 @@ async def test_transport_mcp_raises_when_features_mcp_false():
     assert len(context.resolved_deployment_tools) == 0
     assert len(context.issues) == 1
     exc = context.issues[0]
-    assert exc.category == IssueCategory.TOOLS
     assert exc.subject == "my-app"
     assert "transport=mcp requested but features.mcp is not advertised on dep" in exc.message
     tool_config_service.get_basic_tool_config.assert_not_awaited()
@@ -57,7 +55,6 @@ async def test_transport_mcp_raises_when_features_absent():
     assert len(context.resolved_mcp_toolsets) == 0
     assert len(context.issues) == 1
     exc = context.issues[0]
-    assert exc.category == IssueCategory.TOOLS
     assert "transport=mcp requested but features.mcp is not advertised on dep" in exc.message
     tool_config_service.get_basic_tool_config.assert_not_awaited()
 

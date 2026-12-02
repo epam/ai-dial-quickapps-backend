@@ -1,7 +1,6 @@
 import pytest
 
 from quickapp.common.exceptions import ConfigResolutionException
-from quickapp.common.initialization_issue import IssueCategory
 from quickapp.predefined_tooling._predefined_tooling_context import _PredefinedToolingContext
 
 
@@ -14,7 +13,6 @@ class TestPredefinedToolingContext:
         ctx.append_exception(ConfigResolutionException(message="boom", template_name="dial_rag"))
 
         [issue] = ctx.issues
-        assert issue.category == IssueCategory.TOOLS
         assert issue.subject == "template 'dial_rag'"
         assert "boom" in issue.message
 

@@ -2,7 +2,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from quickapp.common.initialization_issue import InitializationIssue, IssueCategory
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.skills.dial_prompt import _DialPromptSkillsContext
 from quickapp.skills.registry._skills_registry import SkillsRegistry
 from quickapp.skills.registry._skills_registry_initializer import _SkillsRegistryInitializer
@@ -100,7 +100,6 @@ class TestSkillsRegistryWithContext:
         assert registry.get_skill_content("shared-name") == "Predefined content"
 
         [collision] = registry.collision_issues()
-        assert collision.category == IssueCategory.SKILLS
         assert collision.subject == "prompts/b/collides"
         assert "already provided by predefined skills" in collision.message
 

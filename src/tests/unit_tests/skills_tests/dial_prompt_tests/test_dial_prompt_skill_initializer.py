@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from quickapp.common.initialization_issue import InitializationIssueLevel, SkillIssueKind
+from quickapp.common.initialization_issue import InitializationIssueLevel
 from quickapp.config.skill import DialPromptSkillConfig
 from quickapp.skills.dial_prompt import _DialPromptSkillsContext
 from quickapp.skills.dial_prompt._dial_prompt_skill_initializer import _DialPromptSkillInitializer
@@ -93,7 +93,6 @@ class TestDialPromptSkillInitializer:
 
         [issue] = await initializer.initialize()
 
-        assert issue.kind is None
         assert issue.level == InitializationIssueLevel.ERROR
         assert issue.subject == "prompts/b/broken"
 
@@ -112,6 +111,5 @@ class TestDialPromptSkillInitializer:
         [issue] = await initializer.initialize()
 
         assert context.resolved_skills == []
-        assert issue.kind == SkillIssueKind.CATASTROPHIC
         assert issue.level == InitializationIssueLevel.CRITICAL
         assert "DIAL Core is down" in issue.message

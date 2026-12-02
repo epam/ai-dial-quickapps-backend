@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aidial_client import DialException, ResourceNotFoundError
 
-from quickapp.common.initialization_issue import InitializationIssueLevel, IssueCategory
+from quickapp.common.initialization_issue import InitializationIssueLevel
 from quickapp.common.project_context import ProjectContext
 from quickapp.dial_core_services.exceptions import FileTooLargeError
 from quickapp.dial_core_services.storage.project_file_storage import ProjectFileStorage
@@ -86,7 +86,6 @@ class TestProjectInstructions:
             [issue] = await instructions.initialize()
 
         assert await instructions.body() == ""
-        assert issue.category == IssueCategory.PROJECT
         assert issue.level == InitializationIssueLevel.ERROR
         assert reason in issue.message
         assert any(r.levelname == "WARNING" and reason in r.getMessage() for r in caplog.records)

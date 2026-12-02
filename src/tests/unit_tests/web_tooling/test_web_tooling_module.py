@@ -1,7 +1,7 @@
 import asyncio
 from unittest.mock import MagicMock
 
-from quickapp.common.initialization_issue import InitializationIssueLevel, IssueCategory
+from quickapp.common.initialization_issue import InitializationIssueLevel
 from quickapp.config.web_fetch import WebFetchConfig
 from quickapp.web_tooling.web_tooling_module import WebToolingModule
 
@@ -72,20 +72,19 @@ class TestEgressGate:
         )
         errors = asyncio.run(check.initialize())
         assert len(errors) == 1
-        assert errors[0].category == IssueCategory.TOOLS
         assert errors[0].level == InitializationIssueLevel.CRITICAL
         assert errors[0].subject == "internal_web_fetch"
 
     def test_enabled_with_egress_enabled_has_no_initialization_error(self):
         module = WebToolingModule()
-        [check] = module._provide_completion_initializers(
+        checks = module._provide_completion_initializers(
             app_config=_app_config(WebFetchConfig(enabled=True)), policy=_policy(True)
         )
-        assert asyncio.run(check.initialize()) == []
+        assert checks == []
 
     def test_disabled_has_no_initialization_error_even_if_egress_disabled(self):
         module = WebToolingModule()
-        [check] = module._provide_completion_initializers(
+        checks = module._provide_completion_initializers(
             app_config=_app_config(WebFetchConfig(enabled=False)), policy=_policy(False)
         )
-        assert asyncio.run(check.initialize()) == []
+        assert checks == []

@@ -6,16 +6,11 @@ from injector import Injector, Module, multiprovider
 from quickapp.common.base_initializer import (
     BaseInitializer,
     CompletionInitializer,
-    InitializationCrashed,
     InitializerType,
     invoke_initializers,
 )
 from quickapp.common.exceptions import OrchestratorSystemPromptException
-from quickapp.common.initialization_issue import (
-    InitializationIssue,
-    InitializationReport,
-    IssueCategory,
-)
+from quickapp.common.initialization_issue import InitializationIssue
 
 
 class _Step(BaseInitializer):
@@ -45,50 +40,34 @@ def _injector(*steps: _Step) -> Injector:
 
 
 @pytest.mark.asyncio
-async def test_aggregates_issues_in_order():
+async def test_appends_issues_in_order():
     log: list[Any] = []
-    report = await invoke_initializers(
+    issues: list[InitializationIssue] = []
+
+    await invoke_initializers(
         _injector(_Step(10, [_issue("b")], log), _Step(-10, [_issue("a")], log)),
         InitializerType.completion,
+        issues,
     )
 
     assert log == [-10, 10]
-    assert report == InitializationReport(issues=[_issue("a"), _issue("b")], aborted=False)
+    assert issues == [_issue("a"), _issue("b")]
 
 
 @pytest.mark.asyncio
-async def test_blocking_error_aborts_with_issues_collected_so_far():
+async def test_error_propagates_and_keeps_issues_collected_so_far():
     log: list[Any] = []
+    issues: list[InitializationIssue] = []
     blocking = OrchestratorSystemPromptException(message="gone", path="prompts/p")
-    report = await invoke_initializers(
-        _injector(
-            _Step(0, [_issue("a")], log), _Step(1, blocking, log), _Step(2, [_issue("c")], log)
-        ),
-        InitializerType.completion,
-    )
 
-    assert log == [0, 1]
-    assert report.aborted
-    assert [i.category for i in report.issues] == [IssueCategory.TOOLS, IssueCategory.SYSTEM_PROMPT]
-
-
-@pytest.mark.asyncio
-async def test_unexpected_error_carries_partial_issues_and_cause():
-    log: list[Any] = []
-    boom = RuntimeError("boom")
-
-    with pytest.raises(InitializationCrashed) as excinfo:
+    with pytest.raises(OrchestratorSystemPromptException):
         await invoke_initializers(
-            _injector(_Step(0, [_issue("a")], log), _Step(1, boom, log)),
+            _injector(
+                _Step(0, [_issue("a")], log), _Step(1, blocking, log), _Step(2, [_issue("c")], log)
+            ),
             InitializerType.completion,
+            issues,
         )
 
-    assert excinfo.value.issues == [_issue("a")]
-    assert excinfo.value.__cause__ is boom
-
-
-@pytest.mark.asyncio
-async def test_no_initializers_bound_returns_empty_report():
-    report = await invoke_initializers(Injector(), InitializerType.startup)
-
-    assert report == InitializationReport()
+    assert log == [0, 1]
+    assert issues == [_issue("a")]

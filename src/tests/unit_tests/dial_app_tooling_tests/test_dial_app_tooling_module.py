@@ -2,7 +2,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from quickapp.common.initialization_issue import IssueCategory
 from quickapp.config.toolsets.dial_app import DialAppToolSet
 from quickapp.dial_app_tooling.dial_app_tooling_module import DialAppToolingModule
 
@@ -30,4 +29,4 @@ async def test_initialize_returns_resolver_issues():
 
     issues = await resolver.initialize()
 
-    assert [(i.category, i.subject) for i in issues] == [(IssueCategory.TOOLS, "my-app")]
+    assert [i.subject for i in issues] == ["my-app"]

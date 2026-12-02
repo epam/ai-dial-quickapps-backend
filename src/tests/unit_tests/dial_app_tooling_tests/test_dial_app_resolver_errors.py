@@ -1,6 +1,5 @@
 import pytest
 
-from quickapp.common.initialization_issue import IssueCategory
 from quickapp.config.toolsets.dial_app import DialAppToolSet
 
 from ._helpers import make_metadata, make_resolver, make_tool_config
@@ -18,7 +17,6 @@ async def test_metadata_fetch_runtime_error_becomes_initialization_exception():
 
     assert len(context.issues) == 1
     exc = context.issues[0]
-    assert exc.category == IssueCategory.TOOLS
     assert exc.subject == "my-app"
     assert "Neither deployment nor application found" in exc.message
 
@@ -96,6 +94,5 @@ async def test_tool_initialization_exception_from_inside_fallback_is_recorded_as
     await resolver.resolve()
 
     assert len(context.issues) == 1
-    assert context.issues[0].category == IssueCategory.TOOLS
     # Message is the resolver's own message, not wrapped.
     assert "No tool config" in context.issues[0].message

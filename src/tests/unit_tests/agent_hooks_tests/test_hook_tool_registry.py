@@ -5,7 +5,6 @@ import pytest
 
 from quickapp.agent_hooks._agent_hooks_validator import _AgentHooksValidator
 from quickapp.agent_hooks._hook_tool_registry import HookToolRegistry
-from quickapp.common.initialization_issue import IssueCategory
 from quickapp.config.hooks import ToolCallHookConfig
 from tests.unit_tests.common.common import make_provider
 
@@ -49,5 +48,4 @@ async def test_hook_validation_still_reports_missing_tool() -> None:
     issues = await _AgentHooksValidator(make_provider(config), registry).initialize()
 
     assert len(issues) == 1
-    assert issues[0].category == IssueCategory.HOOKS
     assert "memory_typo" in issues[0].message
