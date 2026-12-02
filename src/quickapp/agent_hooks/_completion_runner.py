@@ -1,5 +1,7 @@
 import asyncio
 import logging
+from collections.abc import Sequence
+from functools import partial
 
 from aidial_sdk.chat_completion import Choice, Status
 from injector import inject
@@ -16,6 +18,10 @@ from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.config.hooks import HookConfig, HookEvent, HookExecution
 
 logger = logging.getLogger(__name__)
+
+
+def _release(event: asyncio.Event, _task: asyncio.Task[object]) -> None:
+    event.set()
 
 
 class _CompletionHookRunner(CompletionHookRunner):
@@ -56,12 +62,12 @@ class _CompletionHookRunner(CompletionHookRunner):
 
         started = self._start_background(background, context)
         refused = set(started.rejected)
+        accepted = [h for i, h in enumerate(background) if i not in refused]
         self._report_rejected([h for i, h in enumerate(background) if i in refused])
-        self._open_background_stages(
-            [h for i, h in enumerate(background) if i not in refused], context
-        )
+        self._open_background_stages(accepted, context)
         await self._dispatcher.run_all(blocking, context)
-        await self._hold_for(started.tasks, deadline)
+        events = [self._dispatcher.first_chunk_event(h) for h in accepted]
+        await self._hold_for(started.tasks, events, deadline)
 
     @staticmethod
     def _split_by_execution(hooks: list[HookConfig]) -> tuple[list[HookConfig], list[HookConfig]]:
@@ -73,15 +79,28 @@ class _CompletionHookRunner(CompletionHookRunner):
         return asyncio.get_running_loop().time() + self._settings.response_hold_seconds
 
     @staticmethod
-    async def _hold_for(started: list[asyncio.Task[object]], deadline: float) -> None:
-        """Keep the response open until the background hooks finish or the deadline passes.
+    async def _hold_for(
+        started: list[asyncio.Task[object]],
+        first_chunk_events: Sequence[asyncio.Event],
+        deadline: float,
+    ) -> None:
+        """Keep the response open until each background hook released it or the deadline passes.
 
-        The tasks are not cancelled when the wait times out: they keep running after the response.
+        A hook releases the response by finishing or, when it streams, by its first chunk: the
+        rest of its work is the point of ``background`` and is not waited for. The tasks are not
+        cancelled when the wait times out: they keep running after the response.
         """
         if not started:
             return
+        for task, event in zip(started, first_chunk_events, strict=True):
+            task.add_done_callback(partial(_release, event))
         remaining = max(deadline - asyncio.get_running_loop().time(), 0)
-        await asyncio.wait(started, timeout=remaining)
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(*(event.wait() for event in first_chunk_events)), remaining
+            )
+        except TimeoutError:
+            pass
 
     def _start_background(self, hooks: list[HookConfig], context: HookContext) -> StartResult:
         # prepare_hook resolves each handler here, inside the request, so the tasks need not.

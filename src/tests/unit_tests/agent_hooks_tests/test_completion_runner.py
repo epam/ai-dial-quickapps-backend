@@ -28,6 +28,7 @@ class _Harness:
             return None
 
         self.dispatcher.prepare_hook.side_effect = lambda hook, context: _noop()
+        self.dispatcher.first_chunk_event.side_effect = lambda hook: asyncio.Event()
         self.registry = MagicMock(spec=BackgroundHookRegistry)
         self.registry.start.return_value = StartResult(tasks=[], rejected=[])
         self.choice = MagicMock()
@@ -152,6 +153,23 @@ class TestCompletionHookRunner:
         await h.runner.run(iteration_count=1, total_tool_calls=0)
 
         assert asyncio.get_running_loop().time() - started < 1
+
+    @pytest.mark.asyncio
+    async def test_first_chunk_releases_the_response_without_waiting_for_the_hook(self) -> None:
+        h = _Harness([_completion("bg", "background")], hold=5.0)
+        running = asyncio.create_task(asyncio.sleep(10))
+        first_chunk = asyncio.Event()
+        h.registry.start.return_value = StartResult(tasks=[running], rejected=[])
+        h.dispatcher.first_chunk_event.side_effect = lambda hook: first_chunk
+        asyncio.get_running_loop().call_later(0.1, first_chunk.set)
+        started = asyncio.get_running_loop().time()
+
+        try:
+            await h.runner.run(iteration_count=1, total_tool_calls=0)
+            assert asyncio.get_running_loop().time() - started < 1
+            assert not running.done()
+        finally:
+            running.cancel()
 
     @pytest.mark.asyncio
     async def test_hold_period_is_measured_from_the_start_not_after_blocking_hooks(self) -> None:

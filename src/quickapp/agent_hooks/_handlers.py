@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from abc import ABC, abstractmethod
 from typing import Any
@@ -40,6 +41,11 @@ class HookHandler(ABC):
     @abstractmethod
     async def run(self, context: HookContext) -> HookResult | None: ...
 
+    @property
+    @abstractmethod
+    def first_chunk_received(self) -> asyncio.Event:
+        """Set once a ``background`` run produced its first chunk: nobody needs to wait for it."""
+
     @abstractmethod
     def open_background_stage(self, context: HookContext) -> BaseStageWrapper | None:
         """Open the stage shown for a ``background`` run of this hook; ``None`` for no stage."""
@@ -55,6 +61,7 @@ class ToolCallHookHandler(HookHandler):
         self._config = config
         self._stage_close_registry = stage_close_registry
         self._background_stage: BaseStageWrapper | None = None
+        self._first_chunk_received = asyncio.Event()
         self._tools = build_staged_tool_index(tools)
         self._resolved: tuple[HookContext, tuple[StagedBaseTool, dict[str, Any]] | None] | None = (
             None
@@ -95,8 +102,13 @@ class ToolCallHookHandler(HookHandler):
         self._background_stage = tool.open_background_stage(**rendered)
         return self._background_stage
 
+    @property
+    def first_chunk_received(self) -> asyncio.Event:
+        return self._first_chunk_received
+
     def _close_background_stage(self) -> None:
-        """Close the marker stage once the hook's first chunk arrives: it is running, so no wait."""
+        """On the first chunk: release the response hold and close the marker stage."""
+        self._first_chunk_received.set()
         if self._stage_close_registry is not None and self._background_stage is not None:
             self._stage_close_registry.close_now(self._background_stage)
 
