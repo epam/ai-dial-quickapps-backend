@@ -11,7 +11,9 @@ from quickapp.agent_hooks._handlers import (
     resolve_hook_tool_name,
 )
 from quickapp.agent_hooks._hook_tool_registry import HookToolRegistry
+from quickapp.common.background_execution import notify_background_first_chunk
 from quickapp.common.hook_context.context import HookMessage, RequestStartHookContext
+from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.common.staged_base_tool import StagedBaseTool
 from quickapp.config.application import StageDisplayLevel
 from quickapp.config.hooks import ToolCallHookConfig
@@ -178,6 +180,29 @@ class TestBackgroundExecution:
         tool.arun.assert_awaited_once_with(
             "synthetic_injection_probe", stage_level=StageDisplayLevel.DEBUG
         )
+
+
+class TestCloseStageOnFirstChunk:
+    @pytest.mark.asyncio
+    async def test_first_chunk_closes_the_marker_stage_once(self) -> None:
+        tool = _tool("search")
+
+        async def _stream(*_a: object, **_k: object) -> SimpleNamespace:
+            notify_background_first_chunk()
+            notify_background_first_chunk()
+            return SimpleNamespace(content="out")
+
+        tool.arun_in_background = _stream
+        registry = DeferredStageCloseRegistry()
+        config = _config(event="on_completion", execution="background")
+        handler = ToolCallHookHandler(config, [tool], registry)
+        stage = handler.open_background_stage(_USER_CONTEXT)
+        registry.defer_close(stage)
+
+        await handler.run(_USER_CONTEXT)
+        registry.flush()
+
+        stage.__exit__.assert_called_once()
 
 
 class TestOpenBackgroundStage:
