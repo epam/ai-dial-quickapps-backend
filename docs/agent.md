@@ -113,23 +113,25 @@ skills) are visible to transformers:
 ### 6. Error Handling
 
 Every `BaseInitializer.initialize()` returns a `list[InitializationIssue]`; `invoke_initializers`
-collects them in `order` into an immutable `InitializationReport`. Producers that used to record lazily
-are initializers too (`_PredefinedToolingContext`, `_ProjectInstructions`, `_AgentHooksValidator`,
-`_SkillsRegistryInitializer`, plus `IssueCheck` for config-only checks such as offload and web egress).
+runs them in `order` and appends their issues to the list the caller passes in. `_QuickAppCompletion`
+runs two phases into one list: `completion` initializers before the request messages are set, and
+`post_messages` initializers after (`_AgentHooksValidator`, which needs the full tool list, and the
+tool list depends on the messages). Producers that record issues as they resolve are initializers too
+(`_PredefinedToolingContext`, `_ProjectInstructions`, `_SkillsRegistryInitializer`, plus `IssueCheck`
+for config-only checks such as offload and web egress).
 
-An `InitializationIssue` is plain data: `category` (system prompt, tools, hooks, skills, offload,
-project), `level` (`warning` / `error` / `critical`), a log-safe `subject`, a plain-text `message`,
-optional `details`, and a skill `kind` (catastrophic). Wording lives in its named constructors.
-`_InitializationErrorHandler` owns titles, order and markdown: it queries the report per category and
-renders one `"Initialization issues"` stage. The stage closes `FAILED` if any shown issue is `critical`,
-otherwise `COMPLETED`. `level` only drives display.
+An `InitializationIssue` is plain data: `level` (`warning` / `error` / `critical`), a log-safe
+`subject`, a plain-text `message` that names its source (e.g. `Hook tool …`), and optional
+`details`. Wording lives in its named constructors. `_InitializationErrorHandler` renders one
+`"Initialization issues"` stage: a flat list in initializer order. The stage closes `FAILED` if any
+shown issue is `critical`, otherwise `COMPLETED`. `level` only drives display.
 
 Whether the turn stops is decided by raising, not by level:
 
 - `BlockingInitializationError` (`ConfigResolutionException`, `OrchestratorSystemPromptException`):
-  the report is marked `aborted`, its issues are rendered, and the turn ends.
-- Any other exception from an initializer: the issues collected so far are rendered, then the original
-  error goes to the generic error path (e.g. the project preflight's 404/403).
+  the collected issues are rendered and the turn ends.
+- Any other exception: the stage is skipped, so the error keeps its status code (e.g. the project
+  preflight's 404/403), and takes the generic error path.
 
 Which issues the stage shows is set by `features.initialization_issues.level` (default:
 `DEFAULT_INITIALIZATION_ISSUES_LEVEL`). Issues below the threshold are logged instead; with none left,

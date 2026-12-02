@@ -1,9 +1,5 @@
 from quickapp.common.exceptions.blocking_initialization import BlockingInitializationError
-from quickapp.common.initialization_issue import (
-    InitializationIssue,
-    InitializationIssueLevel,
-    IssueCategory,
-)
+from quickapp.common.initialization_issue import InitializationIssue, InitializationIssueLevel
 
 
 class OrchestratorSystemPromptException(BlockingInitializationError):
@@ -16,7 +12,6 @@ class OrchestratorSystemPromptException(BlockingInitializationError):
 
     def to_issue(self) -> InitializationIssue:
         return InitializationIssue(
-            category=IssueCategory.SYSTEM_PROMPT,
             level=InitializationIssueLevel.CRITICAL,
             message=str(self),
         )

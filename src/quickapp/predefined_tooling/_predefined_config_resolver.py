@@ -31,10 +31,10 @@ class PredefinedConfigResolver(ConfigResolver):
     def __init__(
         self,
         provider: PredefinedContentProvider,
-        exceptions_provider: ProviderOf[_PredefinedToolingContext],
+        tooling_context_provider: ProviderOf[_PredefinedToolingContext],
     ):
         self._provider = provider
-        self._exceptions_provider = exceptions_provider
+        self._tooling_context_provider = tooling_context_provider
 
     def get_default_configuration(self) -> dict[str, Any]:
         """Return merged default configuration with ``tool_sets`` fully resolved.
@@ -116,7 +116,7 @@ class PredefinedConfigResolver(ConfigResolver):
         self._record_exception(exc)
 
     def _record_exception(self, exception: ConfigResolutionException) -> None:
-        self._exceptions_provider.get().append_exception(exception)
+        self._tooling_context_provider.get().append_exception(exception)
 
     def resolve_predefined_toolset(self, tool_set: PredefinedToolSet) -> ToolSet:
         template_content = self.read_template_content(ContentType.TOOLSET, tool_set.template_name)

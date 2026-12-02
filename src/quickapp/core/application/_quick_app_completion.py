@@ -8,10 +8,10 @@ from aidial_sdk.exceptions import HTTPException as DialHTTPException
 from injector import Injector, inject
 
 from quickapp.common import InitializerType, StagedBaseTool
-from quickapp.common.base_initializer import InitializationCrashed, invoke_initializers
+from quickapp.common.base_initializer import invoke_initializers
 from quickapp.common.error_details import new_error_reference
 from quickapp.common.exceptions import BlockingInitializationError, FallbackAgentStopException
-from quickapp.common.initialization_issue import InitializationReport
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.common.lifecycle_logging import format_duration, format_event
 from quickapp.common.model_hidden_tool import ModelHiddenTool
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
@@ -85,30 +85,25 @@ class _QuickAppCompletion(ChatCompletion):
             try:
                 request_context_setup = self.__injector.get(_RequestContextSetup)
                 issues_handler = self.__injector.get(_InitializationErrorHandler)
+                issues: list[InitializationIssue] = []
                 try:
                     await request_context_setup.setup_context(request, choice)
                     self.__log_request_received(request)
                     timer_service.add_milestone(
                         self.__timer_period_name, "request context pre-init"
                     )
-                    report = await invoke_initializers(self.__injector, InitializerType.completion)
+                    await invoke_initializers(self.__injector, InitializerType.completion, issues)
+                    timer_service.add_milestone(self.__timer_period_name, "initializers")
+                    await request_context_setup.setup_messages(request.messages)
+                    timer_service.add_milestone(self.__timer_period_name, "messages finalized")
+                    await invoke_initializers(
+                        self.__injector, InitializerType.post_messages, issues
+                    )
                 except BlockingInitializationError as e:
-                    # Predefined system prompt resolution in setup_context.
-                    report = InitializationReport(issues=[e.to_issue()], aborted=True)
-                except InitializationCrashed as e:
-                    issues_handler.handle(InitializationReport(issues=e.issues, aborted=True))
-                    cause = e.__cause__
-                    assert cause is not None
-                    raise cause
-                if report.aborted:
-                    failed = True
-                    outcome = "failed"
-                    issues_handler.handle(report)
+                    issues_handler.handle([*issues, e.to_issue()])
+                    failed, outcome = True, "failed"
                     return
-                timer_service.add_milestone(self.__timer_period_name, "initializers")
-                await request_context_setup.setup_messages(request.messages)
-                timer_service.add_milestone(self.__timer_period_name, "messages finalized")
-                issues_handler.handle(report)
+                issues_handler.handle(issues)
                 timer_service.add_milestone(self.__timer_period_name, "initialization issues")
                 self.__log_request_initialized()
                 agent_invoker = self.__injector.get(Orchestrator)  # type: ignore[type-abstract]

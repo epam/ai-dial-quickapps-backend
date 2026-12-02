@@ -2,7 +2,7 @@ import threading
 
 from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.common.exceptions import ConfigResolutionException
-from quickapp.common.initialization_issue import InitializationIssue, IssueCategory
+from quickapp.common.initialization_issue import InitializationIssue
 
 
 class _PredefinedToolingContext(CompletionInitializer):
@@ -27,4 +27,4 @@ class _PredefinedToolingContext(CompletionInitializer):
 
     def append_exception(self, exception: ConfigResolutionException) -> None:
         with self._lock:
-            self._issues.append(exception.to_issue(IssueCategory.TOOLS))
+            self._issues.append(exception.to_issue())

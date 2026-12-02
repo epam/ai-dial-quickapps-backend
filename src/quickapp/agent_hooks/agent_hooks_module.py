@@ -19,7 +19,7 @@ from quickapp.common.abstract.base_transformer import MessagesTransformer
 from quickapp.common.abstract.completion_hook_runner import CompletionHookRunner
 from quickapp.common.abstract.tool_call_result_enricher import ToolCallResultEnricher
 from quickapp.common.base_finalizer import BaseFinalizer
-from quickapp.common.base_initializer import CompletionInitializer
+from quickapp.common.base_initializer import PostMessagesInitializer
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.hooks import HookEvent, ToolCallHookConfig
 
@@ -65,9 +65,9 @@ class AgentHooksModule(Module):
         return [shutdown]
 
     @multiprovider
-    def _provide_completion_initializers(
+    def _provide_post_messages_initializers(
         self, validator: _AgentHooksValidator
-    ) -> list[CompletionInitializer]:
+    ) -> list[PostMessagesInitializer]:
         return [validator]
 
     @staticmethod

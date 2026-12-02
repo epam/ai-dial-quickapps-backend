@@ -75,15 +75,11 @@ class WebToolingModule(Module):
         app_config: ApplicationConfig,
         policy: ExternalUrlFetchPolicyResolver,
     ) -> list[CompletionInitializer]:
-        def check() -> list[InitializationIssue]:
-            cfg = self._web_fetch_config(app_config)
-            if cfg is not None and cfg.enabled and not policy.is_enabled():
-                return [
-                    InitializationIssue.tool(
-                        _EGRESS_DISABLED_MESSAGE,
-                        tool_name=WEB_FETCH_TOOL_CONFIG.open_ai_tool.function.name,
-                    )
-                ]
+        cfg = self._web_fetch_config(app_config)
+        if cfg is None or not cfg.enabled or policy.is_enabled():
             return []
-
-        return [IssueCheck(check)]
+        issue = InitializationIssue.tool(
+            _EGRESS_DISABLED_MESSAGE,
+            tool_name=WEB_FETCH_TOOL_CONFIG.open_ai_tool.function.name,
+        )
+        return [IssueCheck([issue])]

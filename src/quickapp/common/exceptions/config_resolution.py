@@ -1,9 +1,5 @@
 from quickapp.common.exceptions.blocking_initialization import BlockingInitializationError
-from quickapp.common.initialization_issue import (
-    InitializationIssue,
-    InitializationIssueLevel,
-    IssueCategory,
-)
+from quickapp.common.initialization_issue import InitializationIssue, InitializationIssueLevel
 
 
 class ConfigResolutionException(BlockingInitializationError):
@@ -25,12 +21,8 @@ class ConfigResolutionException(BlockingInitializationError):
         self.json_path = json_path
         self.details = details
 
-    def to_issue(
-        self, category: IssueCategory = IssueCategory.SYSTEM_PROMPT
-    ) -> InitializationIssue:
-        # Raised only for the system prompt; recorded toolset failures pass TOOLS.
+    def to_issue(self) -> InitializationIssue:
         return InitializationIssue(
-            category=category,
             level=InitializationIssueLevel.CRITICAL,
             subject=f"template '{self.template_name}'",
             message=str(self),

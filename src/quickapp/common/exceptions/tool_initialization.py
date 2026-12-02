@@ -8,9 +8,7 @@ class ToolInitializationException(Exception):
     def __init__(
         self, message: str, tool_name: str = "", toolset_name: str = "", details: str = ""
     ):
-        super().__init__(
-            f"Initialization Error: {message}" + (f" for Tool: {tool_name}" if tool_name else "")
-        )
+        super().__init__(InitializationIssue.tool(message, tool_name).message)
         self.message = message
         self.tool_name = tool_name
         self.toolset_name = toolset_name
