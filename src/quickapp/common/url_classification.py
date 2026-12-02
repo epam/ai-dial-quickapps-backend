@@ -1,7 +1,7 @@
 import re
 from enum import Enum
 from functools import lru_cache
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from quickapp.common.exceptions import InvalidToolCallParameterException
 from quickapp.common.url_sanitization import sanitize_url
@@ -115,6 +115,33 @@ def classify_url(url: str, dial_base_url: str) -> UrlScheme:
 def is_dial_storage_path(url: str) -> bool:
     """Whether ``url`` is a relative DIAL storage path: ``files/...`` or ``projects/...``."""
     return url.startswith(("files/", "projects/"))
+
+
+# Lazy root, so the first `/files/` after the bucket separates the skill root from the file path.
+_SKILL_FILE_URL = re.compile(r"^(skills/[^/]+/.+?)/files/.+$")
+
+
+def skill_root_of_file_url(value: str) -> str | None:
+    """The ``skills/<bucket>/<path>`` root when *value* is a skill file URL, else ``None``.
+
+    Dot segments (also percent-encoded) disqualify the value, so a crafted path cannot
+    borrow the grant issued for the root it claims.
+    """
+    match = _SKILL_FILE_URL.match(value)
+    if match is None:
+        return None
+    if any(segment in (".", "..") for segment in unquote(value).split("/")):
+        return None
+    return match.group(1)
+
+
+def is_dial_attachment_path(url: str) -> bool:
+    """Whether ``url`` is a relative DIAL path a deployment can be handed as an attachment:
+    a storage path (see :func:`is_dial_storage_path`) or a skill file URL."""
+    # Not folded into is_dial_storage_path: that one also drives the file tools, which
+    # can't read skills until Core serves them on v1 (ai-dial-core#2405) and the client
+    # library accepts them (ai-dial-client-python#163).
+    return is_dial_storage_path(url) or skill_root_of_file_url(url) is not None
 
 
 def unsupported_scheme_error(url: str, parameter_name: str) -> InvalidToolCallParameterException:

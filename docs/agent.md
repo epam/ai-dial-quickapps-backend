@@ -637,8 +637,8 @@ The module is always registered; it is a no-op unless the app sets
   gates `http(s)`.
 - `_GetContentKeepPolicy`, `_GetContentHistoryPolicy`, `_GetContentRecoveryPolicy` — keep, persist, and
   recover get-content tool messages and their attachments. The keep policy retains any attachment that rides
-  an `internal_attachments_get_content` TOOL message, points at a DIAL `files/` path, and whose MIME the
-  orchestrator accepts (the `files/` prefix is the storage-path validity check; it covers both DIAL
+  an `internal_attachments_get_content` TOOL message, points at a DIAL `files/` or `projects/` path or a skill
+  file (`is_dial_attachment_path`), and whose MIME the orchestrator accepts (the prefix check covers both DIAL
   passthrough and promoted-external attachments).
 
 `_GetContentTool` accepts three reference forms, dispatched on `classify_url`: a DIAL `files/` path
@@ -648,6 +648,9 @@ the `internal_file_*` tools speak). The relative form is resolved under the agen
 via the shared `HomePathResolver` (see the Dependency Injection section) and then follows the DIAL
 passthrough path, so the model can hand a file-tool path straight to `internal_attachments_get_content`.
 DIAL deployment tools resolve relative `attachment_urls` the same way (`AttachmentResolver`).
+A skill file URL (`skills/<bucket>/<path>/files/<file_path>`, matched by `skill_root_of_file_url`, which rejects
+dot segments) is passed through by its own URL in both places, before `classify_url`; DIAL Core checks access when
+the deployment reads it.
 
 The orchestrator deployment metadata feed (`_OrchestratorDeploymentInitializer`, `OrchestratorCapabilities`,
 `OrchestratorDeploymentCacheService`) lives in `src/quickapp/core/agent/` as a shared facility for any future
