@@ -22,8 +22,10 @@ class BackgroundHookSettings(BaseSettings):
         default=3.0,
         ge=0,
         description="At most how long the response stays open after a turn so that background "
-        "hooks' calls can reach DIAL Core (it exposes no 'call accepted' signal; a call arriving "
-        "after the response closed gets a 401). Fast hooks end the wait early.",
+        "hooks' calls can reach DIAL Core (a call arriving after the response closed gets a 401). "
+        "A hook ends the wait early by finishing or, when it streams through a DIAL deployment, by "
+        "its first chunk (DIAL Core accepted the call). MCP and REST hooks emit no chunk, so they "
+        "release the response only by finishing or at this limit.",
     )
     shutdown_grace_seconds: float = Field(
         default=30.0,

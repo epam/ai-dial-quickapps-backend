@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -28,6 +29,7 @@ class _Harness:
             return None
 
         self.dispatcher.prepare_hook.side_effect = lambda hook, context: _noop()
+        self.dispatcher.first_chunk_event.side_effect = lambda hook: asyncio.Event()
         self.registry = MagicMock(spec=BackgroundHookRegistry)
         self.registry.start.return_value = StartResult(tasks=[], rejected=[])
         self.choice = MagicMock()
@@ -152,6 +154,88 @@ class TestCompletionHookRunner:
         await h.runner.run(iteration_count=1, total_tool_calls=0)
 
         assert asyncio.get_running_loop().time() - started < 1
+
+    @pytest.mark.asyncio
+    async def test_first_chunk_releases_the_response_without_waiting_for_the_hook(self) -> None:
+        h = _Harness([_completion("bg", "background")], hold=5.0)
+        running = asyncio.create_task(asyncio.sleep(10))
+        first_chunk = asyncio.Event()
+        h.registry.start.return_value = StartResult(tasks=[running], rejected=[])
+        h.dispatcher.first_chunk_event.side_effect = lambda hook: first_chunk
+        asyncio.get_running_loop().call_later(0.1, first_chunk.set)
+        started = asyncio.get_running_loop().time()
+
+        try:
+            await h.runner.run(iteration_count=1, total_tool_calls=0)
+            assert asyncio.get_running_loop().time() - started < 1
+            assert not running.done()
+        finally:
+            running.cancel()
+
+    @pytest.mark.asyncio
+    async def test_hook_finishing_without_a_chunk_releases_the_response(self) -> None:
+        h = _Harness([_completion("bg", "background")], hold=5.0)
+        finishing = asyncio.create_task(asyncio.sleep(0.1))
+        h.registry.start.return_value = StartResult(tasks=[finishing], rejected=[])
+        started = asyncio.get_running_loop().time()
+
+        await h.runner.run(iteration_count=1, total_tool_calls=0)
+
+        assert finishing.done()
+        assert asyncio.get_running_loop().time() - started < 1
+
+    @pytest.mark.asyncio
+    async def test_mixed_hooks_wait_for_the_slowest_one_without_a_chunk(self) -> None:
+        h = _Harness([_completion("a", "background"), _completion("b", "background")], hold=0.5)
+        streaming = asyncio.create_task(asyncio.sleep(10))
+        silent = asyncio.create_task(asyncio.sleep(10))
+        chunk = asyncio.Event()
+        chunk.set()
+        events = iter([chunk, asyncio.Event()])
+        h.dispatcher.first_chunk_event.side_effect = lambda hook: next(events)
+        h.registry.start.return_value = StartResult(tasks=[streaming, silent], rejected=[])
+        started = asyncio.get_running_loop().time()
+
+        try:
+            await h.runner.run(iteration_count=1, total_tool_calls=0)
+            assert asyncio.get_running_loop().time() - started >= 0.45
+        finally:
+            streaming.cancel()
+            silent.cancel()
+
+    @pytest.mark.asyncio
+    async def test_task_count_mismatch_falls_back_to_waiting_for_completion(self) -> None:
+        h = _Harness([_completion("bg", "background")], hold=0.2)
+        running = [asyncio.create_task(asyncio.sleep(10)) for _ in range(2)]
+        h.registry.start.return_value = StartResult(tasks=running, rejected=[])
+        chunk = asyncio.Event()
+        chunk.set()
+        h.dispatcher.first_chunk_event.side_effect = lambda hook: chunk
+
+        try:
+            await h.runner.run(iteration_count=1, total_tool_calls=0)  # must not raise
+        finally:
+            for task in running:
+                task.cancel()
+
+    @pytest.mark.asyncio
+    async def test_cancellation_during_the_hold_is_logged_and_propagated(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        h = _Harness([_completion("bg", "background")], hold=5.0)
+        running = asyncio.create_task(asyncio.sleep(10))
+        h.registry.start.return_value = StartResult(tasks=[running], rejected=[])
+        request = asyncio.create_task(h.runner.run(iteration_count=1, total_tool_calls=0))
+        await asyncio.sleep(0.05)
+
+        with caplog.at_level(logging.INFO):
+            request.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await request
+
+        assert "Response hold interrupted" in caplog.text
+        assert not running.done()  # the hook is not cancelled with the request
+        running.cancel()
 
     @pytest.mark.asyncio
     async def test_hold_period_is_measured_from_the_start_not_after_blocking_hooks(self) -> None:
