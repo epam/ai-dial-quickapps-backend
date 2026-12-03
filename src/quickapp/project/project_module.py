@@ -5,10 +5,10 @@ from quickapp.common.abstract.base_prompt_provider import PromptPartProvider
 from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.common.exceptions import InitializationException
 from quickapp.common.preview import preview_module
-from quickapp.shared.project._project_access_preflight import _ProjectAccessPreflight
-from quickapp.shared.project._project_instructions import _ProjectInstructions
-from quickapp.shared.project._project_prompt_provider import _ProjectPromptProvider
-from quickapp.shared.project._settings import ProjectSettings
+from quickapp.project._project_access_preflight import _ProjectAccessPreflight
+from quickapp.project._project_instructions import _ProjectInstructions
+from quickapp.project._project_prompt_provider import _ProjectPromptProvider
+from quickapp.project._settings import ProjectSettings
 
 
 @preview_module
@@ -17,8 +17,8 @@ class ProjectModule(Module):
     (which loads ``PROJECT.md``).
 
     ``PROJECT_CONTEXT`` itself is provided by ``AppModule``; both parts are no-ops when it
-    is ``None``. Registered in ``shared_module`` right after ``core_module``, so the prompt
-    section follows the app's own system prompt.
+    is ``None``. Registered in ``app_factory`` right after ``core_module`` and
+    ``shared_module``, so the prompt section follows the app's own system prompt.
     """
 
     def configure(self, binder: Binder) -> None:

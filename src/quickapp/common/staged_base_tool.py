@@ -200,14 +200,39 @@ class StagedBaseTool(ABC, BaseModel, extra='allow'):
     ) -> ToolCallResult:
         """Run the tool for a ``background`` hook, which may outlive the response.
 
-        No stage (not even an error stage) and no interactive prompts, so nothing touches the
-        closed choice or client channel. A separate method rather than an ``arun`` flag, so no
+        No stage (not even an error stage; see ``open_background_stage`` for the marker stage the
+        runner opens) and no interactive prompts, so nothing touches the closed choice or client
+        channel. A separate method rather than an ``arun`` flag, so no
         tool argument name can collide with it.
         """
         with background_execution():
             return await self.__run_tool_body(
                 tool_call_id, None, *args, report_errors_to_stage=False, **kwargs
             )
+
+    def open_background_stage(self, **params: Any) -> BaseStageWrapper | None:
+        """Open the stage that stands for a ``background`` hook call and return it still open.
+
+        The detached call writes nothing to it (it may outlive the choice), so the stage only shows
+        the tool name and its arguments. The caller closes it before the response closes. Returns
+        ``None`` when the display level hides debug-level stages.
+        """
+        if self.__should_suppress(StageDisplayLevel.DEBUG):
+            return None
+        stage_wrapper = self.__stage_wrapper_builder.build(
+            tool_config=self._tool_config,
+            stage_name=self.stage_name_component,
+        )
+        stage_wrapper.__enter__()
+        try:
+            stage_wrapper.add_parameters(self._stage_parameters(params))
+            stage_wrapper.append_stage_content(
+                "\n\n*Running in the background; its result is not shown.*"
+            )
+        except BaseException:
+            stage_wrapper.__exit__(*sys.exc_info())
+            raise
+        return stage_wrapper
 
     def _discard_adopted_stage(self, adopted_stage: AdoptedToolStage | None) -> None:
         """Close a stage the stream sink opened for a call whose stage is suppressed.
