@@ -9,6 +9,7 @@ from injector import AssistedBuilder
 from pydantic import BaseModel, Field
 
 from quickapp.common.abstract.base_tool_argument_transformer import ToolArgumentTransformer
+from quickapp.common.background_execution import background_execution
 from quickapp.common.base_stage_wrapper import BaseStageWrapper
 from quickapp.common.chat_completion_stream.adopted_tool_stage import AdoptedToolStage
 from quickapp.common.chat_completion_stream.argument_stream_presentation import (
@@ -189,6 +190,50 @@ class StagedBaseTool(ABC, BaseModel, extra='allow'):
                     **kwargs,
                 )
 
+    async def arun_in_background(
+        self,
+        # Positional-only: tool arguments share **kwargs and may use any name.
+        tool_call_id: str,
+        /,
+        *args: Any,
+        **kwargs: Any,
+    ) -> ToolCallResult:
+        """Run the tool for a ``background`` hook, which may outlive the response.
+
+        No stage (not even an error stage; see ``open_background_stage`` for the marker stage the
+        runner opens) and no interactive prompts, so nothing touches the closed choice or client
+        channel. A separate method rather than an ``arun`` flag, so no
+        tool argument name can collide with it.
+        """
+        with background_execution():
+            return await self.__run_tool_body(
+                tool_call_id, None, *args, report_errors_to_stage=False, **kwargs
+            )
+
+    def open_background_stage(self, **params: Any) -> BaseStageWrapper | None:
+        """Open the stage that stands for a ``background`` hook call and return it still open.
+
+        The detached call writes nothing to it (it may outlive the choice), so the stage only shows
+        the tool name and its arguments. The caller closes it before the response closes. Returns
+        ``None`` when the display level hides debug-level stages.
+        """
+        if self.__should_suppress(StageDisplayLevel.DEBUG):
+            return None
+        stage_wrapper = self.__stage_wrapper_builder.build(
+            tool_config=self._tool_config,
+            stage_name=self.stage_name_component,
+        )
+        stage_wrapper.__enter__()
+        try:
+            stage_wrapper.add_parameters(self._stage_parameters(params))
+            stage_wrapper.append_stage_content(
+                "\n\n*Running in the background; its result is not shown.*"
+            )
+        except BaseException:
+            stage_wrapper.__exit__(*sys.exc_info())
+            raise
+        return stage_wrapper
+
     def _discard_adopted_stage(self, adopted_stage: AdoptedToolStage | None) -> None:
         """Close a stage the stream sink opened for a call whose stage is suppressed.
 
@@ -215,6 +260,7 @@ class StagedBaseTool(ABC, BaseModel, extra='allow'):
         stage_wrapper: BaseStageWrapper | None,
         *args: Any,
         skip_parameters: bool = False,
+        report_errors_to_stage: bool = True,
         **kwargs: Any,
     ) -> ToolCallResult:
         # The failure WARNING is written by _run_in_stage_report_success; here we only
@@ -230,7 +276,8 @@ class StagedBaseTool(ABC, BaseModel, extra='allow'):
                 **kwargs,
             )
         except InvalidToolCallParameterException as e:
-            self._report_error_to_stage(stage_wrapper, e, error_reference)
+            if report_errors_to_stage:
+                self._report_error_to_stage(stage_wrapper, e, error_reference)
             return self.__process_fallback(
                 [
                     RetryStrategyModel(
@@ -247,7 +294,8 @@ class StagedBaseTool(ABC, BaseModel, extra='allow'):
                 error_to_show = e
             else:
                 error_to_show = Exception("An error occurred while executing the tool.")
-            self._report_error_to_stage(stage_wrapper, error_to_show, error_reference)
+            if report_errors_to_stage:
+                self._report_error_to_stage(stage_wrapper, error_to_show, error_reference)
             return self.__process_fallback(fallback.strategies, tool_call_id, e, error_reference)
 
     @staticmethod

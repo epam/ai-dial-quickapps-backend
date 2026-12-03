@@ -3,7 +3,7 @@
 import pytest
 from aidial_client import AsyncDial, DialException, EtagMismatchError, ResourceNotFoundError
 
-from quickapp.dial_core_services._project_files import ProjectFilesClient
+from quickapp.dial_core_services.project_files import ProjectFilesClient
 
 BASE_URL = "http://test-dial"
 FILE_URL = "projects/b/My%20Project/files/artifacts/notes.md"

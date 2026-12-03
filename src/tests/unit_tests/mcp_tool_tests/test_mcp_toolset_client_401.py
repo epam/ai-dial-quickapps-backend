@@ -2,7 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
@@ -154,6 +154,31 @@ async def test_call_mcp_tool_bare_500_wraps_in_runtime_error():
     with patch(_STREAMABLE_HTTP_PATCH, side_effect=err):
         with pytest.raises(RuntimeError, match="Error calling MCP tool"):
             await cm.call_mcp_tool("some_tool")
+
+
+@pytest.mark.asyncio
+async def test_call_mcp_tool_forwards_argument_named_tool_name():
+    """A tool whose input schema has a ``tool_name`` argument must not clash with our parameter."""
+    cm = _make_toolset_client()
+    session = MagicMock()
+    session.call_tool = AsyncMock(return_value="result")
+
+    @asynccontextmanager
+    async def fake_open(_timeout: float):
+        yield session
+
+    cm._MCPToolsetClient__open_session = fake_open  # type: ignore[attr-defined]
+
+    try:
+        result = await cm.call_mcp_tool("my_tool", tool_name="inner_value", version="1")
+    finally:
+        await cm._MCPToolsetClient__session_manager.aclose_all()  # type: ignore[attr-defined]
+
+    assert result == "result"
+    session.call_tool.assert_awaited_once()
+    args, _ = session.call_tool.call_args
+    assert args[0] == "my_tool"
+    assert args[1] == {"tool_name": "inner_value", "version": "1"}
 
 
 @pytest.mark.asyncio

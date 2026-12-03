@@ -57,6 +57,10 @@ _MSG_AI_MODEL_CONTEXT_LENGTH = (
     "The request exceeds the maximum context length of the AI model. "
     "Please shorten your messages and try again."
 )
+_MSG_AI_MODEL_TOO_MANY_TOOLS = (
+    "This application exposes more tools than the AI model accepts. "
+    "Please enable tool discovery or reduce the number of tools."
+)
 _MSG_AI_MODEL_PAYLOAD_TOO_LARGE = (
     "The request payload is too large. Please reduce the size of your message or attachments."
 )
@@ -108,6 +112,11 @@ _MESSAGE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(r"input token count .* exceeds the maximum", re.IGNORECASE),
         _MSG_AI_MODEL_CONTEXT_LENGTH,
+    ),
+    # OpenAI / Azure OpenAI: code array_above_max_length covers any array, so match on 'tools'
+    (
+        re.compile(r"invalid 'tools': array too long", re.IGNORECASE),
+        _MSG_AI_MODEL_TOO_MANY_TOOLS,
     ),
 )
 
