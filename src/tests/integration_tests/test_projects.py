@@ -2,7 +2,7 @@
 
 The module fixture creates a fresh project with the static test key (which owns it, so Core
 limits nothing) and every case sends ``x-project-id`` for it. These cases check the data
-flow; the per-request-key permission path is ``test_projects_core_path.py``.
+flow, not the per-request-key permission path.
 
 Needs a DIAL Core with the v2 project API (the module is skipped when Core has none) and
 ``ENABLE_PREVIEW_FEATURES=true`` (set by the Makefile integration targets). Live
