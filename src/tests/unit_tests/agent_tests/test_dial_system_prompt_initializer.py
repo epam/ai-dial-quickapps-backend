@@ -32,7 +32,7 @@ async def test_fills_content():
 
 
 @pytest.mark.asyncio
-async def test_failure_is_recorded_and_raised():
+async def test_failure_is_raised():
     prompt = DialSystemPromptConfig(path="prompts/b/p")
     initializer = _make_initializer(
         prompt, make_prompt_loader(error=DialPromptLoadError("no content"))
@@ -41,7 +41,6 @@ async def test_failure_is_recorded_and_raised():
     with pytest.raises(OrchestratorSystemPromptException) as excinfo:
         await initializer.initialize()
 
-    assert initializer.initialization_exceptions == [excinfo.value]
     assert str(excinfo.value) == "System prompt 'prompts/b/p' could not be loaded: no content"
 
 

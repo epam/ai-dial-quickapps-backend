@@ -1,7 +1,4 @@
-from .initialization import InitializationException
-
-
-class OrchestratorInitializationException(InitializationException):
+class OrchestratorInitializationException(Exception):
     """Raised when the orchestrator deployment (the application's primary LLM)
     cannot be initialized — typically because its DIAL Core metadata is missing
     or unreachable. The request cannot proceed without an orchestrator.

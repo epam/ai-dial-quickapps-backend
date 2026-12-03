@@ -26,7 +26,6 @@ from quickapp.common.chat_completion_stream.chat_stream_sink_factory import Chat
 from quickapp.common.chat_completion_stream.handler import ChatCompletionStreamHandler
 from quickapp.common.deferred_tool_types import DeferredToolName
 from quickapp.common.dial_settings import DialSettings
-from quickapp.common.exceptions import InitializationException
 from quickapp.common.model_hidden_tool import ModelHiddenTool
 from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
@@ -163,14 +162,6 @@ class AgentModule(Module):
         system_prompt_initializer_provider: ProviderOf[_DialSystemPromptInitializer],
     ) -> list[CompletionInitializer]:
         return [initializer_provider.get(), system_prompt_initializer_provider.get()]
-
-    @multiprovider
-    def _provide_initialization_exceptions(
-        self, system_prompt_initializer: _DialSystemPromptInitializer
-    ) -> list[InitializationException]:
-        # Resolved by _InitializationErrorHandler after the initializers have run, so the
-        # list already holds whatever initialize() recorded.
-        return list(system_prompt_initializer.initialization_exceptions)
 
     @provider
     def provide_orchestrator_capabilities(

@@ -1,25 +1,30 @@
 import threading
 
-from quickapp.common.exceptions import ConfigResolutionException, InitializationException
+from quickapp.common.base_initializer import CompletionInitializer
+from quickapp.common.exceptions import ConfigResolutionException
+from quickapp.common.initialization_issue import InitializationIssue
 
 
-class _PredefinedToolingContext:
-    """Request-scoped collector for predefined-resolution exceptions, populated by
-    ``PredefinedConfigResolver`` and consumed by ``_InitializationErrorHandler`` via the
-    ``list[InitializationException]`` multiprovider.
+class _PredefinedToolingContext(CompletionInitializer):
+    """Request-scoped collector for skipped predefined toolsets/tools, populated by
+    ``PredefinedConfigResolver`` during ``setup_context`` and reported as an initializer.
 
-    Mirrors ``_DialPromptSkillsContext`` in shape — a standalone class because
-    ``ToolingContextBase._tools`` does not fit the resolver domain.
+    A failed predefined system prompt is raised instead, before any initializer runs.
     """
 
+    order = -300
+
     def __init__(self) -> None:
-        self._exceptions: list[InitializationException] = []
+        self._issues: list[InitializationIssue] = []
         self._lock = threading.Lock()
 
     @property
-    def exceptions(self) -> list[InitializationException]:
-        return self._exceptions
+    def issues(self) -> list[InitializationIssue]:
+        return list(self._issues)
+
+    async def initialize(self) -> list[InitializationIssue]:
+        return self.issues
 
     def append_exception(self, exception: ConfigResolutionException) -> None:
         with self._lock:
-            self._exceptions.append(exception)
+            self._issues.append(exception.to_issue())
