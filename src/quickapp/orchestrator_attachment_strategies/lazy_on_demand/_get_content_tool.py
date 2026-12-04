@@ -35,7 +35,11 @@ from quickapp.common.project_context import (
     current_project_url,
 )
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
-from quickapp.common.url_classification import UrlScheme, is_dial_storage_path
+from quickapp.common.url_classification import (
+    UrlScheme,
+    is_dial_storage_path,
+    skill_root_of_file_url,
+)
 from quickapp.common.utils import canonical_url
 from quickapp.config.application import StageDisplayLevel
 from quickapp.config.tools.internal import InternalTool
@@ -56,7 +60,8 @@ from quickapp.shared.home_path.home_path_resolver import HomePathResolver
 logger = logging.getLogger(__name__)
 
 _UNSUPPORTED_REFERENCE_MESSAGE = (
-    "Unsupported file reference. Pass a DIAL storage path ('files/...'), a path "
+    "Unsupported file reference. Pass a DIAL storage path ('files/...'), a skill file "
+    "URL ('skills/<bucket>/<skill>/files/...'), a path "
     "relative to the agent's home dir (e.g. 'reports/img.png'), or an external "
     "http(s) URL."
 )
@@ -145,6 +150,9 @@ class _GetContentTool(StagedBaseTool):
         """Classify ``normalized_url``'s scheme and resolve it to a fetchable DIAL
         url plus display metadata. Raises ``InvalidToolCallParameterException`` for
         any unsupported or unresolvable reference."""
+        if skill_root_of_file_url(normalized_url) is not None:
+            # A skill file goes to the model by its own URL; Core checks access.
+            return self._resolve_dial(normalized_url)
         scheme = self.__materializer.classify(normalized_url)
         if scheme == UrlScheme.EXTERNAL:
             # Promote to a durable DIAL file the deployment can fetch; the promoted url
