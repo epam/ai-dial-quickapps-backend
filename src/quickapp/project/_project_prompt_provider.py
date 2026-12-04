@@ -17,8 +17,8 @@ class _ProjectPromptProvider(PromptPartProvider):
 
     Registered right after the app's own system prompt; empty outside a project. "Project
     instructions" is the ``PROJECT.md`` body (frontmatter stripped, capped); "Project files"
-    names the working folder and the ``context/`` folder without listing them, so the
-    prompt changes only when ``PROJECT.md`` does.
+    names the project root, its ``context/`` folder and the working folder without listing
+    them, so the prompt changes only when ``PROJECT.md`` does.
     """
 
     def __init__(
@@ -66,9 +66,11 @@ def _files_section(project: ProjectContext) -> str:
         [
             "## Project files",
             "",
-            f"Your working folder is the project's `{readable_url(project.artifacts_root)}`: relative "
-            "paths resolve there, and it holds files from earlier chats in this project.",
-            f"The project's context files are in `{readable_url(project.context_root)}`, read-only: list "
-            "them with the file tools and read them by their full path.",
+            f"The project's files are under `{readable_url(project.content_root)}`, in two folders:",
+            f"- `{readable_url(project.context_root)}`: files the user added to the project, "
+            "read-only; read them by their full path.",
+            f"- `{readable_url(project.artifacts_root)}`: your working folder; relative paths "
+            "resolve there, and it holds files from earlier chats in this project.",
+            f"To see the project's files, list `{readable_url(project.content_root)}`.",
         ]
     )
