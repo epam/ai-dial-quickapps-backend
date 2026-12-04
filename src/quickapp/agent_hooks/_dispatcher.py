@@ -69,6 +69,14 @@ class HookDispatcher:
             )
             return None
 
+    def first_chunk_event(self, hook: HookConfig) -> asyncio.Event:
+        """The event that marks the hook's first chunk; a fresh, never-set one if unresolvable."""
+        try:
+            return self._registry.handler_for(hook).first_chunk_received
+        except Exception:
+            logger.exception("Could not resolve the handler of hook %r", hook_display_name(hook))
+            return asyncio.Event()
+
     async def run_hook(self, hook: HookConfig, context: HookContext) -> HookResult | None:
         return await self.prepare_hook(hook, context)
 

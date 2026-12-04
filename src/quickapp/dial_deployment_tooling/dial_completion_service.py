@@ -13,6 +13,7 @@ from injector import inject
 from openai.types.chat import ChatCompletionChunk
 
 from quickapp.common import DEPLOYMENT_AZURE_CLIENT, ForwardedHeaders, ToolCallResult
+from quickapp.common.background_execution import notify_background_first_chunk
 from quickapp.common.base_stage_wrapper import BaseStageWrapper
 from quickapp.common.chat_completion_stream.exceptions import ChatStreamHandlerError
 from quickapp.common.chat_completion_stream.handler import (
@@ -38,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 def _mark_first_chunk() -> None:
     mark_tool_milestone("dial_first_chunk")
+    notify_background_first_chunk()
 
 
 @inject

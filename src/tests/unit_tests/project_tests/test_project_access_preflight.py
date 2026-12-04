@@ -10,8 +10,8 @@ from quickapp.common.project_context import ProjectContext
 from quickapp.core.application._exception_message_resolver import resolve_exception
 from quickapp.core.application._quick_app_completion import _outgoing_status_code
 from quickapp.dial_app_tooling._dial_app_resolver import _DialAppResolver
-from quickapp.dial_core_services._project_files import ProjectFilesClient
-from quickapp.shared.project._project_access_preflight import _ProjectAccessPreflight
+from quickapp.dial_core_services.project_files import ProjectFilesClient
+from quickapp.project._project_access_preflight import _ProjectAccessPreflight
 
 BASE_URL = "http://test-dial"
 PROJECT = ProjectContext(url="projects/b/My Project")

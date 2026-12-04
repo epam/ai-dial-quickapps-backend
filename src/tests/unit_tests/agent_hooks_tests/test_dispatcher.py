@@ -241,3 +241,24 @@ class TestOpenBackgroundStage:
             assert dispatcher.open_background_stage(hook, _CONTEXT) is None
 
         assert "Could not open the stage" in caplog.text
+
+
+class TestFirstChunkEvent:
+    def test_returns_the_handler_event(self) -> None:
+        hook = _hook("a")
+        handler = MagicMock()
+        handler.first_chunk_received = asyncio.Event()
+        registry = MagicMock()
+        registry.handler_for.return_value = handler
+
+        dispatcher = HookDispatcher(MagicMock(), registry)
+
+        assert dispatcher.first_chunk_event(hook) is handler.first_chunk_received
+
+    def test_unresolvable_handler_gives_a_never_set_event(self) -> None:
+        registry = MagicMock()
+        registry.handler_for.side_effect = RuntimeError("boom")
+
+        event = HookDispatcher(MagicMock(), registry).first_chunk_event(_hook("a"))
+
+        assert not event.is_set()

@@ -104,7 +104,7 @@ The response must not close before every background hook's call has reached Core
 | Option | Notes |
 |---|---|
 | Response headers as the signal | Rejected for MCP: **measured** — through Core the headers of a slow `tools/call` arrive only when the tool finishes (9.2 s for an 8 s tool), although the MCP server itself sends them immediately. Core buffers them, so the signal arrives too late to be useful. Deployment tools (first streamed chunk) may behave differently; not verified |
-| Capped wait | After starting the background hooks, wait until they all finish **or** a hold period expires (3 s by default), whichever comes first. A fast hook adds no delay; a slow one adds at most the hold period; the hooks are not cancelled |
+| Capped wait | After starting the background hooks, wait until each hook finishes or, when it streams through a DIAL deployment, delivers its first chunk, **or** a hold period expires (3 s by default), whichever comes first. A fast hook adds no delay; a slow one adds at most the hold period; the hooks are not cancelled |
 | Fixed delay | Always wait the full period. Rejected: adds delay even for fast hooks |
 | Change in Core | Flush headers immediately on proxied calls, or expose an accepted indicator. Rejected for now: needs a Core change this feature does not otherwise need |
 
@@ -193,8 +193,10 @@ stage while the response is still open:
   stage.
 - It is opened when the hook starts and never written to afterwards, so the hook's result and any error stay out
   of it. Its content shows the arguments before argument transformers (such as `file:`) run.
-- The runner hands it to `DeferredStageCloseRegistry`, so the orchestrator's teardown closes it after the hold and
-  before the choice closes: completed normally, failed if the request failed.
+- The runner hands it to `DeferredStageCloseRegistry`. For a hook that streams through a DIAL deployment, the
+  first chunk closes it at once (`close_now`) and releases the response hold. Otherwise (MCP and REST hooks emit
+  no chunk) the orchestrator's teardown closes it after the hold and before the choice closes: completed
+  normally, failed if the request failed.
 - Opening it renders the hook's arguments and finds its tool once; the run reuses that result.
 - A hook rejected over the concurrency limit gets no marker stage, only a failed stage (§4).
 
