@@ -405,6 +405,7 @@ class TestCircularRefs:
         nested_ref = self_ref.properties["self_ref"]
         assert isinstance(nested_ref, ConfigurableSchemaObject)
         assert nested_ref.properties == {}
+        assert nested_ref.additionalProperties is True
 
     def test_defs_array_self_reference_condition_schema(self):
         """Recursive $defs refs are expanded enough for OpenAI tool params."""
@@ -459,6 +460,7 @@ class TestCircularRefs:
         assert isinstance(truncated_condition_props["operator"], ConfigurableSchemaSimpleType)
         assert isinstance(truncated_condition_props["conditions"], ConfigurableSchemaObject)
         assert truncated_condition_props["conditions"].properties == {}
+        assert truncated_condition_props["conditions"].additionalProperties is True
 
     def test_indirect_circular_reference(self):
         """A -> B -> A cycle (mirrors OneNote parentNotebook <-> sectionGroups pattern)."""
@@ -507,6 +509,7 @@ class TestCircularRefs:
         nested_parent = nested_sections.items.properties["parentNotebook"]
         assert isinstance(nested_parent, ConfigurableSchemaObject)
         assert nested_parent.properties == {}
+        assert nested_parent.additionalProperties is True
 
     def test_non_circular_siblings_converted_normally(self):
         """Non-circular properties alongside circular ones are converted normally."""
@@ -571,3 +574,199 @@ class TestMultipleProperties:
         schema = {"type": "object", "properties": {}}
         result = JsonSchemaConverter.convert_schema_to_properties(schema)
         assert result == {}
+
+
+class TestAdditionalProperties:
+    def test_absent_additional_properties_defaults_to_none(self):
+        schema = {
+            "type": "object",
+            "properties": {
+                "config": {
+                    "type": "object",
+                    "properties": {"key": {"type": "string"}},
+                }
+            },
+        }
+        result = JsonSchemaConverter.convert_schema_to_properties(schema)
+        config = result["config"]
+        assert isinstance(config, ConfigurableSchemaObject)
+        assert config.additionalProperties is None
+
+    def test_boolean_additional_properties_preserved(self):
+        schema = {
+            "type": "object",
+            "properties": {
+                "open_map": {"type": "object", "properties": {}, "additionalProperties": True},
+                "closed_map": {
+                    "type": "object",
+                    "properties": {"id": {"type": "string"}},
+                    "additionalProperties": False,
+                },
+            },
+        }
+        result = JsonSchemaConverter.convert_schema_to_properties(schema)
+        open_map = result["open_map"]
+        closed_map = result["closed_map"]
+        assert isinstance(open_map, ConfigurableSchemaObject)
+        assert open_map.additionalProperties is True
+        assert isinstance(closed_map, ConfigurableSchemaObject)
+        assert closed_map.additionalProperties is False
+
+    def test_empty_dict_additional_properties_becomes_true(self):
+        schema = {
+            "type": "object",
+            "properties": {
+                "application_properties": {
+                    "type": "object",
+                    "additionalProperties": {},
+                }
+            },
+        }
+        result = JsonSchemaConverter.convert_schema_to_properties(schema)
+        app_props = result["application_properties"]
+        assert isinstance(app_props, ConfigurableSchemaObject)
+        assert app_props.properties == {}
+        assert app_props.additionalProperties is True
+
+    def test_typed_simple_additional_properties(self):
+        schema = {
+            "type": "object",
+            "properties": {
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string", "description": "Header value"},
+                }
+            },
+        }
+        result = JsonSchemaConverter.convert_schema_to_properties(schema)
+        headers = result["headers"]
+        assert isinstance(headers, ConfigurableSchemaObject)
+        assert isinstance(headers.additionalProperties, ConfigurableSchemaSimpleType)
+        assert headers.additionalProperties.type == JsonTypeEnum.string
+        assert headers.additionalProperties.description == "Header value"
+
+    def test_nested_object_additional_properties(self):
+        schema = {
+            "type": "object",
+            "properties": {
+                "routes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "properties": {"destination": {"type": "string"}},
+                        "required": ["destination"],
+                    },
+                }
+            },
+        }
+        result = JsonSchemaConverter.convert_schema_to_properties(schema)
+        routes = result["routes"]
+        assert isinstance(routes, ConfigurableSchemaObject)
+        value_schema = routes.additionalProperties
+        assert isinstance(value_schema, ConfigurableSchemaObject)
+        assert value_schema.required == ["destination"]
+        assert isinstance(value_schema.properties["destination"], ConfigurableSchemaSimpleType)
+
+    def test_array_additional_properties(self):
+        schema = {
+            "type": "object",
+            "properties": {
+                "groups": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                    },
+                }
+            },
+        }
+        result = JsonSchemaConverter.convert_schema_to_properties(schema)
+        groups = result["groups"]
+        assert isinstance(groups, ConfigurableSchemaObject)
+        assert isinstance(groups.additionalProperties, ConfigurableSchemaArray)
+        assert isinstance(groups.additionalProperties.items, ConfigurableSchemaSimpleType)
+        assert groups.additionalProperties.items.type == JsonTypeEnum.integer
+
+    def test_ref_in_additional_properties_resolved(self):
+        schema = {
+            "type": "object",
+            "properties": {
+                "defaults": {
+                    "type": "object",
+                    "additionalProperties": {"$ref": "#/$defs/Entry"},
+                }
+            },
+            "$defs": {
+                "Entry": {
+                    "type": "object",
+                    "properties": {"enabled": {"type": "boolean"}},
+                }
+            },
+        }
+        result = JsonSchemaConverter.convert_schema_to_properties(schema)
+        defaults = result["defaults"]
+        assert isinstance(defaults, ConfigurableSchemaObject)
+        assert isinstance(defaults.additionalProperties, ConfigurableSchemaObject)
+        assert isinstance(
+            defaults.additionalProperties.properties["enabled"], ConfigurableSchemaSimpleType
+        )
+
+    def test_missing_type_with_additional_properties_defaults_to_object(self):
+        schema = {
+            "type": "object",
+            "properties": {
+                "labels": {"additionalProperties": {"type": "string"}},
+            },
+        }
+        result = JsonSchemaConverter.convert_schema_to_properties(schema)
+        labels = result["labels"]
+        assert isinstance(labels, ConfigurableSchemaObject)
+        assert isinstance(labels.additionalProperties, ConfigurableSchemaSimpleType)
+        assert labels.additionalProperties.type == JsonTypeEnum.string
+
+    def test_circular_additional_properties_cut_to_true(self):
+        schema = {
+            "type": "object",
+            "properties": {
+                "tree": {
+                    "type": "object",
+                    "properties": {"label": {"type": "string"}},
+                    "additionalProperties": {"$ref": "#/properties/tree"},
+                }
+            },
+        }
+        result = JsonSchemaConverter.convert_schema_to_properties(schema)
+        tree = result["tree"]
+        assert isinstance(tree, ConfigurableSchemaObject)
+        assert isinstance(tree.properties["label"], ConfigurableSchemaSimpleType)
+        assert tree.additionalProperties is True
+
+    def test_circular_defs_additional_properties_cut_to_true(self):
+        schema = {
+            "type": "object",
+            "properties": {
+                "node": {"$ref": "#/$defs/Node"},
+            },
+            "$defs": {
+                "Node": {
+                    "type": "object",
+                    "properties": {"name": {"type": "string"}},
+                    "additionalProperties": {"$ref": "#/$defs/Node"},
+                }
+            },
+        }
+        result = JsonSchemaConverter.convert_schema_to_properties(schema)
+        node = result["node"]
+        assert isinstance(node, ConfigurableSchemaObject)
+        assert isinstance(node.properties["name"], ConfigurableSchemaSimpleType)
+        assert node.additionalProperties is True
+
+    def test_invalid_additional_properties_raises(self):
+        schema = {
+            "type": "object",
+            "properties": {
+                "bad": {"type": "object", "additionalProperties": 123},
+            },
+        }
+        with pytest.raises(ValueError, match="Unsupported additionalProperties value"):
+            JsonSchemaConverter.convert_schema_to_properties(schema)
