@@ -325,6 +325,45 @@ class TestShouldGetContentTool:
             is False
         )
 
+    def test_true_when_skill_file_only_and_mime_accepted(self):
+        assert (
+            should_enable_get_content_tool(
+                [],
+                [],
+                _caps(["text/plain"]),
+                _acceptance(["text/plain"]),
+                external_fetch_enabled=False,
+                skill_file_paths=["guide.txt"],
+            )
+            is True
+        )
+
+    def test_false_when_skill_file_only_and_mime_not_accepted(self):
+        assert (
+            should_enable_get_content_tool(
+                [],
+                [],
+                _caps(["application/pdf"]),
+                _acceptance(["application/pdf"]),
+                external_fetch_enabled=False,
+                skill_file_paths=["guide.txt"],
+            )
+            is False
+        )
+
+    def test_false_when_skill_file_only_and_deployment_accepts_no_attachments(self):
+        assert (
+            should_enable_get_content_tool(
+                [],
+                [],
+                _caps(None),
+                _acceptance(None),
+                external_fetch_enabled=False,
+                skill_file_paths=["guide.txt"],
+            )
+            is False
+        )
+
 
 class TestGetContentEligibility:
     def test_enable_get_content_when_user_attachment_supported(self):

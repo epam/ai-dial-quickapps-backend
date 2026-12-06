@@ -111,3 +111,12 @@ class SkillsRegistry(PromptPartProvider):
         if normalized not in skill.files:
             raise SkillFileNotFoundError(skill_name, file_path, skill.files)
         return build_skill_file_url(skill.url, normalized)
+
+    def bundled_file_paths(self) -> list[str]:
+        """File paths bundled with resolved skills that support file reading."""
+        return [
+            file_path
+            for skill in self._get_merged().entries.values()
+            if skill.reader is not None
+            for file_path in skill.files
+        ]
