@@ -147,7 +147,7 @@ flowchart LR
   | `RoutedFileStorage` | the file tools' current-project check: `files/…` → v1, current-project URLs → project storage (canonical), any other `projects/…` URL → refused with `FileAccessDeniedError` (403), which the file tools report as "access denied"; copy/move between the two = download + upload |
 
   DI always returns `RoutedFileStorage`, so a `projects/…` URL is refused outside a project chat too. `DialFileService` (cache, write
-  semantics) and `DialDownloader` sit on top and don't know about projects.
+  semantics) sits on top and don't know about projects.
 - **Reads:** projects have no per-file metadata call, so a project file is read as a streamed GET: the size limit is
   checked from `Content-Length` before the body is read, or while reading when the header is missing (needs
   aidial-client ≥ 0.19, which maps error statuses on streamed requests).
@@ -188,7 +188,7 @@ flowchart LR
   | Section | Content | Defaults and limits |
   |---|---|---|
   | Project instructions | `PROJECT.md` body, frontmatter stripped | missing or empty → no section; malformed frontmatter → the whole file is the body; capped at `PROJECT_INSTRUCTIONS_MAX_CHARS` (env, default 32 000) with a truncation note; framed as user context: the app's system prompt wins on conflict; not loaded → no section and a warning in the Initialization issues stage |
-  | Project files | the working folder and `context/` **named**, not listed (read-only `context/`; "list them with the file tools") | always; the section stays the same between turns, so it doesn't reset the prompt cache |
+  | Project files | the project root, `context/` and the working folder **named**, not listed (read-only `context/`; "list the root", which shows both folders) | always; the section stays the same between turns, so it doesn't reset the prompt cache |
 
 - **Appdata in a project:** not the home; reachable only by full URL.
 
