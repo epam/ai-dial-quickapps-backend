@@ -3,6 +3,7 @@ import logging
 from aidial_sdk.chat_completion import Choice, Message, Request
 from aidial_sdk.chat_completion.request import Tool
 from aidial_sdk.deployment.configuration import ConfigurationRequest
+from aidial_sdk.exceptions import InvalidRequestError
 from injector import ProviderOf, inject
 from pydantic import SecretStr
 
@@ -12,6 +13,7 @@ from quickapp.common._di_types import (
     TIMEZONE_HEADER,
     ForwardedHeaders,
 )
+from quickapp.common.dial_request_fields import ORCHESTRATOR_MODEL_KEY
 from quickapp.common.feature_settings import FeatureSettings
 from quickapp.common.forwarded_headers import extract_x_headers_from_request
 from quickapp.common.project_context import extract_project_context
@@ -33,6 +35,28 @@ def _extract_client_channel_id(forwarded_headers: ForwardedHeaders) -> CLIENT_CH
             if key.lower() == CLIENT_CHANNEL_HEADER.lower():
                 return value
     return None
+
+
+def _consume_orchestrator_model_pick(request: Request) -> str | None:
+    """Take the orchestrator model pick out of ``custom_fields.configuration``.
+
+    The key is removed from the request so nothing downstream (tool parameter merging, an
+    outbound model request) can forward it and trigger a 400 on a deployment that does not
+    know the property.
+    """
+    custom_fields = request.custom_fields
+    configuration = custom_fields.configuration if custom_fields else None
+    if not configuration or ORCHESTRATOR_MODEL_KEY not in configuration:
+        return None
+    pick = configuration.pop(ORCHESTRATOR_MODEL_KEY)
+    if pick is None:
+        return None
+    if not isinstance(pick, str) or not pick.strip():
+        raise InvalidRequestError(
+            message=f"Invalid '{ORCHESTRATOR_MODEL_KEY}' in custom_fields.configuration",
+            display_message=f"'{ORCHESTRATOR_MODEL_KEY}' must be a non-empty string.",
+        )
+    return pick.strip()
 
 
 @inject
@@ -73,6 +97,7 @@ class _RequestContextSetup:
         )
         log_customised_catch_all_strategies(context.application_config)
         if isinstance(request, Request):
+            context.orchestrator_model_pick = _consume_orchestrator_model_pick(request)
             context.request_messages = request.messages
             context.forwarded_headers = extract_x_headers_from_request(request)
             context.client_channel_id = _extract_client_channel_id(context.forwarded_headers)

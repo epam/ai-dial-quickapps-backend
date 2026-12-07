@@ -40,6 +40,7 @@ from quickapp.config.application import ApplicationConfig
 from quickapp.core.agent._suppressed_attachment_registry import SuppressedAttachmentRegistry
 from quickapp.core.agent.assistant_invoker import AssistantInvoker
 from quickapp.core.agent.models import STATE_KEY_ORCHESTRATOR, TOOL_EXECUTION_HISTORY
+from quickapp.core.agent.orchestrator_model_resolver import OrchestratorModelResolver
 from quickapp.core.agent.tool_executor import ToolExecutor
 from quickapp.usage_statistics.usage_statistics_service import UsageStatisticsService
 
@@ -73,6 +74,7 @@ class Orchestrator:
         assistant_invoker_provider: ProviderOf[AssistantInvoker],
         stream_handler: ChatCompletionStreamHandler,
         app_config: ApplicationConfig,
+        model_resolver: OrchestratorModelResolver,
         perf_timer: PerformanceTimer,
         deferred_stage_close_registry: DeferredStageCloseRegistry,
         chat_completion_recovery: ChatCompletionRecoveryService,
@@ -94,7 +96,7 @@ class Orchestrator:
         self.__total_tool_calls = 0
         self.__completion_kind = "completed"
         self.__MAX_ITERATIONS_COUNT = app_config.orchestrator.max_iterations
-        self.__orchestrator_deployment_name = app_config.orchestrator.deployment.deployment_id
+        self.__orchestrator_deployment_name = model_resolver.deployment.deployment_id
         self.__propagate_orchestrator_stages: bool = app_config.orchestrator.propagate_stages
         self.__usage_statistics_list: list[DeploymentUsage] = []
         self.__perf_timer: PerformanceTimer = perf_timer

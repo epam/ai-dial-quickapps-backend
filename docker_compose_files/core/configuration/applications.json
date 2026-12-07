@@ -49,12 +49,22 @@
       "applicationTypeSchemaId": "https://mydial.epam.com/custom_application_schemas/quickapps2",
       "applicationProperties": {
         "orchestrator": {
+          # DEPRECATED
           "deployment": {
-            "deployment_id": "gpt-5-2025-08-07",
-            "parameters": {
-              "temperature": 1.0
-            }
+            "deployment_id": "gpt-4.1-2025-04-14"
           },
+          "deployments": [
+            {
+              "deployment_id": "gpt-4.1-2025-04-14",
+              "parameters": {
+                "temperature": 1.0
+              },
+              "default": true
+            },
+            {
+              "deployment_id": "gemini-3.5"
+            }
+          ],
           "system_prompt": {
             "type": "custom",
             "variables": {},

@@ -25,12 +25,12 @@ def _make_builder(
     tools=None,
     tool_choice=None,
 ) -> _ChatCompletionConfigBuilder:
-    config = MagicMock()
-    config.orchestrator.deployment.parameters.model_dump.return_value = {}
-    config.orchestrator.deployment.deployment_id = "test-model"
+    resolver = MagicMock()
+    resolver.deployment.parameters.model_dump.return_value = {}
+    resolver.deployment.deployment_id = "test-model"
     holder = _ToolChoiceHolder(tool_choice=tool_choice)
     return _ChatCompletionConfigBuilder(
-        config=config,
+        model_resolver=resolver,
         tools=tools if tools is not None else [],
         response_format=None,
         tool_choice_holder=holder,
@@ -76,11 +76,11 @@ class TestToolChoiceInPayload:
     def test_tool_choice_consumed_only_on_first_build(self):
         tools = [{"type": "function", "function": {"name": "f", "parameters": {}}}]
         holder = _ToolChoiceHolder(tool_choice="required")
-        config = MagicMock()
-        config.orchestrator.deployment.parameters.model_dump.side_effect = lambda **kwargs: {}
-        config.orchestrator.deployment.deployment_id = "model"
+        resolver = MagicMock()
+        resolver.deployment.parameters.model_dump.side_effect = lambda **kwargs: {}
+        resolver.deployment.deployment_id = "model"
         builder = _ChatCompletionConfigBuilder(
-            config=config,
+            model_resolver=resolver,
             tools=tools,
             response_format=None,
             tool_choice_holder=holder,

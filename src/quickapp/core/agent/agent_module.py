@@ -32,7 +32,6 @@ from quickapp.common.request_async_close_registry import RequestAsyncCloseRegist
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.common.state_holder import StateHolder
 from quickapp.config.agent_settings import AgentSettings
-from quickapp.config.application import ApplicationConfig
 from quickapp.config.tool_result_limit import ToolResultLimitSettings
 from quickapp.config.tools.base import (
     BaseOpenAITool,
@@ -72,6 +71,7 @@ from quickapp.core.agent.orchestrator_capabilities import OrchestratorCapabiliti
 from quickapp.core.agent.orchestrator_deployment_cache_service import (
     OrchestratorDeploymentCacheService,
 )
+from quickapp.core.agent.orchestrator_model_resolver import OrchestratorModelResolver
 from quickapp.core.application._request_context import _RequestContext
 
 DEFAULT_QUERY_PARAM = ConfigurableSchemaSimpleType(
@@ -140,6 +140,7 @@ class AgentModule(Module):
             to=OrchestratorDeploymentCacheService,
             scope=singleton,
         )
+        binder.bind(OrchestratorModelResolver, to=OrchestratorModelResolver, scope=request_scope)
         binder.bind(
             _OrchestratorDeploymentInitializer,
             to=_OrchestratorDeploymentInitializer,
@@ -183,7 +184,7 @@ class AgentModule(Module):
         self,
         dial_settings: DialSettings,
         api_key: DIAL_API_KEY,
-        config: ApplicationConfig,
+        model_resolver: OrchestratorModelResolver,
         forwarded_headers: ForwardedHeaders,
         bearer: DIAL_BEARER,
     ) -> ORCHESTRATOR_AZURE_CLIENT:
@@ -195,7 +196,7 @@ class AgentModule(Module):
         azure_client = AsyncAzureOpenAI(
             azure_endpoint=dial_settings.url,
             api_key=api_key.get_secret_value(),
-            azure_deployment=config.orchestrator.deployment.deployment_id,
+            azure_deployment=model_resolver.deployment.deployment_id,
             api_version=dial_settings.api_version,
             default_headers=headers,
         )
