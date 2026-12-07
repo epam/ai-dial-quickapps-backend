@@ -13,10 +13,9 @@ from quickapp.common.model_hidden_tool import ModelHiddenTool
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.config.application import ApplicationConfig
 from quickapp.core.agent import Orchestrator
+from quickapp.core.application._initialization_error_handler import _InitializationErrorHandler
+from quickapp.core.application._request_context_setup import _RequestContextSetup
 from quickapp.skills.registry.agent_skills_provider import AgentSkillsProvider
-
-from ._initialization_error_handler import _InitializationErrorHandler
-from ._request_context_setup import _RequestContextSetup
 
 logger = logging.getLogger(__name__)
 

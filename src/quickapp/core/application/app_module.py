@@ -29,9 +29,9 @@ from quickapp.config.predefined_content_provider import (
     PredefinedContentProvider,
     PredefinedSettings,
 )
+from quickapp.core.application._completion_runner import CompletionRunner
 from quickapp.shared.config_resolvers.tool_timeout_resolver import ToolTimeoutResolver
 
-from ._completion_runner import CompletionRunner
 from ._initialization_error_handler import _InitializationErrorHandler
 from ._messages_setup import _MessagesSetup
 from ._otel_settings import _OtelSettings

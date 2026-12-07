@@ -2,8 +2,7 @@ from quickapp.config.application import ApplicationConfig
 from quickapp.config.hooks import HookEvent
 from quickapp.config.prompt import CustomSystemPromptConfig
 from quickapp.config.run_task import RunTaskConfig
-
-from ._task_prompt import TASK_SYSTEM_PROMPT
+from quickapp.task_tooling._task_prompt import TASK_SYSTEM_PROMPT
 
 _APP_RULES_HEADING = "## Rules from the application"
 # Only these hook events run inside a task; a new event must be added deliberately.

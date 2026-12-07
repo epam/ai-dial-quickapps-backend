@@ -16,11 +16,11 @@ from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.presentation_settings import PresentationSettings
 from quickapp.config.agent_settings import AgentSettings
 from quickapp.core.agent import Orchestrator
+from quickapp.core.application._completion_runner import CompletionRunner
+from quickapp.core.application._proxy_settings import ProxySettings
 
-from ._completion_runner import CompletionRunner
 from ._exception_message_resolver import ResolvedError, resolve_exception
 from ._messages_validator import validate_messages_shape, validate_system_message_policy
-from ._proxy_settings import ProxySettings
 from ._request_context_setup import _RequestContextSetup
 from .configuration import Configuration
 
