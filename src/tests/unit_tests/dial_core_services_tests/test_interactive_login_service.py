@@ -1,3 +1,4 @@
+import itertools
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -10,6 +11,16 @@ from quickapp.common.dial_settings import DialSettings
 from quickapp.dial_core_services._interactive_login_service import InteractiveLoginService
 from quickapp.dial_core_services._interactive_login_settings import InteractiveLoginSettings
 from quickapp.dial_core_services._login_result import LoginResult
+
+
+@pytest.fixture(autouse=True)
+def _sequential_rpc_ids():
+    """Make generated RPC ids predictable ("1", "2", ...) so canned responses can echo them."""
+    with patch(
+        "quickapp.dial_core_services._interactive_login_service.uuid4",
+        side_effect=itertools.count(1),
+    ):
+        yield
 
 
 def _make_service(
@@ -95,6 +106,24 @@ async def test_batch_mixed_results():
         [
             {"jsonrpc": "2.0", "result": "success", "id": "1"},
             {"jsonrpc": "2.0", "result": "denied", "id": "2"},
+        ]
+    )
+    event_source = _FakeEventSource([_FakeSSEEvent(data)])
+    service = _make_service()
+
+    sse_patch, client_patch = _patch_sse(event_source)
+    with sse_patch, client_patch:
+        result = await service.request_signin_batch(["toolset/a", "toolset/b"])
+
+    assert result == {"toolset/a": LoginResult.SUCCESS, "toolset/b": LoginResult.DENIED}
+
+
+@pytest.mark.asyncio
+async def test_batch_maps_responses_by_id_regardless_of_order():
+    data = json.dumps(
+        [
+            {"jsonrpc": "2.0", "result": "denied", "id": "2"},
+            {"jsonrpc": "2.0", "result": "success", "id": "1"},
         ]
     )
     event_source = _FakeEventSource([_FakeSSEEvent(data)])
@@ -315,3 +344,26 @@ async def test_background_execution_never_asks_the_user_even_with_a_channel():
     assert batch == {"toolset/a": LoginResult.NO_CHANNEL}
     assert external == LoginResult.NO_CHANNEL
     sse.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_sequential_calls_use_new_ids():
+    service = _make_service()
+    sent_ids: list[str] = []
+
+    def _connect(_client, _method, _path, **kwargs):
+        sent_ids.extend(entry["id"] for entry in kwargs["json"])
+        return _FakeEventSource([])
+
+    with (
+        patch(
+            "quickapp.dial_core_services._interactive_login_service.aconnect_sse",
+            side_effect=_connect,
+        ),
+        patch("quickapp.dial_core_services._interactive_login_service.httpx.AsyncClient"),
+    ):
+        await service.request_external_service_signin("external_services/a")
+        await service.request_external_service_signin("external_services/b")
+        await service.request_signin_batch(["toolset/a"])
+
+    assert len(set(sent_ids)) == 3, f"RPC ids repeat across calls: {sent_ids}"
