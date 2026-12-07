@@ -1,4 +1,4 @@
-from ._completion_runner import CompletionRunner
+from quickapp.core.application._completion_runner import CompletionRunner
 from ._initialization_error_handler import _InitializationErrorHandler
 from ._messages_setup import _MessagesSetup
 from ._messages_validator import validate_messages_shape, validate_system_message_policy

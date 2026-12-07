@@ -7,14 +7,13 @@ from quickapp.common import StagedBaseTool
 from quickapp.common.preview import preview_module
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.run_task import RunTaskConfig
-
-from ._run_task_settings import RunTaskSettings
-from ._run_task_tool import _RunTaskTool
-from ._task_runner import TaskRunner
-from ._task_semaphore import TaskSemaphore
-from ._task_stage_wrapper import _TaskStageWrapper
-from ._tool_catalogue import _DelegableToolNames
-from ._tool_config import RUN_TASK_TOOL_CONFIG
+from quickapp.task_tooling._run_task_settings import RunTaskSettings
+from quickapp.task_tooling._run_task_tool import _RunTaskTool
+from quickapp.task_tooling._task_runner import TaskRunner
+from quickapp.task_tooling._task_semaphore import TaskSemaphore
+from quickapp.task_tooling._task_stage_wrapper import _TaskStageWrapper
+from quickapp.task_tooling._tool_catalogue import _DelegableToolNames
+from quickapp.task_tooling._tool_config import RUN_TASK_TOOL_CONFIG
 
 logger = logging.getLogger(__name__)
 

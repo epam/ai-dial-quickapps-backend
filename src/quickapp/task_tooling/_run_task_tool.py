@@ -10,11 +10,10 @@ from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.tool_allowlist import ToolAllowlist
 from quickapp.config.application import StageDisplayLevel
 from quickapp.config.tools.internal import InternalTool
-
-from ._task_runner import TaskRunner
-from ._task_stage_wrapper import _TaskStageWrapper
-from ._tool_catalogue import IMPLICIT_TASK_TOOL_NAMES, _DelegableToolNames
-from ._tool_config import INHERIT_TOOLS, is_inherit
+from quickapp.task_tooling._task_runner import TaskRunner
+from quickapp.task_tooling._task_stage_wrapper import _TaskStageWrapper
+from quickapp.task_tooling._tool_catalogue import IMPLICIT_TASK_TOOL_NAMES, _DelegableToolNames
+from quickapp.task_tooling._tool_config import INHERIT_TOOLS, is_inherit
 
 # Keeps the unknown-tool error readable for apps with large MCP catalogues.
 _MAX_LISTED_TOOL_NAMES = 60

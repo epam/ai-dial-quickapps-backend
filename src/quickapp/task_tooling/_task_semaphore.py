@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from injector import inject
 
-from ._run_task_settings import RunTaskSettings
+from quickapp.task_tooling._run_task_settings import RunTaskSettings
 
 
 class TaskQueueTimeout(Exception):

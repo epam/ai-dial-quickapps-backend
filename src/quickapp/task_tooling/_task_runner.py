@@ -25,14 +25,13 @@ from quickapp.common.messages_mixin import MessagesMixin
 from quickapp.common.tool_allowlist import ToolAllowlist
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.run_task import RunTaskConfig
-
-from ._exceptions import TaskToolErrorException
-from ._manifest_compiler import compile_task_manifest
-from ._run_task_settings import RunTaskSettings
-from ._task_output_sink import TaskOutputSink
-from ._task_semaphore import TaskQueueTimeout, TaskSemaphore
-from ._tool_catalogue import IMPLICIT_TASK_TOOL_NAMES
-from ._tool_config import INHERIT_TOOLS
+from quickapp.task_tooling._exceptions import TaskToolErrorException
+from quickapp.task_tooling._manifest_compiler import compile_task_manifest
+from quickapp.task_tooling._run_task_settings import RunTaskSettings
+from quickapp.task_tooling._task_output_sink import TaskOutputSink
+from quickapp.task_tooling._task_semaphore import TaskQueueTimeout, TaskSemaphore
+from quickapp.task_tooling._tool_catalogue import IMPLICIT_TASK_TOOL_NAMES
+from quickapp.task_tooling._tool_config import INHERIT_TOOLS
 
 logger = logging.getLogger(__name__)
 

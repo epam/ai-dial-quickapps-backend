@@ -5,8 +5,7 @@ from injector import inject
 from quickapp.common import TimedStageWrapper, ToolCallResult
 from quickapp.common.exceptions.tool_error import ToolErrorException
 from quickapp.common.utils import fenced_code_block
-
-from ._tool_config import INHERIT_TOOLS, is_inherit
+from quickapp.task_tooling._tool_config import INHERIT_TOOLS, is_inherit
 
 
 def _format_tools(tools: Any) -> str:
