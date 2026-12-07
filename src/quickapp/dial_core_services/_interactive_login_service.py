@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import time
+from uuid import uuid4
 
 import httpx
 from httpx_sse import aconnect_sse
@@ -54,8 +55,10 @@ class InteractiveLoginService:
 
         id_to_dial_id: dict[str, str] = {}
         rpc_batch: list[dict] = []
-        for idx, dial_id in enumerate(toolset_dial_ids, start=1):
-            rpc_id = str(idx)
+        for dial_id in toolset_dial_ids:
+            # Core keys questions by id within the client channel: a reused id joins the old
+            # question instead of asking a new one. A resend of the same question keeps its id.
+            rpc_id = str(uuid4())
             id_to_dial_id[rpc_id] = dial_id
             rpc_batch.append(
                 {
@@ -178,17 +181,18 @@ class InteractiveLoginService:
         if self.__client_channel_id is None or is_background_execution():
             return LoginResult.NO_CHANNEL
 
+        rpc_id = str(uuid4())
         rpc_batch = [
             {
                 "jsonrpc": "2.0",
                 "method": "external-service/signin",
                 "params": {"url": url},
-                "id": "1",
+                "id": rpc_id,
             }
         ]
         try:
             results = await asyncio.wait_for(
-                self._do_interact(rpc_batch, {"1": url}, [url]),
+                self._do_interact(rpc_batch, {rpc_id: url}, [url]),
                 timeout=self.__settings.interactive_login_timeout_seconds,
             )
         except TimeoutError:
