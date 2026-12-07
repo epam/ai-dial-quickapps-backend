@@ -2,6 +2,8 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import Iterable
+from uuid import uuid4
 
 import httpx
 from httpx_sse import aconnect_sse
@@ -44,41 +46,58 @@ class InteractiveLoginService:
         Returns a dict mapping each dial_id to its LoginResult.
         This method never raises exceptions — all failures are mapped to LoginResult values.
         """
+        return await self.__ask(
+            "toolset/signin", {tid: {"toolsetId": tid} for tid in toolset_dial_ids}
+        )
+
+    async def request_signin(self, toolset_dial_id: str) -> LoginResult:
+        """Request interactive sign-in for a single toolset. Convenience wrapper."""
+        results = await self.request_signin_batch([toolset_dial_id])
+        return results[toolset_dial_id]
+
+    async def request_external_service_signin(self, url: str) -> LoginResult:
+        """Request interactive sign-in for an external service via its signin url."""
+        results = await self.__ask("external-service/signin", {url: {"url": url}})
+        return results[url]
+
+    async def __ask(
+        self, method: str, params_by_key: dict[str, dict[str, str]]
+    ) -> dict[str, LoginResult]:
+        """Ask one sign-in question per key (toolset ID or external-service URL) in one batch.
+
+        Never raises: every failure maps to a LoginResult for each key.
+        """
+        keys = list(params_by_key)
         start = time.perf_counter()
-        logger.info(format_event("Interactive login requested", toolsets=toolset_dial_ids))
+        logger.info(
+            format_event("Interactive login requested", method=method, targets=_log_targets(keys))
+        )
 
+        # A background call has no user to ask: its request, and so the client channel, is over.
         if self.__client_channel_id is None or is_background_execution():
-            return self.__log_resolved(
-                {tid: LoginResult.NO_CHANNEL for tid in toolset_dial_ids}, start
-            )
+            return self.__log_resolved({key: LoginResult.NO_CHANNEL for key in keys}, start)
 
-        id_to_dial_id: dict[str, str] = {}
-        rpc_batch: list[dict] = []
-        for idx, dial_id in enumerate(toolset_dial_ids, start=1):
-            rpc_id = str(idx)
-            id_to_dial_id[rpc_id] = dial_id
-            rpc_batch.append(
-                {
-                    "jsonrpc": "2.0",
-                    "method": "toolset/signin",
-                    "params": {"toolsetId": dial_id},
-                    "id": rpc_id,
-                }
-            )
+        # Core keys questions by id within the client channel: a reused id joins the old
+        # question instead of asking a new one.
+        id_to_key = {str(uuid4()): key for key in keys}
+        rpc_batch = [
+            {"jsonrpc": "2.0", "method": method, "params": params_by_key[key], "id": rpc_id}
+            for rpc_id, key in id_to_key.items()
+        ]
 
         try:
             results = await asyncio.wait_for(
-                self._do_interact(rpc_batch, id_to_dial_id, toolset_dial_ids),
+                self._do_interact(rpc_batch, id_to_key),
                 timeout=self.__settings.interactive_login_timeout_seconds,
             )
         except TimeoutError:
-            results = {tid: LoginResult.TIMEOUT for tid in toolset_dial_ids}
+            results = {key: LoginResult.TIMEOUT for key in keys}
         except Exception:
             # Handled (mapped to an ERROR outcome, request continues) -> WARNING.
             logger.warning(
-                "Interactive login failed for toolsets %s", toolset_dial_ids, exc_info=True
+                "Interactive login failed for %s %s", method, _log_targets(keys), exc_info=True
             )
-            results = {tid: LoginResult.ERROR for tid in toolset_dial_ids}
+            results = {key: LoginResult.ERROR for key in keys}
         return self.__log_resolved(results, start)
 
     def __log_resolved(
@@ -87,17 +106,14 @@ class InteractiveLoginService:
         logger.info(
             format_event(
                 "Interactive login resolved",
-                outcomes={tid: res.value for tid, res in results.items()},
+                outcomes={sanitize_url(key): res.value for key, res in results.items()},
                 duration=format_duration(time.perf_counter() - start),
             )
         )
         return results
 
     async def _do_interact(
-        self,
-        rpc_batch: list[dict],
-        id_to_dial_id: dict[str, str],
-        toolset_dial_ids: list[str],
+        self, rpc_batch: list[dict], id_to_key: dict[str, str]
     ) -> dict[str, LoginResult]:
         """Execute the interact call and parse the SSE response."""
         assert self.__client_channel_id is not None  # guaranteed by caller
@@ -114,23 +130,18 @@ class InteractiveLoginService:
 
                 async for sse_event in event_source.aiter_sse():
                     if sse_event.data:
-                        return self._parse_batch_response(
-                            sse_event.data, id_to_dial_id, toolset_dial_ids
-                        )
+                        return self._parse_batch_response(sse_event.data, id_to_key)
 
         # Stream ended without a data event
         logger.warning(
-            "Interactive login SSE stream ended without data for toolsets %s", toolset_dial_ids
+            "Interactive login SSE stream ended without data for %s",
+            _log_targets(id_to_key.values()),
         )
-        return {tid: LoginResult.ERROR for tid in toolset_dial_ids}
+        return {key: LoginResult.ERROR for key in id_to_key.values()}
 
     @staticmethod
-    def _parse_batch_response(
-        data: str,
-        id_to_dial_id: dict[str, str],
-        toolset_dial_ids: list[str],
-    ) -> dict[str, LoginResult]:
-        """Parse a JSON-RPC batch response and map to LoginResult per dial_id."""
+    def _parse_batch_response(data: str, id_to_key: dict[str, str]) -> dict[str, LoginResult]:
+        """Parse a JSON-RPC batch response and map to LoginResult per key."""
         try:
             entries = json.loads(data)
         except (json.JSONDecodeError, TypeError):
@@ -138,7 +149,7 @@ class InteractiveLoginService:
                 "Failed to parse interactive login response (length=%d)", len(data) if data else 0
             )
             log_payload(logger, "Interactive login response body: %s", data)
-            return {tid: LoginResult.ERROR for tid in toolset_dial_ids}
+            return {key: LoginResult.ERROR for key in id_to_key.values()}
 
         if not isinstance(entries, list):
             entries = [entries]
@@ -146,58 +157,24 @@ class InteractiveLoginService:
         result_map: dict[str, LoginResult] = {}
         for entry in entries:
             rpc_id = entry.get("id")
-            dial_id = id_to_dial_id.get(str(rpc_id)) if rpc_id is not None else None
-            if dial_id is None:
+            key = id_to_key.get(str(rpc_id)) if rpc_id is not None else None
+            if key is None:
                 continue
 
             if "error" in entry:
-                result_map[dial_id] = LoginResult.ERROR
+                result_map[key] = LoginResult.ERROR
             elif entry.get("result") == "success":
-                result_map[dial_id] = LoginResult.SUCCESS
+                result_map[key] = LoginResult.SUCCESS
             else:
-                result_map[dial_id] = LoginResult.DENIED
+                result_map[key] = LoginResult.DENIED
 
         # Fill in any missing entries as ERROR
-        for tid in toolset_dial_ids:
-            if tid not in result_map:
-                result_map[tid] = LoginResult.ERROR
+        for key in id_to_key.values():
+            result_map.setdefault(key, LoginResult.ERROR)
 
         return result_map
 
-    async def request_signin(self, toolset_dial_id: str) -> LoginResult:
-        """Request interactive sign-in for a single toolset. Convenience wrapper."""
-        results = await self.request_signin_batch([toolset_dial_id])
-        return results[toolset_dial_id]
 
-    async def request_external_service_signin(self, url: str) -> LoginResult:
-        """Request interactive sign-in for an external service via its signin url."""
-        logger.info(
-            format_event("Interactive login requested", external_service_url=sanitize_url(url))
-        )
-        # A background call has no user to ask: its request, and so the client channel, is over.
-        if self.__client_channel_id is None or is_background_execution():
-            return LoginResult.NO_CHANNEL
-
-        rpc_batch = [
-            {
-                "jsonrpc": "2.0",
-                "method": "external-service/signin",
-                "params": {"url": url},
-                "id": "1",
-            }
-        ]
-        try:
-            results = await asyncio.wait_for(
-                self._do_interact(rpc_batch, {"1": url}, [url]),
-                timeout=self.__settings.interactive_login_timeout_seconds,
-            )
-        except TimeoutError:
-            results = {url: LoginResult.TIMEOUT}
-        except Exception:
-            logger.warning(
-                "Interactive login failed for external service %s",
-                sanitize_url(url),
-                exc_info=True,
-            )
-            results = {url: LoginResult.ERROR}
-        return results[url]
+def _log_targets(keys: Iterable[str]) -> list[str]:
+    """Toolset IDs pass through unchanged; external-service URLs lose query and userinfo."""
+    return [sanitize_url(key) for key in keys]
