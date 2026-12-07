@@ -29,8 +29,10 @@ A project lives under Core's `projects/{bucket}/{path}/files/`:
      `</project_instructions` in the body is escaped so it can't close the frame. A `PROJECT.md` over the
      file-loading size limit, or one Core fails to return, doesn't fail the turn: the user gets a warning in the
      **Initialization issues** stage, a WARNING is logged, and the turn runs without the section.
-   - **Project files**: names the working folder and the `context/` folder (read-only). The files aren't listed,
-     so the section changes only when `PROJECT.md` does; the agent lists them with the file tools.
+   - **Project files**: names the project root (`projects/{bucket}/{path}/files/`), its `context/` folder
+     (read-only) and the working folder, and tells the agent to list the root, which shows both folders in one call
+     (the working folder alone is empty in a new project). The files aren't listed, so the section changes only when
+     `PROJECT.md` does.
 3. **Working folder.** The agent home is the project's `artifacts/`, shared by every chat **and every app** used in the
    project. `features.dial_files.agent_home_dir` is ignored. Relative paths in the file tools and `web_fetch`
    `save_path` resolve there; the app's appdata is reachable only by full `files/...` URL.
