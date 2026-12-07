@@ -473,8 +473,8 @@ regular one and nothing outside the list can be loaded through `internal_tool_se
 into the `Task` stage and collects attachments for the tool result.
 
 **Bounds.** `RUN_TASK_TIMEOUT_SECONDS` caps one task (`features.run_task.timeout_seconds` may shorten it)
-and `RUN_TASK_MAX_CONCURRENT` caps concurrent tasks per process; excess tasks wait for a slot for up to the
-same budget, then fail with "Too many tasks are running right now". The run's timeout starts once a task
+and `RUN_TASK_MAX_PER_REQUEST` caps concurrent tasks per request; excess tasks wait for a slot for up to the
+same budget, then fail with "Too many tasks are running in this turn". The run's timeout starts once a task
 gets a slot. A task that times out, exhausts `max_iterations` or ends without a non-empty answer
 raises `TaskToolErrorException`, which is forwarded to the model. A `FallbackAgentStopException` from a
 `hard_stop` tool in the task passes through `StagedBaseTool` and stops the delegating turn.

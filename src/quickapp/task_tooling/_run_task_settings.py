@@ -20,12 +20,12 @@ class RunTaskSettings(BaseSettings):
         alias="RUN_TASK_TIMEOUT_SECONDS",
         gt=0,
     )
-    max_concurrent: int = Field(
+    max_per_request: int = Field(
         default=4,
         description=(
-            "Maximum tasks running at once in this process, across all requests. "
+            "Maximum tasks running at once in one request (one user turn). "
             "Excess tasks wait for a slot, up to the task's time budget."
         ),
-        alias="RUN_TASK_MAX_CONCURRENT",
+        alias="RUN_TASK_MAX_PER_REQUEST",
         gt=0,
     )
