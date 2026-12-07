@@ -13,13 +13,10 @@ class TaskQueueTimeout(Exception):
 
 @inject
 class TaskSemaphore:
-    """Caps concurrent tasks per process; excess tasks wait for a slot, for a bounded time.
-
-    Singleton: it protects the replica, which every concurrent request draws on.
-    """
+    """Caps concurrent tasks per request; excess tasks wait for a slot, for a bounded time."""
 
     def __init__(self, settings: RunTaskSettings) -> None:
-        self._semaphore = asyncio.Semaphore(settings.max_concurrent)
+        self._semaphore = asyncio.Semaphore(settings.max_per_request)
 
     @asynccontextmanager
     async def hold(self, wait_seconds: float) -> AsyncGenerator[None]:

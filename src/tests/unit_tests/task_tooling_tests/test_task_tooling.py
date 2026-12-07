@@ -626,7 +626,7 @@ class _ConcurrencyProbe(_FakeRun):
 
 @pytest.mark.asyncio
 async def test_parallel_tasks_are_capped(monkeypatch):
-    monkeypatch.setenv("RUN_TASK_MAX_CONCURRENT", "2")
+    monkeypatch.setenv("RUN_TASK_MAX_PER_REQUEST", "2")
     _ConcurrencyProbe.live = 0
     _ConcurrencyProbe.peak = 0
 
@@ -657,7 +657,7 @@ class _SteadyOrchestrator(_FakeRun):
 
 @pytest.mark.asyncio
 async def test_time_in_the_queue_does_not_count_against_the_budget(monkeypatch):
-    monkeypatch.setenv("RUN_TASK_MAX_CONCURRENT", "1")
+    monkeypatch.setenv("RUN_TASK_MAX_PER_REQUEST", "1")
     injector = _test_injector()
     injector.binder.bind(Orchestrator, to=_SteadyOrchestrator)  # type: ignore[type-abstract,arg-type]
     config = _parent_config(RunTaskConfig(enabled=True, timeout_seconds=1.0))
@@ -674,7 +674,7 @@ async def test_time_in_the_queue_does_not_count_against_the_budget(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_the_wait_for_a_slot_is_bounded(monkeypatch):
-    monkeypatch.setenv("RUN_TASK_MAX_CONCURRENT", "1")
+    monkeypatch.setenv("RUN_TASK_MAX_PER_REQUEST", "1")
     injector = _test_injector()
     config = _parent_config(RunTaskConfig(enabled=True, timeout_seconds=0.05))
 

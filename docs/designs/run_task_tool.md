@@ -22,7 +22,7 @@ separately deployed QuickApp wired in as a DIAL deployment tool, chosen by the b
 - The agent can run a self-contained task in an isolated context and receive only its final answer.
 - The agent chooses the task's tools per call, and can never give a task a tool it doesn't have itself.
 - A task gets the same config resolution and initialization checks as a user request.
-- Tasks are bounded in time and in concurrency per process.
+- Tasks are bounded in time and in concurrency per request.
 - A failed task reaches the agent as an error, never as an empty successful answer.
 
 ---
@@ -174,12 +174,13 @@ With `inherit`, the app's discovery setup is kept. `"inherit"` needs no filter a
 
 Owners: `RunTaskSettings`, `TaskSemaphore`, `TaskRunner`.
 
-- `RUN_TASK_MAX_CONCURRENT` (4) is a process-wide semaphore; extra tasks wait for a slot. There is no per-request
-  share: one turn that fans out into four tasks holds every slot on the replica until they finish. This keeps the
-  model simple; a per-request cap can be added under the process-wide one if it becomes a problem.
+- `RUN_TASK_MAX_PER_REQUEST` (4) is a request-scoped semaphore: parallel `run_task` calls in one turn share it, and
+  extra ones wait for a slot. Turns don't compete for slots, so one turn that fans out can't stall other users.
+  Tasks mostly wait on the LLM and MCP servers, so there is no process-wide ceiling; one can be added on top if
+  load calls for it.
 - `RUN_TASK_TIMEOUT_SECONDS` (600) caps one task; `features.run_task.timeout_seconds` may shorten it. The wait for
   a slot and the run each get this budget: queue time isn't charged to the run, and the wait itself is bounded, so
-  a busy replica fails the call instead of stalling it indefinitely. Worst case, one call takes twice the budget
+  a turn that fans out too far fails the call instead of stalling it indefinitely. Worst case, one call takes twice the budget
   (wait plus run): 20 minutes with the defaults.
 - When a task succeeds, its tokens reach the turn's usage table through `ToolCallResult.usage`: the task's own
   model calls get a row under the tool's name, and tools it called keep their rows. When it fails (timeout,
@@ -196,7 +197,7 @@ Every failure reaches the agent as an error through the tool's fallback, so it c
 |---|---|
 | Malformed arguments, `"inherit"` mixed with names | `InvalidToolCallParameterException` naming the problem |
 | Unknown tool names | `InvalidToolCallParameterException` listing the valid names |
-| No slot frees up in time | `TaskToolErrorException`: "Too many tasks are running right now" |
+| No slot frees up in time | `TaskToolErrorException`: "Too many tasks are running in this turn" |
 | Timeout | `TaskToolErrorException`: "did not finish within its Ns budget" |
 | `max_iterations` exhausted | `TaskToolErrorException`: "ran out of its max_iterations budget" |
 | Empty or missing final answer | `TaskToolErrorException`: "finished without an answer" |
@@ -269,7 +270,7 @@ a task uses. Behavior is unchanged, except that fetching the app properties now 
 - Skipping toolsets that hold no listed tool, or that failed in the parent: needs a name-to-toolset map from the
   parent's tools; a follow-up if initialization cost or repeated sign-in prompts show up in practice. See
   [Child initialization](#child-initialization).
-- A per-request share of the task slots: see Limits.
+- A process-wide task ceiling: see Limits.
 - Telling the agent when a tool it named failed to initialize in the task: the user sees the issue in the `Task`
   stage; surfacing it in the tool result is a follow-up. See [Child initialization](#child-initialization).
 - Carrying a failed task's usage into the turn's usage table: see Limits.
@@ -302,7 +303,7 @@ None.
 
 ### Non-breaking changes
 
-A new preview field `features.run_task`, two env vars (`RUN_TASK_TIMEOUT_SECONDS`, `RUN_TASK_MAX_CONCURRENT`),
+A new preview field `features.run_task`, two env vars (`RUN_TASK_TIMEOUT_SECONDS`, `RUN_TASK_MAX_PER_REQUEST`),
 and regenerated schema files.
 
 ## Summary of Changes
@@ -320,7 +321,7 @@ and regenerated schema files.
 - `common/abstract/completed_run.py` — `CompletedRun`, what a caller reads from a finished run (usage);
   `Orchestrator.usage_statistics` provides it.
 - `common/staged_base_tool.py` — `FallbackAgentStopException` passes through a tool body.
-- `task_tooling/` — `TaskToolingModule` (`@preview_module`), singletons `RunTaskSettings` and `TaskSemaphore`,
+- `task_tooling/` — `TaskToolingModule` (`@preview_module`), singleton `RunTaskSettings`, request-scoped `TaskSemaphore`,
   `TaskRunner`, `_RunTaskTool`, `_DelegableToolNames`, `_TaskStageWrapper`, `compile_task_manifest`,
   `TaskOutputSink`, `TaskToolErrorException` (`_exceptions.py`), `TASK_SYSTEM_PROMPT` (`_task_prompt.py`).
 - `app_factory.py` — registers `TaskToolingModule`.

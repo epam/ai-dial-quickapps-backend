@@ -25,8 +25,8 @@ class TaskToolingModule(Module):
 
     def configure(self, binder: Binder) -> None:
         binder.bind(RunTaskSettings, to=RunTaskSettings, scope=singleton)
-        # Singleton: the cap bounds this replica, across concurrent user requests.
-        binder.bind(TaskSemaphore, to=TaskSemaphore, scope=singleton)
+        # Per request: parallel run_task calls in one turn share the cap; turns don't compete.
+        binder.bind(TaskSemaphore, to=TaskSemaphore, scope=request_scope)
         binder.bind(TaskRunner, to=TaskRunner, scope=request_scope)
         binder.bind(_DelegableToolNames, to=_DelegableToolNames, scope=request_scope)
         binder.bind(_TaskStageWrapper, to=_TaskStageWrapper)

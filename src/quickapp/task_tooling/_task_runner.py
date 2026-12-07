@@ -120,8 +120,8 @@ class TaskRunner:
                     ) from None
         except TaskQueueTimeout:
             raise TaskToolErrorException(
-                "Too many tasks are running right now. Try again later, or answer "
-                "without a task."
+                "Too many tasks are running in this turn. Wait for the running tasks "
+                "to finish, or answer without a task."
             ) from None
 
     async def __run(
