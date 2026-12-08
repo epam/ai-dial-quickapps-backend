@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 
 from aidial_sdk.chat_completion import Choice, Status
 
+from quickapp.common import ToolCallResult
 from quickapp.task_tooling._task_output_sink import TaskOutputSink
 from quickapp.task_tooling._task_stage_wrapper import _TaskStageWrapper
 
@@ -139,3 +140,14 @@ def test_suppressed_stage_still_collects_attachments():
     choice.add_attachment(type="image/png", url="files/x/chart.png")
 
     assert len(sink.attachments) == 1
+
+
+def test_answer_is_rendered_once():
+    """The streamed answer is the only copy: `add_result` must not repeat it."""
+    wrapper, stage = _wrapper()
+    choice, _ = _task(wrapper)
+
+    choice.append_content("PINEAPPLE-42")
+    wrapper.add_result(ToolCallResult(content="PINEAPPLE-42", content_type="text/markdown"))
+
+    assert _rendered(stage) == "PINEAPPLE-42"
