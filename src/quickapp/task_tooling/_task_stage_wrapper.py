@@ -39,4 +39,5 @@ class _TaskStageWrapper(TimedStageWrapper):
         )
 
     def _build_debug_info_from_result(self, result: ToolCallResult) -> str:
-        return f"### Result:\n\r{fenced_code_block(result.content)}\n\r"
+        # The answer is already streamed into the stage by `TaskOutputSink`.
+        return ""
