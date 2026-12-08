@@ -132,6 +132,29 @@ class TaskRunner:
         manifest = compile_task_manifest(
             self.__parent_config, self.__config, explicit_tools=allowlist.names is not None
         )
+        self.__log_start(manifest, allowlist)
+
+        # The task writes to a Choice like any request; its chunks are rendered into
+        # the delegating agent's tool stage instead of being sent to a user.
+        sink = TaskOutputSink(stage_wrapper)
+        choice = Choice(sink, 0)
+        choice.open()
+
+        async with self.__scope_factory.create_scope():
+            # The same lifecycle a user request runs — config resolution, initializers,
+            # the initialization-issues check — against the compiled manifest.
+            run = await self.__run_child(self.__build_inputs(manifest, prompt, allowlist, choice))
+            if run is None:
+                raise TaskToolErrorException("The task's configuration could not be resolved.")
+            # Read inside the scope: the messages belong to the child request.
+            return TaskResult(
+                answer=self.__final_answer(self.__messages_provider.get()),
+                attachments=sink.attachments,
+                usage=run.usage_statistics,
+            )
+
+    @staticmethod
+    def __log_start(manifest: ApplicationConfig, allowlist: ToolAllowlist) -> None:
         logger.info(
             format_event(
                 "Running task",
@@ -145,37 +168,26 @@ class TaskRunner:
             )
         )
 
-        # The task writes to a Choice like any request; its chunks are rendered into
-        # the delegating agent's tool stage instead of being sent to a user.
-        sink = TaskOutputSink(stage_wrapper)
-        choice = Choice(sink, 0)
-        choice.open()
-
-        async with self.__scope_factory.create_scope():
-            # The same lifecycle a user request runs — config resolution, initializers,
-            # the initialization-issues check — against the compiled manifest.
-            run = await self.__run_child(
-                CompletionInputs(
-                    api_key=self.__api_key,
-                    bearer=self.__bearer,
-                    application_config=manifest,
-                    messages=[Message(role=Role.USER, content=prompt)],
-                    choice=choice,
-                    forwarded_headers=self.__forwarded_headers,
-                    # The task serves the same user: same locale, same time zone.
-                    accept_language=self.__accept_language,
-                    timezone_header_value=self.__timezone_header_value,
-                    tool_allowlist=allowlist,
-                    is_task=True,
-                )
-            )
-            if run is None:
-                raise TaskToolErrorException("The task's configuration could not be resolved.")
-            return TaskResult(
-                answer=self.__final_answer(self.__messages_provider.get()),
-                attachments=sink.attachments,
-                usage=run.usage_statistics,
-            )
+    def __build_inputs(
+        self,
+        manifest: ApplicationConfig,
+        prompt: str,
+        allowlist: ToolAllowlist,
+        choice: Choice,
+    ) -> CompletionInputs:
+        return CompletionInputs(
+            api_key=self.__api_key,
+            bearer=self.__bearer,
+            application_config=manifest,
+            messages=[Message(role=Role.USER, content=prompt)],
+            choice=choice,
+            forwarded_headers=self.__forwarded_headers,
+            # The task serves the same user: same locale, same time zone.
+            accept_language=self.__accept_language,
+            timezone_header_value=self.__timezone_header_value,
+            tool_allowlist=allowlist,
+            is_task=True,
+        )
 
     async def __run_child(self, inputs: CompletionInputs) -> CompletedRun | None:
         try:
