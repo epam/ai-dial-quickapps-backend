@@ -59,8 +59,10 @@ RUN_TASK_TOOL_CONFIG = InternalTool(
                         description=(
                             f'["{INHERIT_TOOLS}"] gives the task all of your tools. '
                             "Otherwise list the exact names of the tools from your own tool "
-                            "list that the task may use; it gets those and nothing else. "
-                            "Pass [] for a task that only reasons over the text you give it."
+                            "list that the task may use; it gets those plus the readers for "
+                            "skills, attachments, MCP resources and offloaded tool results. "
+                            "Pass [] for a task that needs only those readers and the text you "
+                            "give it."
                         ),
                         items=JsonSchemaSimpleType(type=JsonTypeEnum.string),
                     ),
