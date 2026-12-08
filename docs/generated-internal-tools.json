@@ -390,7 +390,7 @@
         "items": {
           "type": "string"
         },
-        "description": "[\"inherit\"] gives the task all of your tools. Otherwise list the exact names of the tools from your own tool list that the task may use; it gets those and nothing else. Pass [] for a task that only reasons over the text you give it."
+        "description": "[\"inherit\"] gives the task all of your tools. Otherwise list the exact names of the tools from your own tool list that the task may use; it gets those plus the readers for skills, attachments, MCP resources and offloaded tool results. Pass [] for a task that needs only those readers and the text you give it."
       }
     },
     "required": [
