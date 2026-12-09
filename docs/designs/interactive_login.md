@@ -186,8 +186,8 @@ flowchart TD
     K --> L[return dict: dial_id to LoginResult]
 ```
 
-- Each `dial_id` is assigned a sequential JSON-RPC request ID (`"1"`, `"2"`, …). The service maintains
-  the mapping internally to correlate results back to `dial_id`s.
+- Each `dial_id` gets a fresh `uuid4()` JSON-RPC request ID. Core keys questions by id within the
+  client channel, so an id must never repeat there. The service maps ids back to `dial_id`s internally.
 - The JSON-RPC request body is a batch array, one entry per toolset:
   `[{"jsonrpc":"2.0","method":"toolset/signin","params":{"toolsetId":"<dial_id>"},"id":"<n>"}, ...]`.
 - The `X-DIAL-CLIENT-CHANNEL-ID` header carries the channel ID.
