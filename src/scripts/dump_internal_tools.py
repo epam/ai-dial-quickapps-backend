@@ -38,10 +38,11 @@ from quickapp.config.application import (
     ApplicationConfig,
     Features,
     OrchestratorConfig,
+    OrchestratorDeploymentConfig,
     RepresentationToolingConfig,
 )
 from quickapp.config.context import FileContextConfig
-from quickapp.config.dial_deployment import DialDeploymentConfig, DialDeploymentParameters
+from quickapp.config.dial_deployment import DialDeploymentParameters
 from quickapp.config.dial_files import DialFilesConfig
 from quickapp.config.orchestrator_attachment_strategy import LazyOnDemandAttachmentStrategy
 from quickapp.config.prompt import CustomSystemPromptConfig
@@ -65,10 +66,13 @@ def build_dump_application_config() -> ApplicationConfig:
     """Synthetic config so gated multiproviders (e.g. timestamp, lazy_on_demand) materialize tools."""
     return ApplicationConfig(
         orchestrator=OrchestratorConfig(
-            deployment=DialDeploymentConfig(
-                deployment_id="gpt-4o-mini-2024-07-18",
-                parameters=DialDeploymentParameters(),
-            ),
+            deployments=[
+                OrchestratorDeploymentConfig(
+                    deployment_id="gpt-4o-mini-2024-07-18",
+                    default=True,
+                    parameters=DialDeploymentParameters(),
+                )
+            ],
             system_prompt=CustomSystemPromptConfig(
                 type="custom",
                 content="dump-internal-tools",

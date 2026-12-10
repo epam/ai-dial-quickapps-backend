@@ -21,7 +21,7 @@ from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.presentation_settings import PresentationSettings
 from quickapp.config.agent_settings import AgentSettings
 from quickapp.config.application import ApplicationConfig
-from quickapp.core.agent import Orchestrator
+from quickapp.core.agent import Orchestrator, OrchestratorModelResolver
 from quickapp.skills.registry.agent_skills_provider import AgentSkillsProvider
 
 from ._exception_message_resolver import ResolvedError, resolve_exception
@@ -141,7 +141,6 @@ class _QuickAppCompletion(ChatCompletion):
                         stage.append_content(timer_service.get_report_md())
 
     def __log_request_received(self, request: Request) -> None:
-        app_config = self.__injector.get(ApplicationConfig)
         attachment_count = sum(
             len(message.custom_content.attachments)
             for message in request.messages
@@ -150,7 +149,7 @@ class _QuickAppCompletion(ChatCompletion):
         logger.info(
             format_event(
                 "Request received",
-                deployment=app_config.orchestrator.deployment.deployment_id,
+                deployment=self.__injector.get(OrchestratorModelResolver).deployment.deployment_id,
                 messages=len(request.messages),
                 attachments=attachment_count,
             )

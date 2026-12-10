@@ -111,6 +111,7 @@ async def test_invoke_no_tool_calls_processes_usage_and_sets_state():
         tool_executor=tool_executor,
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
+        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
         app_config=app_config,
         perf_timer=Mock(),
         deferred_stage_close_registry=DeferredStageCloseRegistry(),
@@ -183,6 +184,7 @@ async def test_stream_phase_api_error_retries_after_recovery():
         tool_executor=_mock_tool_executor(),
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
+        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
         app_config=SimpleNamespace(
             orchestrator=SimpleNamespace(
                 max_iterations=5,
@@ -248,6 +250,7 @@ async def test_stream_phase_api_error_raises_when_recovery_no_op():
         tool_executor=_mock_tool_executor(),
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
+        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
         app_config=SimpleNamespace(
             orchestrator=SimpleNamespace(
                 max_iterations=5,
@@ -359,6 +362,7 @@ async def test_invoke_with_tool_calls_executes_tools_and_updates_state_and_messa
         tool_executor=tool_executor,
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
+        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
         app_config=app_config,
         perf_timer=Mock(),
         deferred_stage_close_registry=DeferredStageCloseRegistry(),
@@ -438,6 +442,7 @@ async def test_invoke_with_stream_state_puts_only_response_state_under_orchestra
         tool_executor=_mock_tool_executor(),
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
+        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
         app_config=SimpleNamespace(
             orchestrator=SimpleNamespace(
                 max_iterations=5,
@@ -534,6 +539,7 @@ async def test_invoke_tool_calls_returns_no_results_raises_runtime_error():
         tool_executor=tool_executor,
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
+        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
         app_config=app_config,
         perf_timer=Mock(),
         deferred_stage_close_registry=DeferredStageCloseRegistry(),
@@ -590,6 +596,7 @@ def _make_orchestrator(
         tool_executor=tool_executor or _mock_tool_executor(),
         assistant_invoker_provider=assistant_invoker_provider or Mock(),
         stream_handler=stream_handler or Mock(),
+        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
         app_config=SimpleNamespace(
             orchestrator=SimpleNamespace(
                 max_iterations=10,
@@ -925,6 +932,7 @@ async def test_invoke_terminal_flow_strips_get_content_attachments_in_saved_hist
         tool_executor=tool_executor,
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
+        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
         app_config=SimpleNamespace(
             orchestrator=SimpleNamespace(
                 max_iterations=10,
@@ -1040,6 +1048,7 @@ async def test_invoke_interrupted_flow_keeps_get_content_attachments_in_saved_hi
         tool_executor=tool_executor,
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
+        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
         app_config=SimpleNamespace(
             orchestrator=SimpleNamespace(
                 max_iterations=10,
@@ -1419,6 +1428,7 @@ async def test_invoke_propagates_tool_form_schema_to_choice_once():
         tool_executor=tool_executor,
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
+        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
         app_config=app_config,
         perf_timer=Mock(),
         deferred_stage_close_registry=DeferredStageCloseRegistry(),
@@ -1509,6 +1519,7 @@ async def test_invoke_skips_form_schema_when_tool_has_none():
         tool_executor=tool_executor,
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
+        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
         app_config=app_config,
         perf_timer=Mock(),
         deferred_stage_close_registry=DeferredStageCloseRegistry(),
@@ -1597,6 +1608,7 @@ async def test_send_form_schema_propagates_to_choice_and_tool_message():
         tool_executor=tool_executor,
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
+        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
         app_config=app_config,
         perf_timer=Mock(),
         deferred_stage_close_registry=DeferredStageCloseRegistry(),

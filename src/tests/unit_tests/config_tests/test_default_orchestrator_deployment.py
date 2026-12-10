@@ -6,11 +6,9 @@ import textwrap
 from pathlib import Path
 
 import pytest
-from pydantic_core import PydanticUndefined
 
 from quickapp.config.agent_settings import AgentSettings
-from quickapp.config.application import _orchestrator_deployment_field
-from quickapp.config.dial_deployment import DialDeploymentConfig
+from quickapp.config.application import OrchestratorConfig
 
 _ENV_VAR = "DEFAULT_ORCHESTRATOR_DEPLOYMENT_ID"
 _SAMPLE_DEPLOYMENT = "gpt-4o-2024-05-13"
@@ -36,33 +34,22 @@ class TestAgentSettingsDefaultDeploymentId:
         assert AgentSettings().default_orchestrator_deployment_id == "gpt-4o"
 
 
-class TestOrchestratorDeploymentFieldHelper:
-    def test_env_unset_returns_required_field(self, monkeypatch):
+class TestEnvDefaultNormalization:
+    def test_env_unset_and_nothing_configured_is_rejected(self, monkeypatch):
         monkeypatch.delenv(_ENV_VAR, raising=False)
-        field = _orchestrator_deployment_field()
-        assert field.default is PydanticUndefined
-        assert field.default_factory is None
-        assert field.json_schema_extra is None
-        assert field.description == "The configuration for the orchestrator DIAL deployment."
+        with pytest.raises(ValueError, match="not configured"):
+            OrchestratorConfig()
 
-    def test_env_set_returns_field_with_default(self, monkeypatch):
+    def test_env_set_feeds_single_default_entry(self, monkeypatch):
         monkeypatch.setenv(_ENV_VAR, _SAMPLE_DEPLOYMENT)
-        field = _orchestrator_deployment_field()
-        assert field.default_factory is not None
+        config = OrchestratorConfig()
+        assert [d.deployment_id for d in config.deployments] == [_SAMPLE_DEPLOYMENT]
+        assert config.default_deployment.deployment_id == _SAMPLE_DEPLOYMENT
 
-        instance = field.default_factory()
-        assert isinstance(instance, DialDeploymentConfig)
-        assert instance.deployment_id == _SAMPLE_DEPLOYMENT
-
-        assert field.json_schema_extra == {"default": {"deployment_id": _SAMPLE_DEPLOYMENT}}
-        assert field.description == "The configuration for the orchestrator DIAL deployment."
-
-    def test_default_factory_produces_fresh_instances(self, monkeypatch):
+    def test_manifest_deployments_win_over_env(self, monkeypatch):
         monkeypatch.setenv(_ENV_VAR, _SAMPLE_DEPLOYMENT)
-        field = _orchestrator_deployment_field()
-        first = field.default_factory()
-        second = field.default_factory()
-        assert first is not second
+        config = OrchestratorConfig.model_validate({"deployments": [{"deployment_id": "other"}]})
+        assert config.default_deployment.deployment_id == "other"
 
 
 def _dump_schema_in_subprocess(env: dict[str, str]) -> dict:
@@ -115,31 +102,28 @@ def with_default_schema() -> dict:
 
 
 class TestSchemaReflectsEnvDefault:
-    def test_env_unset_deployment_is_required(self, baseline_schema):
+    def test_neither_field_is_required_in_schema(self, baseline_schema):
         orchestrator = baseline_schema["properties"]["orchestrator"]
-        deployment = orchestrator["properties"]["deployment"]
-        assert "default" not in deployment
-        assert "deployment" in orchestrator["required"]
-
-    def test_env_set_injects_default_and_drops_required(self, with_default_schema):
-        orchestrator = with_default_schema["properties"]["orchestrator"]
-        deployment = orchestrator["properties"]["deployment"]
-        assert deployment["default"] == {"deployment_id": _SAMPLE_DEPLOYMENT}
+        assert "default" not in orchestrator["properties"]["deployments"].get("default", {})
         assert "deployment" not in orchestrator.get("required", [])
+        assert "deployments" not in orchestrator.get("required", [])
+
+    def test_env_set_injects_default_into_deployments(self, with_default_schema):
+        deployments = with_default_schema["properties"]["orchestrator"]["properties"]["deployments"]
+        assert deployments["default"] == [{"deployment_id": _SAMPLE_DEPLOYMENT, "default": True}]
 
     def test_env_set_does_not_mutate_dial_deployment_config_def(
         self, baseline_schema, with_default_schema
     ):
         # The shared $def must stay identical — only the referencing slot gains a default.
         assert (
-            baseline_schema["$defs"]["DialDeploymentConfig"]
-            == with_default_schema["$defs"]["DialDeploymentConfig"]
+            baseline_schema["$defs"]["OrchestratorDeploymentConfig"]
+            == with_default_schema["$defs"]["OrchestratorDeploymentConfig"]
         )
 
     def test_env_blank_behaves_like_unset(self):
         env = _baseline_env()
         env[_ENV_VAR] = "   "
         schema = _dump_schema_in_subprocess(env)
-        orchestrator = schema["properties"]["orchestrator"]
-        assert "default" not in orchestrator["properties"]["deployment"]
-        assert "deployment" in orchestrator["required"]
+        deployments = schema["properties"]["orchestrator"]["properties"]["deployments"]
+        assert deployments.get("default") in (None, [])

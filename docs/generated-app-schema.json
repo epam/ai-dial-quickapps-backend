@@ -3133,6 +3133,60 @@
       "title": "OpenAiToolFunction[RestApiEndpointObjectParam, RestApiEndpointArrayParam, RestApiEndpointSimpleTypeParam, RestApiEndpointConstParam]",
       "type": "object"
     },
+    "OrchestratorDeploymentConfig": {
+      "anyOf": [
+        {
+          "required": [
+            "deployment_id"
+          ]
+        },
+        {
+          "required": [
+            "name"
+          ]
+        }
+      ],
+      "description": "One orchestrator model a Quick App offers, with its own model parameters.",
+      "properties": {
+        "deployment_id": {
+          "description": "The id of the DIAL deployment.",
+          "dial:resource": true,
+          "title": "Deployment Id",
+          "type": "string"
+        },
+        "parameters": {
+          "$ref": "#/$defs/DialDeploymentParameters",
+          "description": "The predefined parameters for the DIAL deployment."
+        },
+        "default": {
+          "type": "boolean",
+          "default": false,
+          "description": "Marks the deployment used when a request does not pick one. Exactly one entry must be the default; a single-entry list may omit it.",
+          "title": "Default"
+        },
+        "display_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The label shown in the model picker. Defaults to the deployment's display name from DIAL Core, else its id. Must be unique across entries.",
+          "title": "Display Name"
+        },
+        "name": {
+          "deprecated": true,
+          "description": "DEPRECATED. Legacy alias for `deployment_id`.",
+          "dial:resource": true,
+          "type": "string"
+        }
+      },
+      "title": "OrchestratorDeploymentConfig",
+      "type": "object"
+    },
     "ParameterDisplayConfig": {
       "properties": {
         "stage": {
@@ -4445,10 +4499,46 @@
   },
   "properties": {
     "orchestrator": {
+      "not": {
+        "required": [
+          "deployment",
+          "deployments"
+        ]
+      },
       "properties": {
         "deployment": {
-          "$ref": "#/$defs/DialDeploymentConfig",
-          "description": "The configuration for the orchestrator DIAL deployment."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DialDeploymentConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "deprecated": true,
+          "description": "**Deprecated, use `deployments`.** The configuration for the orchestrator DIAL deployment. Cannot be combined with `deployments`."
+        },
+        "deployments": {
+          "contains": {
+            "properties": {
+              "default": {
+                "const": true
+              }
+            },
+            "required": [
+              "default"
+            ]
+          },
+          "description": "The orchestrator DIAL deployments the app can run on, each with its own parameters. Exactly one entry has `default: true`. When more than one is listed, the user can pick one per request.",
+          "items": {
+            "$ref": "#/$defs/OrchestratorDeploymentConfig"
+          },
+          "maxContains": 1,
+          "minContains": 0,
+          "minItems": 1,
+          "title": "Deployments",
+          "type": "array"
         },
         "system_prompt": {
           "default": {
@@ -4515,9 +4605,6 @@
           "description": "Dynamic tool discovery configuration. When enabled, toolsets with deferred=true are withheld from the initial LLM payload and discovered on demand via the tool_search meta-tool."
         }
       },
-      "required": [
-        "deployment"
-      ],
       "title": "OrchestratorConfig",
       "type": "object",
       "description": "The configuration for the orchestrator.",

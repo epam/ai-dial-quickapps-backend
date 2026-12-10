@@ -17,7 +17,7 @@ from quickapp.config.toolsets.toolset import ToolSet
 from quickapp.core.agent.lazy_loaded_tools_holder import LazyLoadedToolsHolder
 from quickapp.dial_core_services.deployment_names_service import DeploymentNamesCoreService
 from quickapp.dial_core_services.dial_prompt_loader import DialPromptLoader
-from quickapp.shared.user_access import ToolAccessFilter
+from quickapp.shared.user_access import DeploymentAccess, ToolAccessFilter
 from quickapp.skills import ResolvedSkill, SkillFileReader
 from quickapp.skills.skill_metadata import SkillMetadata
 
@@ -124,7 +124,9 @@ def make_access_filter(
     """Real `ToolAccessFilter`; inert unless ``app_config`` enables ``features.tool_access_filter``."""
     return ToolAccessFilter(
         app_config=app_config or create_app_configuration([]),
-        deployment_names_service=deployment_names_service or make_deployment_names_service([]),
+        deployment_access=DeploymentAccess(
+            deployment_names_service or make_deployment_names_service([])
+        ),
     )
 
 

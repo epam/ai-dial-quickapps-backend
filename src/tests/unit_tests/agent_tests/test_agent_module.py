@@ -21,8 +21,8 @@ from quickapp.dial_files_tooling._tool_configs import COPY_FILE_TOOL_CONFIG
 def test_provide_openai_client_forwards_bearer_to_default_headers():
     module = AgentModule()
     dial_settings = MagicMock(url="https://dial.example", api_version="2024-05-01-preview")
-    config = MagicMock()
-    config.orchestrator.deployment.deployment_id = "orchestrator-model"
+    model_resolver = MagicMock()
+    model_resolver.deployment.deployment_id = "orchestrator-model"
 
     with patch("quickapp.core.agent.agent_module.AsyncAzureOpenAI") as openai_client:
         openai_client.return_value = MagicMock()
@@ -30,7 +30,7 @@ def test_provide_openai_client_forwards_bearer_to_default_headers():
         module.provide_openai_client(
             dial_settings=dial_settings,
             api_key=SecretStr("test-key"),
-            config=config,
+            model_resolver=model_resolver,
             forwarded_headers={"X-Request-Id": "req-1"},
             bearer=SecretStr("incoming-token"),
         )
@@ -44,8 +44,8 @@ def test_provide_openai_client_forwards_bearer_to_default_headers():
 def test_provide_openai_client_handles_missing_bearer_without_authorization_header():
     module = AgentModule()
     dial_settings = MagicMock(url="https://dial.example", api_version="2024-05-01-preview")
-    config = MagicMock()
-    config.orchestrator.deployment.deployment_id = "orchestrator-model"
+    model_resolver = MagicMock()
+    model_resolver.deployment.deployment_id = "orchestrator-model"
 
     with patch("quickapp.core.agent.agent_module.AsyncAzureOpenAI") as openai_client:
         openai_client.return_value = MagicMock()
@@ -53,7 +53,7 @@ def test_provide_openai_client_handles_missing_bearer_without_authorization_head
         module.provide_openai_client(
             dial_settings=dial_settings,
             api_key=SecretStr("test-key"),
-            config=config,
+            model_resolver=model_resolver,
             forwarded_headers={"X-Request-Id": "req-1"},
             bearer=None,
         )

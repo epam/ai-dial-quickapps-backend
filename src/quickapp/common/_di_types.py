@@ -16,6 +16,10 @@ CLIENT_CHANNEL_HEADER = "X-DIAL-CLIENT-CHANNEL-ID"
 ORCHESTRATOR_AZURE_CLIENT = Annotated[AsyncAzureOpenAI, "ORCHESTRATOR_AZURE_CLIENT"]
 DEPLOYMENT_AZURE_CLIENT = Annotated[AsyncAzureOpenAI, "DEPLOYMENT_AZURE_CLIENT"]
 ACCEPT_LANGUAGE = Annotated[str | None, "ACCEPT_LANGUAGE"]
+# The orchestrator deployment id the user picked in `custom_fields.configuration`, already consumed
+# (stripped) from the request configuration. Unvalidated: resolve it through
+# `OrchestratorModelResolver`.
+ORCHESTRATOR_MODEL_PICK = Annotated[str | None, "ORCHESTRATOR_MODEL_PICK"]
 TIMEZONE_HEADER = "X-Timezone"
 # Raw, unvalidated value of the TIMEZONE_HEADER request header. Resolve it through
 # the timestamp feature, never use it as a zone directly.

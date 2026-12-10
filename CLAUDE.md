@@ -45,7 +45,7 @@ Each feature is an `injector.Module` wired into the `Injector` in `app_factory.p
 Cross-cutting shared code lives in `common/` (a flat utility bag). Three packages each expose a
 `<pkg>_module: list[Module]` array that `app_factory` splices into the module list instead of
 registering each entry separately: `core/` exposes `core_module` (the app's central modules —
-`AppModule` + `AgentModule`), `shared/` exposes `shared_module` (cross-cutting utility modules with
+`AppModule` + `AgentModule` + `OrchestratorModelConfigurationModule`), `shared/` exposes `shared_module` (cross-cutting utility modules with
 their own DI wiring; e.g. `ExternalFetchModule` in `shared/external_fetch/` and `HomePathModule`
 (the shared agent-home path resolver) in `shared/home_path/`, `FileTransferModule` (the `file:` argument
 transformer and `FileLoaderService`) in `shared/file_transfer/`, `DeploymentClientModule` (the unpinned

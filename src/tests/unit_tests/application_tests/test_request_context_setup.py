@@ -7,6 +7,7 @@ import pytest
 from aidial_sdk.chat_completion import Request
 from aidial_sdk.chat_completion.request import Function, StaticFunction, StaticTool, Tool
 from aidial_sdk.deployment.configuration import ConfigurationRequest
+from aidial_sdk.exceptions import InvalidRequestError
 
 from quickapp.common.feature_settings import FeatureSettings
 from quickapp.core.application import _RequestContext
@@ -49,6 +50,7 @@ def _make_chat_request(headers: dict | None = None) -> MagicMock:
     request.response_format = None
     request.tool_choice = None
     request.tools = None
+    request.custom_fields = None
     request.headers = headers or {}
     request.request_dial_application_properties = AsyncMock(return_value={})
     return request
@@ -170,6 +172,7 @@ async def test_setup_context_leaves_extra_tools_empty_when_request_tools_none():
     setup, context = _make_setup()
     request = _make_chat_request()
     request.tools = None
+    request.custom_fields = None
     with _PATCH_MODEL_VALIDATE:
         await setup.setup_context(request)
     assert context.extra_tools == []
@@ -306,3 +309,42 @@ class TestProjectContext:
         assert context.project_context is None
         assert "malformed x-project-id" in caplog.text
         assert "secret" not in caplog.text
+
+
+class TestOrchestratorModelPick:
+    @staticmethod
+    def _request_with_configuration(configuration: dict | None) -> MagicMock:
+        request = _make_chat_request()
+        request.custom_fields = MagicMock(configuration=configuration)
+        return request
+
+    @pytest.mark.asyncio
+    async def test_pick_is_consumed_and_stripped_from_the_request(self):
+        configuration = {"orchestrator_model": "claude", "other": 1}
+        setup, context = _make_setup()
+
+        with _PATCH_MODEL_VALIDATE:
+            await setup.setup_context(self._request_with_configuration(configuration))
+
+        assert context.orchestrator_model_pick == "claude"
+        assert configuration == {"other": 1}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("configuration", [None, {}, {"other": 1}])
+    async def test_no_pick_leaves_context_empty(self, configuration):
+        setup, context = _make_setup()
+
+        with _PATCH_MODEL_VALIDATE:
+            await setup.setup_context(self._request_with_configuration(configuration))
+
+        assert context.orchestrator_model_pick is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("value", ["", "  ", 5, ["a"]])
+    async def test_invalid_pick_is_rejected(self, value):
+        setup, _ = _make_setup()
+
+        with _PATCH_MODEL_VALIDATE, pytest.raises(InvalidRequestError):
+            await setup.setup_context(
+                self._request_with_configuration({"orchestrator_model": value})
+            )
