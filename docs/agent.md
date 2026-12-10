@@ -612,7 +612,7 @@ The module is always registered; it is a no-op unless the app sets
   attachments (`input_attachment_types` non-empty) **and** either external URL fetching is policy-enabled
   (an attachment url may then arrive through any channel — system prompt, skill, user message, tool result —
   so it can't be predicted from request-visible files) **or** at least one admin context / expanded folder
-  file / user attachment passes the `input_attachment_types` MIME gate (`should_enable_get_content_tool`).
+  file / bundled skill file / user attachment passes the `input_attachment_types` MIME gate (`should_enable_get_content_tool`).
   When `LazyOnDemandAttachmentStrategy.accepted_types` is set, every MIME check in the strategy (tool
   registration, the synthetic injector, the explicit tool call, the keep policy) requires a match against
   **both** the deployment's `input_attachment_types` **and** the app's `accepted_types` — a conjunction, not
