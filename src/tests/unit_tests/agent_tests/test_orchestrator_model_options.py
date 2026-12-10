@@ -10,6 +10,7 @@ def _make_options(
     *,
     accessible: set[str] | None = None,
     metadata_names: dict[str, str] | None = None,
+    metadata_error: Exception | None = None,
     deployments: list[dict] | None = None,
 ) -> OrchestratorModelOptions:
     config = OrchestratorConfig.model_validate(
@@ -26,8 +27,11 @@ def _make_options(
     access.is_accessible = AsyncMock(side_effect=lambda i: accessible is None or i in accessible)
     cache = MagicMock()
     cache.fetch_metadata = AsyncMock(
-        side_effect=lambda _loader, deployment_id: MagicMock(
-            display_name=(metadata_names or {}).get(deployment_id)
+        side_effect=metadata_error
+        or (
+            lambda _loader, deployment_id: MagicMock(
+                display_name=(metadata_names or {}).get(deployment_id)
+            )
         )
     )
     return OrchestratorModelOptions(
@@ -67,9 +71,6 @@ class TestOptions:
         assert options_provider.default_option_id is None
 
     async def test_metadata_failure_falls_back_to_id(self):
-        options_provider = _make_options()
-        options_provider._OrchestratorModelOptions__deployment_cache.fetch_metadata = AsyncMock(
-            side_effect=RuntimeError("boom")
-        )  # noqa: SLF001
+        options_provider = _make_options(metadata_error=RuntimeError("boom"))
         await options_provider.initialize()
         assert [o.title for o in options_provider.options] == ["gpt", "Claude Sonnet", "o3"]

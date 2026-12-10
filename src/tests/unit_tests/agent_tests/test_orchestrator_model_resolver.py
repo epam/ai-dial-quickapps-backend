@@ -12,6 +12,7 @@ def _make_resolver(
     pick: str | None = None,
     accessible: set[str] | None = None,
     deployments: list[dict] | None = None,
+    access: MagicMock | None = None,
 ) -> OrchestratorModelResolver:
     config = OrchestratorConfig.model_validate(
         {
@@ -23,7 +24,7 @@ def _make_resolver(
             ]
         }
     )
-    access = MagicMock()
+    access = access or MagicMock()
     access.is_accessible = AsyncMock(side_effect=lambda i: accessible is None or i in accessible)
     return OrchestratorModelResolver(
         app_config=MagicMock(orchestrator=config),
@@ -58,7 +59,7 @@ class TestVerifyAccess:
 
     async def test_default_and_missing_pick_skip_the_check(self):
         for pick in (None, "gpt"):
-            resolver = _make_resolver(pick=pick, accessible=set())
+            access = MagicMock()
+            resolver = _make_resolver(pick=pick, accessible=set(), access=access)
             await resolver.verify_access()
-            resolver_access = resolver._OrchestratorModelResolver__access  # noqa: SLF001
-            resolver_access.is_accessible.assert_not_awaited()
+            access.is_accessible.assert_not_awaited()

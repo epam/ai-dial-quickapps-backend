@@ -53,7 +53,7 @@ mock_filter.transform.side_effect = lambda messages: messages
 
 def _make_config_builder(
     *,
-    config: DummyModelResolver | None = None,
+    model_resolver: DummyModelResolver | None = None,
     tools: list | None = None,
     show_usage: bool = False,
     forwarded_headers=None,
@@ -61,7 +61,7 @@ def _make_config_builder(
     tool_choice=None,
 ) -> _ChatCompletionConfigBuilder:
     return _ChatCompletionConfigBuilder(
-        model_resolver=config or DummyModelResolver(),
+        model_resolver=model_resolver or DummyModelResolver(),
         tools=tools or [{"name": "t1"}],
         response_format=response_format,
         tool_choice_holder=_ToolChoiceHolder(tool_choice=tool_choice),

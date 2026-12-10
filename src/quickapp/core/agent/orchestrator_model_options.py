@@ -64,7 +64,6 @@ class OrchestratorModelOptions(BaseInitializer):
     async def initialize(self) -> None:
         deployments = self.__config.deployments
         if len(deployments) < 2:
-            self.__options = []
             return
         accessible = [d for d in deployments if await self.__access.is_accessible(d.deployment_id)]
         titles = await asyncio.gather(*(self.__title(d) for d in accessible))

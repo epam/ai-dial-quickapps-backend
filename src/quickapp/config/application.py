@@ -1,3 +1,4 @@
+import functools
 import logging
 from collections import Counter
 from enum import Enum
@@ -31,8 +32,14 @@ from quickapp.config.web_fetch import WebFetchConfig
 
 logger = logging.getLogger(__name__)
 
-# The config is re-validated on every request, so the deprecation notice is emitted once per process.
-_legacy_deployment_warned = False
+
+@functools.cache
+def _warn_legacy_deployment() -> None:
+    """Emit the deprecation notice once per process (the config is re-validated on every request)."""
+    logger.warning(
+        "'orchestrator.deployment' is deprecated; use 'orchestrator.deployments' "
+        "with a single entry marked \"default\": true instead."
+    )
 
 
 class StageDisplayLevel(str, Enum):
@@ -176,7 +183,8 @@ class OrchestratorConfig(BaseModel):
         After this runs `deployments` is the only source of truth and `deployment` is `None`, so
         re-validating a dumped config stays valid.
         """
-        legacy = self.deployment
+        # Read the deprecated field only when it was set, so it never triggers its own warning.
+        legacy = self.deployment if "deployment" in self.model_fields_set else None
         listed = "deployments" in self.model_fields_set
         if legacy is not None and listed:
             raise ValueError(
@@ -184,13 +192,7 @@ class OrchestratorConfig(BaseModel):
                 "or 'deployments', not both"
             )
         if legacy is not None:
-            global _legacy_deployment_warned
-            if not _legacy_deployment_warned:
-                _legacy_deployment_warned = True
-                logger.warning(
-                    "'orchestrator.deployment' is deprecated; use 'orchestrator.deployments' "
-                    "with a single entry marked \"default\": true instead."
-                )
+            _warn_legacy_deployment()
             self.deployments = [
                 OrchestratorDeploymentConfig(
                     deployment_id=legacy.deployment_id,

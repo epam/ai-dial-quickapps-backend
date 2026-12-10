@@ -98,7 +98,7 @@ sequenceDiagram
     Note over Chat: user picks a model
     Chat->>Core: chat/completions + custom_fields.configuration.orchestrator_model
     Core->>QA: same request
-    QA->>QA: resolve pick, consume and strip the key
+    QA->>QA: request setup consumes and strips the key; resolver picks the entry
     QA->>LLM: own request built from the picked entry (no incoming custom_fields)
 ```
 
@@ -155,7 +155,7 @@ uniqueness by property is not expressible, so the Python validator must always r
 ### 3. Advertising the options: `/configuration`
 
 `_QuickAppCompletion.configuration()` merges every `list[Configuration]` provider (e.g. `StartersModule`). A new
-`OrchestratorModelConfigurationModule` contributes the model property only when `deployments` has more than one entry:
+`OrchestratorModelConfigurationModule` contributes the model property only when more than one entry is accessible to the requesting user:
 
 ```json
 {
@@ -176,14 +176,17 @@ uniqueness by property is not expressible, so the Python validator must always r
 - **Titles:** `display_name`, else the deployment's display name from Core metadata, else the deployment id.
 - **Access filtering:** entries the requesting user cannot access (see `UserAccessModule`) are omitted. The `default`
   of the schema is the entry flagged `default: true`, or the first accessible entry if the default is not accessible.
-- **Single-entry apps** advertise nothing, so Chat shows no picker and sends nothing (see §5).
+- **Single-model apps** advertise nothing, so Chat shows no picker and sends nothing (see §5). This covers a
+  one-entry list and a longer list of which the user can access only one.
 
 ### 4. Taking the pick: request resolution
 
 The pick arrives as `custom_fields.configuration.orchestrator_model`.
 
-- **Owner:** a new request-scoped `OrchestratorModelResolver` reads the key during request setup, before
-  `_OrchestratorDeploymentInitializer` runs, and exposes the **effective** `OrchestratorDeploymentConfig`.
+- **Ingestion:** `_RequestContextSetup` reads the key from `custom_fields.configuration`, removes it from the request
+  and stores the pick on the request context. It runs before tool parameters are merged and before any initializer.
+- **Owner:** a new request-scoped `OrchestratorModelResolver` receives that pick through DI and exposes the
+  **effective** `OrchestratorDeploymentConfig`. It does not touch the request itself.
 - **Semantics:** missing -> default entry. Known and accessible id -> that entry. Unknown or inaccessible id -> 4xx
   (invalid request), message names the value only.
 - **Single source of truth:** all current readers of `orchestrator.deployment` (`_OrchestratorDeploymentInitializer`,
@@ -203,10 +206,10 @@ inside `custom_fields.configuration`. No new field or header is introduced.
 
 | Risk                                                                                       | Mitigation |
 |--------------------------------------------------------------------------------------------|------------|
-| The key reaches the orchestrator LLM, which rejects an unknown field with 400              | The orchestrator builds its own outbound request; incoming `custom_fields` are not copied into it. The only `custom_fields.configuration` that goes out is what the manifest sets on the entry (`to_custom_fields_payload`). The resolver additionally removes `orchestrator_model` from the stored request configuration, so no later code path can forward it. |
+| The key reaches the orchestrator LLM, which rejects an unknown field with 400              | The orchestrator builds its own outbound request; incoming `custom_fields` are not copied into it. The only `custom_fields.configuration` that goes out is what the manifest sets on the entry (`to_custom_fields_payload`). `_RequestContextSetup` additionally removes `orchestrator_model` from the stored request configuration, so no later code path can forward it. |
 | The key reaches a downstream deployment tool, whose app rejects an unknown property         | The key is stripped at ingestion (above), before tool parameters are merged into `custom_fields.configuration` in `BaseDeploymentTool._pre_process_params`. |
 | Chat keeps the pick in the conversation and re-sends it after the user switches to another agent or a plain model | Chat must send `configuration` only to the agent whose schema declared the property, and drop it when the agent changes. Open question 1. |
-| The app later drops a model from the manifest while old conversations still send it       | Stale pick -> clear 4xx naming the id; Chat then resets to the default. Open question 3. |
+| The app later drops a model from the manifest while old conversations still send it       | Stale pick -> clear 4xx naming the id; Chat then resets to the default (decided, see Decisions below). |
 | An app with a single deployment receives the key from a stale client                        | Same validation applies: the id equals the default -> accepted; any other id -> 4xx. The key is stripped in both cases. |
 
 **Why not other channels:**
@@ -255,8 +258,11 @@ nothing is stored server-side.
 2. **Schema shape.** Verify against Core that `oneOf` with `const`/`title` (versus `enum` + `enumNames`) is accepted in
    the `/configuration` response, that Core validates `custom_fields.configuration` against it, and that Core passes the
    value through to the app unchanged. The existing providers only emit starter buttons, so this path is unproven.
-3. **Invalid pick behavior.** 4xx (proposed) versus fallback to default with a warning. Fallback is friendlier for stale
-   conversations; failing is stricter and avoids silently running another model.
+
+## Decisions
+
+- **Invalid pick behavior.** A pick that is not listed, or not accessible, fails with a 4xx naming the value. Falling
+  back to the default would silently run a model the user did not choose.
 
 ---
 
@@ -302,9 +308,10 @@ None. `orchestrator.deployment` is deprecated, not removed.
   (`default`, `display_name` on top of `DialDeploymentConfig`); `deployment` deprecated and optional; normalization and
   validation (default count, uniqueness, exclusivity, non-empty); `default_deployment` accessor; regenerated app schema.
 - **Configuration API:** new `OrchestratorModelConfigurationModule` contributing the `orchestrator_model` property to
-  `/configuration` when more than one deployment is configured.
+  `/configuration` when more than one deployment is accessible to the user.
 - **Request path:** new request-scoped `OrchestratorModelResolver`; `_OrchestratorDeploymentInitializer`,
   `_ChatCompletionConfigBuilder`, `Orchestrator`, `agent_module` client provider and request-start logging read the
   effective deployment from it; capability checks run against the picked entry.
-- **Forwarding:** `orchestrator_model` stripped from the request's `custom_fields.configuration` at ingestion.
+- **Forwarding:** `_RequestContextSetup` strips `orchestrator_model` from the request's `custom_fields.configuration`
+  at ingestion and stores the pick on the request context.
 - **Docs:** `docs/agent.md`, `CONFIGURATION.md` (deprecation of `deployment`, new `deployments`).
