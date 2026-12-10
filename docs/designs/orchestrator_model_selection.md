@@ -1,8 +1,9 @@
 # Design: Orchestrator Model Selection
 
-- **Status:** Draft
+- **Status:** Implemented
 - **Dependencies:**
   - None
+- **User-facing:** [CONFIGURATION - Orchestrator deployments](../../CONFIGURATION.md#orchestrator-deployments)
 - **Tracking:** [#759](https://github.com/epam/ai-dial-quickapps-backend/issues/759); to be agreed with
   [epam/ai-dial-chat#9115](https://github.com/epam/ai-dial-chat/issues/9115)
 - **Related:** [#315](https://github.com/epam/ai-dial-quickapps-backend/issues/315) (default orchestrator model via env),
@@ -138,7 +139,7 @@ Rules enforced when the manifest is loaded:
 
 | Rule                                                                              | Where enforced                               |
 |-----------------------------------------------------------------------------------|----------------------------------------------|
-| Exactly one of `deployment` / `deployments` is set (or neither, with env default) | model validator + JSON schema `oneOf`        |
+| Exactly one of `deployment` / `deployments` is set (or neither, with env default) | model validator + JSON schema `not: {required: [...]}` |
 | `deployments` is non-empty                                                        | JSON schema `minItems: 1` + model validator  |
 | Exactly one entry has `default: true`                                             | JSON schema `contains` / `maxContains` + model validator |
 | A single-entry list may omit `default` (that entry is the default)                | model validator                              |

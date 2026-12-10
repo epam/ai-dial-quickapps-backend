@@ -1,23 +1,28 @@
 import asyncio
 import logging
+from urllib.parse import unquote
 
 import httpx
 from injector import inject
 
 from quickapp.dial_core_services.deployment_names_service import DeploymentNamesCoreService
-from quickapp.shared.user_access.tool_access_filter import _normalize
 
 logger = logging.getLogger(__name__)
+
+
+def _normalize(deployment_id: str) -> str:
+    # Core reports URL-quoted ids (``applications/<bucket>/my%20app``); manifests may use either form.
+    return unquote(deployment_id).strip("/")
 
 
 @inject
 class DeploymentAccess:
     """Request-scoped check of a deployment against what DIAL Core lets the user call.
 
-    Unlike `ToolAccessFilter` it is not opt-in: it backs the orchestrator model picker, which must
-    never offer or run a model the user cannot access. Queries DIAL Core lazily, once per request.
-    Fails open when DIAL Core cannot be queried, because DIAL Core still enforces access when the
-    model is called.
+    Not opt-in: it backs the orchestrator model picker, which must never offer or run a model the
+    user cannot access, and `ToolAccessFilter` delegates to it. Queries DIAL Core lazily, once per
+    request (the instance is request-scoped, so every consumer shares that one query). Fails open
+    when DIAL Core cannot be queried, because DIAL Core still enforces access at call time.
     """
 
     def __init__(self, deployment_names_service: DeploymentNamesCoreService):

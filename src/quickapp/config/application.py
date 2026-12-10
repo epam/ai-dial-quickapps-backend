@@ -31,6 +31,9 @@ from quickapp.config.web_fetch import WebFetchConfig
 
 logger = logging.getLogger(__name__)
 
+# The config is re-validated on every request, so the deprecation notice is emitted once per process.
+_legacy_deployment_warned = False
+
 
 class StageDisplayLevel(str, Enum):
     NONE = "none"
@@ -181,10 +184,13 @@ class OrchestratorConfig(BaseModel):
                 "or 'deployments', not both"
             )
         if legacy is not None:
-            logger.warning(
-                "'orchestrator.deployment' is deprecated; use 'orchestrator.deployments' "
-                "with a single entry marked \"default\": true instead."
-            )
+            global _legacy_deployment_warned
+            if not _legacy_deployment_warned:
+                _legacy_deployment_warned = True
+                logger.warning(
+                    "'orchestrator.deployment' is deprecated; use 'orchestrator.deployments' "
+                    "with a single entry marked \"default\": true instead."
+                )
             self.deployments = [
                 OrchestratorDeploymentConfig(
                     deployment_id=legacy.deployment_id,

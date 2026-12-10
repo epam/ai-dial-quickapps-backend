@@ -11,9 +11,6 @@ from quickapp.config.logging_config import LoggingConfig
 from quickapp.config.logging_settings import LoggingSettings
 from quickapp.configuration_support import ConfigurationSupportApiModule
 from quickapp.core import core_module
-from quickapp.core.agent.orchestrator_model_configuration_module import (
-    OrchestratorModelConfigurationModule,
-)
 from quickapp.dial_app_tooling import DialAppToolingModule
 from quickapp.dial_core_services.dial_core_services_module import DialCoreServicesModule
 from quickapp.dial_deployment_tooling import DialDeploymentToolingModule
@@ -55,7 +52,6 @@ class AppFactory:
             MCPToolingModule(),
             InternalToolModule(),
             StartersModule(),
-            OrchestratorModelConfigurationModule(),
             ConfigurationSupportApiModule(),
             DialCoreServicesModule(),
             AttachmentProcessingModule(),

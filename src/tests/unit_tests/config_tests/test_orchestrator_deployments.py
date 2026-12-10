@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 import quickapp.common  # noqa: F401  # isort: skip -- must load before config.application
+from quickapp.config import application  # isort: skip
 from quickapp.config.application import OrchestratorConfig  # isort: skip
 
 
@@ -42,7 +43,8 @@ class TestValidList:
 
 
 class TestLegacyDeployment:
-    def test_is_normalized_to_default_single_entry(self, caplog):
+    def test_is_normalized_to_default_single_entry(self, caplog, monkeypatch):
+        monkeypatch.setattr(application, "_legacy_deployment_warned", False)
         with caplog.at_level(logging.WARNING):
             config = OrchestratorConfig.model_validate(
                 {"deployment": _entry("legacy", parameters={"temperature": 0.5})}
@@ -52,6 +54,13 @@ class TestLegacyDeployment:
         assert config.default_deployment.parameters.temperature == 0.5
         assert config.deployment is None
         assert "deprecated" in caplog.text
+
+    def test_deprecation_is_warned_once_per_process(self, caplog, monkeypatch):
+        monkeypatch.setattr(application, "_legacy_deployment_warned", False)
+        with caplog.at_level(logging.WARNING):
+            for _ in range(3):
+                OrchestratorConfig.model_validate({"deployment": _entry("legacy")})
+        assert caplog.text.count("deprecated") == 1
 
     def test_normalized_config_revalidates(self):
         config = OrchestratorConfig.model_validate({"deployment": _entry("legacy")})

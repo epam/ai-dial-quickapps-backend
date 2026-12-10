@@ -1,8 +1,9 @@
-from injector import Module, multiprovider
+from fastapi_injector import request_scope
+from injector import Binder, Module, multiprovider
 
 from quickapp.common.base_initializer import ConfigurationInitializer
 from quickapp.common.dial_request_fields import ORCHESTRATOR_MODEL_KEY
-from quickapp.core.agent.orchestrator_model_resolver import OrchestratorModelResolver
+from quickapp.core.agent.orchestrator_model_options import OrchestratorModelOptions
 from quickapp.core.application import Configuration
 
 
@@ -13,17 +14,20 @@ class OrchestratorModelConfigurationModule(Module):
     single-model app shows no picker and receives no pick.
     """
 
+    def configure(self, binder: Binder) -> None:
+        binder.bind(OrchestratorModelOptions, to=OrchestratorModelOptions, scope=request_scope)
+
     @multiprovider
     def _provide_configuration_initializers(
-        self, resolver: OrchestratorModelResolver
+        self, options: OrchestratorModelOptions
     ) -> list[ConfigurationInitializer]:
-        return [resolver]
+        return [options]
 
     @multiprovider
     def _provide_model_configuration(
-        self, resolver: OrchestratorModelResolver
+        self, options: OrchestratorModelOptions
     ) -> list[Configuration]:
-        if len(resolver.options) < 2:
+        if len(options.options) < 2:
             return []
         return [
             Configuration(
@@ -34,9 +38,9 @@ class OrchestratorModelConfigurationModule(Module):
                             "type": "string",
                             "oneOf": [
                                 {"const": o.deployment_id, "title": o.title}
-                                for o in resolver.options
+                                for o in options.options
                             ],
-                            "default": resolver.default_option_id,
+                            "default": options.default_option_id,
                         }
                     }
                 }
