@@ -43,26 +43,24 @@ class JsonSchemaSimpleType(BaseModel):
     default: Any | None = Field(default=None, description="The default value if value is not set")
 
 
+_JsonSchemaValue: TypeAlias = Annotated[
+    Union[JsonSchemaSimpleType, JsonSchemaConst, 'JsonSchemaObject', 'JsonSchemaArray'],
+    Field(discriminator='type'),
+]
+
+
 class JsonSchemaObject(BaseModel):
     type: Literal[JsonTypeEnum.object]
-    properties: dict[
-        str,
-        Annotated[
-            Union[JsonSchemaSimpleType, JsonSchemaConst, 'JsonSchemaObject', 'JsonSchemaArray'],
-            Field(discriminator='type'),
-        ],
-    ]
+    properties: dict[str, _JsonSchemaValue]
     description: str
     required: list[str] | None = None
     default: Any | None = Field(default=None, description="The default value if value is not set")
+    additionalProperties: bool | _JsonSchemaValue | None = None
 
 
 class JsonSchemaArray(BaseModel):
     type: Literal[JsonTypeEnum.array]
-    items: Annotated[
-        Union[JsonSchemaSimpleType, JsonSchemaConst, JsonSchemaObject, 'JsonSchemaArray'],
-        Field(discriminator='type'),
-    ]
+    items: _JsonSchemaValue
     description: str
     default: Any | None = Field(default=None, description="The default value if value is not set")
 
