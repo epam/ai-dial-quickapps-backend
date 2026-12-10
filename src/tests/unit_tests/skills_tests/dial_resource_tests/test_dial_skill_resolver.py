@@ -6,12 +6,13 @@ import pytest
 # packages form a pre-existing import cycle (common/__init__ -> staged_base_tool
 # -> config.application -> config.skill), which only bites when config.skill is
 # the first of them to load. Keep this import above the config one.
-from quickapp.common.exceptions import InitializationIssueLevel, SkillInitializationException
+from quickapp.common.initialization_issue import InitializationIssueLevel
 from quickapp.config.skill import DialSkillConfig
 from quickapp.skills.dial_resource._dial_skill_reader import DialSkillReader
 from quickapp.skills.dial_resource._dial_skill_resolver import DialSkillResolver
 from quickapp.skills.dial_resource._dial_skills_client import SkillInventory
 from quickapp.skills.dial_resource._exceptions import DialSkillFileReadError
+from quickapp.skills.skill_resolver import SkillIssue
 
 MANIFEST = """---
 name: refund-policy
@@ -48,7 +49,7 @@ class TestResolve:
 
         output = await resolver.resolve([_config("skills/b/refund-policy")])
 
-        assert not output.exceptions
+        assert not output.issues
         skill = output.resolved[0]
         assert skill.metadata.name == "refund-policy"
         assert skill.files == ("references/eu.md", "references/us.md")
@@ -106,7 +107,7 @@ class TestResolve:
 
         assert len(output.resolved) == 1
         assert output.resolved[0].url == "skills/b/one"
-        assert "Duplicate skill name 'refund-policy'" in output.exceptions[0].reason
+        assert "Duplicate skill name 'refund-policy'" in output.issues[0].reason
 
     @pytest.mark.asyncio
     async def test_manifest_failure_drops_the_skill(self):
@@ -118,9 +119,9 @@ class TestResolve:
         output = await resolver.resolve([_config("skills/b/denied")])
 
         assert output.resolved == []
-        assert isinstance(output.exceptions[0], SkillInitializationException)
-        assert "403 Forbidden" in output.exceptions[0].reason
-        assert output.exceptions[0].url == "skills/b/denied"
+        assert isinstance(output.issues[0], SkillIssue)
+        assert "403 Forbidden" in output.issues[0].reason
+        assert output.issues[0].url == "skills/b/denied"
 
     @pytest.mark.asyncio
     async def test_invalid_frontmatter_drops_the_skill(self):
@@ -129,7 +130,7 @@ class TestResolve:
         output = await resolver.resolve([_config("skills/b/broken")])
 
         assert output.resolved == []
-        assert "No YAML frontmatter found" in output.exceptions[0].reason
+        assert "No YAML frontmatter found" in output.issues[0].reason
 
     @pytest.mark.asyncio
     async def test_listing_failure_keeps_the_skill_with_a_warning(self):
@@ -140,7 +141,7 @@ class TestResolve:
 
         # The manifest read fine; the skill is still useful without its files.
         assert output.resolved[0].files == ()
-        warning = output.exceptions[0]
+        warning = output.issues[0]
         assert warning.level == InitializationIssueLevel.WARNING
         assert "Could not list bundled files: TimeoutError" in warning.reason
 

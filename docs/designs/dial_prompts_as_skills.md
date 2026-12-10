@@ -367,6 +367,8 @@ depends on the reshuffle being in place and on the unified exception hierarchy i
 
 #### 4.0 Unified exception hierarchy — `InitializationException`
 
+> **Superseded by #776:** initializers now return `InitializationIssue`s instead of recording exceptions; see [docs/agent.md §6](../agent.md#6-error-handling).
+
 **Owner:** `common/exceptions/`.
 
 Tool-init and skill-loading issues share one shape: a typed, structured record of "something went wrong
