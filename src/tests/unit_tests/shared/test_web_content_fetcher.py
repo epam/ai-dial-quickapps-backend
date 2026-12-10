@@ -70,12 +70,17 @@ class TestFetchExternal:
         assert "scheme not supported" in str(exc.value)
 
     @pytest.mark.asyncio
-    async def test_repeat_fetch_served_from_request_cache(self):
-        fetched = FetchedBytes(data=b"hello", content_type="text/plain", filename="a.txt")
-        fetcher = _make_fetcher(fetched)
-        first = await fetcher.fetch_external("https://example.com/a.txt")
-        second = await fetcher.fetch_external("https://example.com/a.txt")
-        assert second is first
+    async def test_repeat_fetch_delegates_caching_to_external_fetcher(self) -> None:
+        first = FetchedBytes(data=b"first", content_type="text/plain", filename="a.txt")
+        second = FetchedBytes(data=b"second", content_type="text/plain", filename="a.txt")
+        external = MagicMock()
+        external.fetch = AsyncMock(side_effect=[first, second])
+        dial_settings = MagicMock()
+        dial_settings.url = _DIAL_URL
+        fetcher = WebContentFetcher(external, dial_settings)
+
+        assert await fetcher.fetch_external("https://example.com/a.txt") is first
+        assert await fetcher.fetch_external("https://example.com/a.txt") is second
 
     @pytest.mark.asyncio
     async def test_egress_errors_propagate_and_are_not_cached(self):

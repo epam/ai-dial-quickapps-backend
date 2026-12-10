@@ -1,8 +1,12 @@
+import asyncio
+import gc
+from collections.abc import Coroutine
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
 
+from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
 from quickapp.shared.config_resolvers.file_loading_size_limit_resolver import (
     FileLoadingSizeLimitResolver,
 )
@@ -20,6 +24,7 @@ from quickapp.shared.external_fetch.external_url_fetcher import (
     _sanitize_external_filename,
     _SsrfGuardTransport,
 )
+from quickapp.shared.external_fetch.web_content_fetcher import WebContentFetcher
 from tests.unit_tests.common.common import noop_timeout_resolver
 
 
@@ -48,12 +53,14 @@ def _fetcher(
     settings: MagicMock | None = None,
     policy: MagicMock | None = None,
     size: MagicMock | None = None,
+    close_registry: RequestAsyncCloseRegistry | None = None,
 ) -> ExternalUrlFetcher:
     return ExternalUrlFetcher(
         settings or _settings(),
         policy or _policy(),
         size or _size(),
         noop_timeout_resolver(),
+        close_registry or RequestAsyncCloseRegistry(),
     )
 
 
@@ -343,6 +350,433 @@ async def test_transport_error_maps_to_transport_reason():
             await fetcher.fetch("https://example.com/x")
 
     assert excinfo.value.reason == "transport"
+
+
+_TRANSPORT_PATH = "quickapp.shared.external_fetch.external_url_fetcher._SsrfGuardTransport"
+_CACHE_URL = "https://example.com/file.txt"
+
+
+def _cache_response() -> httpx.Response:
+    return httpx.Response(
+        200,
+        content=b"shared bytes",
+        headers={
+            "content-type": "text/plain",
+            "content-disposition": 'attachment; filename="shared.txt"',
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_repeated_fetch_returns_same_result_after_one_http_request() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return _cache_response()
+
+    fetcher = _fetcher()
+    with patch(_TRANSPORT_PATH, side_effect=lambda **kwargs: httpx.MockTransport(handler)):
+        first = await fetcher.fetch(_CACHE_URL)
+        second = await fetcher.fetch(_CACHE_URL)
+
+    assert second is first
+    assert first.data == b"shared bytes"
+    assert first.content_type == "text/plain"
+    assert first.filename == "shared.txt"
+    assert len(requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_concurrent_consumers_share_one_http_fetch() -> None:
+    requests: list[httpx.Request] = []
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        started.set()
+        await release.wait()
+        return _cache_response()
+
+    external = _fetcher()
+    dial_settings = MagicMock()
+    dial_settings.url = "https://dial.example.com"
+    web = WebContentFetcher(external, dial_settings)
+    with patch(_TRANSPORT_PATH, side_effect=lambda **kwargs: httpx.MockTransport(handler)):
+        first = asyncio.create_task(web.fetch_external(_CACHE_URL))
+        await started.wait()
+        second = asyncio.create_task(external.fetch(_CACHE_URL))
+        # Let the second consumer enter fetch while the HTTP response is blocked.
+        await asyncio.sleep(0)
+        release.set()
+        results = await asyncio.gather(first, second)
+
+    assert results[0] is results[1]
+    assert results[0].data == b"shared bytes"
+    assert len(requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_fetch_cache_keys_are_exact_requested_urls() -> None:
+    urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        urls.append(str(request.url))
+        return _cache_response()
+
+    fetcher = _fetcher()
+    with patch(_TRANSPORT_PATH, side_effect=lambda **kwargs: httpx.MockTransport(handler)):
+        first = await fetcher.fetch(f"{_CACHE_URL}?version=1")
+        second = await fetcher.fetch(f"{_CACHE_URL}?version=2")
+        repeated = await fetcher.fetch(f"{_CACHE_URL}?version=1")
+
+    assert repeated is first
+    assert second is not first
+    assert urls == [f"{_CACHE_URL}?version=1", f"{_CACHE_URL}?version=2"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_cache_is_not_shared_between_instances() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return _cache_response()
+
+    with patch(_TRANSPORT_PATH, side_effect=lambda **kwargs: httpx.MockTransport(handler)):
+        first = await _fetcher().fetch(_CACHE_URL)
+        second = await _fetcher().fetch(_CACHE_URL)
+
+    assert first is not second
+    assert len(requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_failed_fetch_is_retried_and_success_is_cached() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            raise httpx.ConnectError("temporary failure")
+        return _cache_response()
+
+    fetcher = _fetcher()
+    with patch(_TRANSPORT_PATH, side_effect=lambda **kwargs: httpx.MockTransport(handler)):
+        with pytest.raises(ExternalFetchError) as excinfo:
+            await fetcher.fetch(_CACHE_URL)
+        result = await fetcher.fetch(_CACHE_URL)
+        repeated = await fetcher.fetch(_CACHE_URL)
+
+    assert excinfo.value.reason == "transport"
+    assert repeated is result
+    assert result.data == b"shared bytes"
+    assert len(requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_cancelled_first_caller_does_not_cancel_second_caller() -> None:
+    requests: list[httpx.Request] = []
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        started.set()
+        await release.wait()
+        return _cache_response()
+
+    fetcher = _fetcher()
+    with patch(_TRANSPORT_PATH, side_effect=lambda **kwargs: httpx.MockTransport(handler)):
+        first = asyncio.create_task(fetcher.fetch(_CACHE_URL))
+        await started.wait()
+        second = asyncio.create_task(fetcher.fetch(_CACHE_URL))
+        await asyncio.sleep(0)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        release.set()
+        result = await second
+        repeated = await fetcher.fetch(_CACHE_URL)
+
+    assert repeated is result
+    assert result.data == b"shared bytes"
+    assert len(requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_fetch_finishes_and_caches_after_only_caller_is_cancelled() -> None:
+    requests: list[httpx.Request] = []
+    started = asyncio.Event()
+    release = asyncio.Event()
+    finished = asyncio.Event()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        started.set()
+        try:
+            await release.wait()
+            return _cache_response()
+        finally:
+            finished.set()
+
+    fetcher = _fetcher()
+    with patch(_TRANSPORT_PATH, side_effect=lambda **kwargs: httpx.MockTransport(handler)):
+        caller = asyncio.create_task(fetcher.fetch(_CACHE_URL))
+        await started.wait()
+        caller.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+        release.set()
+        await finished.wait()
+        result = await fetcher.fetch(_CACHE_URL)
+
+    assert result.data == b"shared bytes"
+    assert len(requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_abandoned_failed_fetch_is_retryable_without_unhandled_task_error() -> None:
+    requests: list[httpx.Request] = []
+    started = asyncio.Event()
+    release = asyncio.Event()
+    finished = asyncio.Event()
+    unhandled: list[dict[str, object]] = []
+    loop = asyncio.get_running_loop()
+    previous_handler = loop.get_exception_handler()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            started.set()
+            try:
+                await release.wait()
+                raise httpx.ConnectError("temporary failure")
+            finally:
+                finished.set()
+        return _cache_response()
+
+    fetcher = _fetcher()
+    loop.set_exception_handler(lambda loop, context: unhandled.append(context))
+    try:
+        with patch(_TRANSPORT_PATH, side_effect=lambda **kwargs: httpx.MockTransport(handler)):
+            caller = asyncio.create_task(fetcher.fetch(_CACHE_URL))
+            await started.wait()
+            caller.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await caller
+            release.set()
+            await finished.wait()
+            # Give task completion callbacks a turn, then collect any abandoned
+            # failed task before retrying; the test itself never awaits that task.
+            await asyncio.sleep(0)
+            gc.collect()
+            result = await fetcher.fetch(_CACHE_URL)
+    finally:
+        loop.set_exception_handler(previous_handler)
+
+    assert result.data == b"shared bytes"
+    assert len(requests) == 2
+    assert unhandled == []
+
+
+@pytest.mark.asyncio
+async def test_cancelled_underlying_fetch_is_retried() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            raise asyncio.CancelledError()
+        return _cache_response()
+
+    fetcher = _fetcher()
+    with patch(_TRANSPORT_PATH, side_effect=lambda **kwargs: httpx.MockTransport(handler)):
+        with pytest.raises(asyncio.CancelledError):
+            await fetcher.fetch(_CACHE_URL)
+        result = await fetcher.fetch(_CACHE_URL)
+
+    assert result.data == b"shared bytes"
+    assert len(requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_fetch_cancelled_before_start_is_removed_for_retry() -> None:
+    create_task = asyncio.create_task
+    cancel_next = True
+    requests: list[httpx.Request] = []
+
+    def create_fetch_task(
+        coro: Coroutine[object, object, FetchedBytes],
+    ) -> asyncio.Task[FetchedBytes]:
+        nonlocal cancel_next
+        task = create_task(coro)
+        if cancel_next:
+            cancel_next = False
+            task.cancel()
+        return task
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return _cache_response()
+
+    fetcher = _fetcher()
+    with (
+        patch("asyncio.create_task", side_effect=create_fetch_task),
+        patch(_TRANSPORT_PATH, side_effect=lambda **kwargs: httpx.MockTransport(handler)),
+    ):
+        with pytest.raises(asyncio.CancelledError):
+            await fetcher.fetch(_CACHE_URL)
+        result = await fetcher.fetch(_CACHE_URL)
+
+    assert result.data == b"shared bytes"
+    assert len(requests) == 1
+
+
+class _BlockingFetchTransport(httpx.MockTransport):
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.cancelled = asyncio.Event()
+        self.closed = asyncio.Event()
+        super().__init__(self._handle)
+
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
+        self.started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled.set()
+            raise
+        raise AssertionError("Blocked HTTP request unexpectedly resumed")
+
+    async def aclose(self) -> None:
+        await super().aclose()
+        self.closed.set()
+
+
+@pytest.mark.asyncio
+async def test_request_close_cancels_abandoned_fetch_and_closes_http_transport() -> None:
+    registry = RequestAsyncCloseRegistry()
+    fetcher = _fetcher(close_registry=registry)
+    transport = _BlockingFetchTransport()
+
+    with patch(_TRANSPORT_PATH, return_value=transport):
+        caller = asyncio.create_task(fetcher.fetch(_CACHE_URL))
+        await asyncio.wait_for(transport.started.wait(), timeout=2)
+        caller.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+        assert not transport.cancelled.is_set()
+        await asyncio.wait_for(registry.aclose_all(), timeout=2)
+        await registry.aclose_all()
+
+    assert transport.cancelled.is_set()
+    assert transport.closed.is_set()
+
+
+@pytest.mark.asyncio
+async def test_request_close_cancels_active_fetch_waiters() -> None:
+    registry = RequestAsyncCloseRegistry()
+    fetcher = _fetcher(close_registry=registry)
+    transport = _BlockingFetchTransport()
+
+    with patch(_TRANSPORT_PATH, return_value=transport):
+        caller = asyncio.create_task(fetcher.fetch(_CACHE_URL))
+        await asyncio.wait_for(transport.started.wait(), timeout=2)
+        await asyncio.wait_for(registry.aclose_all(), timeout=2)
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+
+    assert transport.cancelled.is_set()
+    assert transport.closed.is_set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cached", [False, True])
+async def test_request_close_rejects_further_fetches(cached: bool) -> None:
+    registry = RequestAsyncCloseRegistry()
+    fetcher = _fetcher(close_registry=registry)
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return _cache_response()
+
+    with patch(_TRANSPORT_PATH, side_effect=lambda **kwargs: httpx.MockTransport(handler)):
+        if cached:
+            await fetcher.fetch(_CACHE_URL)
+        await registry.aclose_all()
+        with pytest.raises(RuntimeError, match="closed"):
+            await fetcher.fetch(_CACHE_URL)
+        with pytest.raises(RuntimeError, match="closed"):
+            await fetcher.fetch("https://example.com/new.txt")
+
+    assert len(requests) == (1 if cached else 0)
+
+
+@pytest.mark.asyncio
+async def test_request_close_does_not_close_another_requests_fetcher() -> None:
+    first_registry = RequestAsyncCloseRegistry()
+    first = _fetcher(close_registry=first_registry)
+    second_registry = RequestAsyncCloseRegistry()
+    second = _fetcher(close_registry=second_registry)
+
+    await first_registry.aclose_all()
+    with pytest.raises(RuntimeError, match="closed"):
+        await first.fetch(_CACHE_URL)
+    with patch(
+        _TRANSPORT_PATH, return_value=httpx.MockTransport(lambda request: _cache_response())
+    ):
+        result = await second.fetch(_CACHE_URL)
+    await second_registry.aclose_all()
+
+    assert result.data == b"shared bytes"
+
+
+@pytest.mark.asyncio
+async def test_request_close_waits_for_background_handoff_before_cancelling_fetch() -> None:
+    registry = RequestAsyncCloseRegistry()
+    fetcher = _fetcher(close_registry=registry)
+    release_background = registry.hand_off()
+    transport = _BlockingFetchTransport()
+
+    await registry.aclose_all()
+    with patch(_TRANSPORT_PATH, return_value=transport):
+        # A background owner can still fetch after the request releases its share.
+        caller = asyncio.create_task(fetcher.fetch(_CACHE_URL))
+        await asyncio.wait_for(transport.started.wait(), timeout=2)
+        assert not transport.closed.is_set()
+        await asyncio.wait_for(release_background(), timeout=2)
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+        await release_background()
+
+    assert transport.cancelled.is_set()
+    assert transport.closed.is_set()
+
+
+@pytest.mark.asyncio
+async def test_request_limits_and_gate_are_resolved_once_for_different_urls() -> None:
+    size = _size(20)
+    policy = _policy()
+    timeout = noop_timeout_resolver()
+    fetcher = ExternalUrlFetcher(_settings(), policy, size, timeout, RequestAsyncCloseRegistry())
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _cache_response()
+
+    with patch(_TRANSPORT_PATH, side_effect=lambda **kwargs: httpx.MockTransport(handler)):
+        first = await fetcher.fetch(_CACHE_URL)
+        # A request uses one set of limits, including across different URLs.
+        size.resolve.return_value = 1
+        policy.resolve_reason.return_value = "admin"
+        second = await fetcher.fetch("https://example.com/other.txt")
+
+    assert first.data == second.data == b"shared bytes"
+    size.resolve.assert_called_once()
+    policy.resolve_reason.assert_called_once()
+    timeout.resolve.assert_called_once()
 
 
 def test_filename_content_disposition_wins():
