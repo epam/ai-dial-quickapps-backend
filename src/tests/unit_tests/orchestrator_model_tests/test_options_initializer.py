@@ -2,6 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
+from aidial_client import DialException
 
 from quickapp.config.application import OrchestratorConfig
 from quickapp.core.orchestrator_model._options_initializer import (
@@ -79,7 +80,16 @@ class TestOptions:
         assert options_provider.options == []
         assert options_provider.default_option_id is None
 
-    async def test_metadata_failure_falls_back_to_id(self):
-        options_provider = _make_options(metadata_error=httpx.ConnectError("boom"))
+    @pytest.mark.parametrize(
+        "error",
+        [
+            httpx.ConnectError("boom"),
+            DialException("forbidden", status_code=403),
+            DialException("not found", status_code=404),
+            RuntimeError("boom"),
+        ],
+    )
+    async def test_metadata_failure_falls_back_to_id(self, error: Exception):
+        options_provider = _make_options(metadata_error=error)
         await options_provider.initialize()
         assert [o.title for o in options_provider.options] == ["gpt", "Claude Sonnet", "o3"]

@@ -35,7 +35,7 @@ models and runs the agent with the one they pick. The backend cannot support it 
 - The pick can never leak to a model or tool and cause a `400 Bad Request` there.
 - A request without a pick, and a manifest without the new field, behave exactly as today.
 - A pick outside the allowed list is rejected; it never silently runs a different model.
-- A user is only offered, and can only select, models they have access to.
+- A user is only offered models they have access to (the default entry is always offered); a listed model they cannot access is refused by DIAL Core.
 - The picked deployment governs the whole request consistently (call config, capability checks, caching, logging).
 
 ---
@@ -65,7 +65,7 @@ conversation.
 ### UC-4: Pick is not allowed
 
 **Trigger:** A request names a deployment that is not in the manifest list, or one the user cannot access.
-**Behavior:** The request fails with a 4xx error naming the offending value (not the full allowed list).
+**Behavior:** A model not in the list fails with an error naming the offending value (not the full allowed list). A listed model the user cannot access is refused by DIAL Core on the model call.
 **Outcome:** No model runs that the author did not allow.
 
 ### UC-5: Legacy manifest
@@ -155,7 +155,7 @@ uniqueness by property is not expressible, so the Python validator must always r
 ### 3. Advertising the options: `/configuration`
 
 `_QuickAppCompletion.configuration()` merges every `list[Configuration]` provider (e.g. `StartersModule`). A new
-`OrchestratorModelConfigurationModule` contributes the model property only when more than one entry is accessible to the requesting user:
+`OrchestratorModelModule` contributes the model property only when more than one entry is offered to the requesting user:
 
 ```json
 {

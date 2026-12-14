@@ -3,11 +3,11 @@
 import asyncio
 import logging
 
-import httpx
 from injector import inject
 from pydantic import BaseModel, ConfigDict
 
 from quickapp.common.base_initializer import ConfigurationInitializer
+from quickapp.common.localized_string import resolve_localized
 from quickapp.config.application import ApplicationConfig, OrchestratorDeploymentConfig
 from quickapp.core.agent.orchestrator_deployment_cache_service import (
     OrchestratorDeploymentCacheService,
@@ -68,15 +68,16 @@ class _OrchestratorModelOptionsInitializer(ConfigurationInitializer):
         deployments = self.__config.deployments
         if len(deployments) < 2:
             return
-        offered = [d for d in deployments if d.default or await self.__is_accessible(d)]
+        offered = [
+            d
+            for d in deployments
+            if d.default or await self.__access.is_accessible(d.deployment_id)
+        ]
         titles = await asyncio.gather(*(self.__title(d) for d in offered))
         self.__options = [
             _OrchestratorModelOption(deployment_id=d.deployment_id, title=title)
             for d, title in zip(offered, titles)
         ]
-
-    async def __is_accessible(self, deployment: OrchestratorDeploymentConfig) -> bool:
-        return await self.__access.is_accessible(deployment.deployment_id)
 
     async def __title(self, deployment: OrchestratorDeploymentConfig) -> str:
         if deployment.display_name:
@@ -85,7 +86,9 @@ class _OrchestratorModelOptionsInitializer(ConfigurationInitializer):
             metadata = await self.__deployment_cache.fetch_metadata(
                 self.__tool_config_service.get_deployment_metadata, deployment.deployment_id
             )
-        except (httpx.HTTPError, ValueError) as e:  # a label is cosmetic; never fail /configuration
+        except (
+            Exception
+        ) as e:  # a label is cosmetic; whatever the fetch raises, never fail /configuration
             logger.warning(
                 "Could not load the display name of deployment %s (%s); using its id",
                 deployment.deployment_id,
@@ -93,4 +96,6 @@ class _OrchestratorModelOptionsInitializer(ConfigurationInitializer):
             )
             return deployment.deployment_id
         name = metadata.display_name
+        if isinstance(name, dict):
+            name = resolve_localized(name)
         return name if isinstance(name, str) and name else deployment.deployment_id
