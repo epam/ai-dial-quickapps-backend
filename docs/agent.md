@@ -207,7 +207,7 @@ by every hit).
   does miss, a turn with a single model call (no tool call) writes the history and never reads it back, so it
   pays 25% more on the history. Turns with 2 or more calls pay less; it breaks even when about 26–28% of turns
   make a 2nd call. Workaround: `PROMPT_CACHE_BREAKPOINTS_ENABLED=false`.
-- **One miss when the tools change:** a `tool_search` load, a different client tool set, or the first file
+- **One miss when the tools change:** a `tool_search` load (not with `tool_discovery.proxy_execution`, which keeps the tools list fixed), a different client tool set, or the first file
   attachment (which turns on `available_context`, and with `lazy_on_demand` the get-content tool).
 - **One miss when only the system prompt changes:** an inbound system message with
   `ALLOW_OVERRIDE_SYSTEM_MESSAGE=true`, skills picked from a message, or an edited prompt or skill. The tools

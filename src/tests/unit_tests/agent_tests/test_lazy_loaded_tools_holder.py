@@ -6,12 +6,17 @@ from starlette.testclient import TestClient
 from quickapp.common import REQUEST_MESSAGES
 from quickapp.common.deferred_tool_types import DeferredToolDefinition
 from quickapp.common.state_holder import StateHolder
+from quickapp.config.application import ApplicationConfig
 from quickapp.core.agent.agent_module import AgentModule
 from quickapp.core.agent.lazy_loaded_tools_holder import (
     DISCOVERED_TOOLS_STATE_KEY,
     LazyLoadedToolsHolder,
 )
-from tests.unit_tests.common.common import create_test_app, make_tools_holder
+from tests.unit_tests.common.common import (
+    create_app_configuration,
+    create_test_app,
+    make_tools_holder,
+)
 
 
 def _definition(name: str) -> DeferredToolDefinition:
@@ -92,6 +97,22 @@ class TestRestore:
         assert holder.names == ["a"]
 
 
+class TestProxyExecution:
+    def test_does_not_restore_names_stored_before_proxy_mode_was_turned_on(self):
+        state_holder = StateHolder()
+
+        holder = make_tools_holder(
+            state_holder,
+            [_assistant_with_discovered(["a"])],
+            [_definition("a")],
+            proxy_execution=True,
+        )
+
+        assert holder.get_all() == []
+        assert holder.contains("a") is False
+        assert state_holder.get_state() == {}
+
+
 class TestReadStoredNames:
     @staticmethod
     def _names(messages: list[Message]) -> list[str]:
@@ -135,6 +156,7 @@ class TestHolderSharing:
         def configure(binder: Binder) -> None:
             binder.multibind(list[DeferredToolDefinition], to=[])
             binder.multibind(REQUEST_MESSAGES, to=[])
+            binder.bind(ApplicationConfig, to=create_app_configuration([]))
 
         app = create_test_app([AgentModule(), configure])
         seen: list[LazyLoadedToolsHolder] = []

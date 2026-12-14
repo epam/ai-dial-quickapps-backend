@@ -1,3 +1,4 @@
+import json
 from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
@@ -8,6 +9,7 @@ from quickapp.common.deferred_tool_types import (
     DeferredToolsetSummary,
 )
 from quickapp.common.deployment_usage import DeploymentUsage, ModelUsage
+from quickapp.config.tool_discovery import ToolDiscoveryConfig
 from quickapp.config.tools.base import (
     OpenAiToolConfig,
     OpenAiToolFunction,
@@ -35,9 +37,14 @@ def _make_tool(
     catalog: list[DeferredToolCatalogEntry] | None = None,
     definitions: list[DeferredToolDefinition] | None = None,
     lazy_holder: MagicMock | None = None,
+    proxy_execution: bool = False,
 ) -> _ToolSearchTool:
     strategy = MagicMock()
     strategy.search = AsyncMock(return_value=routing or RoutingResult())
+    config = MagicMock()
+    config.orchestrator.tool_discovery = ToolDiscoveryConfig(
+        enabled=True, service_model="m", proxy_execution=proxy_execution
+    )
     return _ToolSearchTool(
         stage_wrapper_builder=MagicMock(),
         tool_config=MagicMock(),
@@ -47,6 +54,7 @@ def _make_tool(
         toolset_summaries=toolset_summaries or [],
         lazy_holder=lazy_holder or MagicMock(),
         strategy=strategy,
+        config=config,
     )
 
 
@@ -226,3 +234,56 @@ class TestWarnings:
             call("> ##### Warning:\nfirst\n"),
             call("> ##### Warning:\nsecond\n"),
         ]
+
+
+class TestProxyExecution:
+    @staticmethod
+    def _tool(lazy_holder: MagicMock) -> _ToolSearchTool:
+        definition = {
+            "type": "function",
+            "function": {
+                "name": "tool_a",
+                "description": "Does A",
+                "parameters": {"type": "object", "properties": {"x": {"type": "string"}}},
+            },
+        }
+        return _make_tool(
+            routing=RoutingResult(names=["tool_a"]),
+            catalog=_CATALOG,
+            definitions=[DeferredToolDefinition(name="tool_a", definition=definition)],
+            lazy_holder=lazy_holder,
+            proxy_execution=True,
+        )
+
+    @pytest.mark.asyncio
+    async def test_result_carries_the_schemas_and_nothing_is_added_to_the_holder(self):
+        lazy_holder = MagicMock()
+
+        result = await self._tool(lazy_holder)._run_in_stage_async(None, None, query="a")
+
+        assert json.loads(result.content) == [
+            {
+                "name": "tool_a",
+                "description": "Does A",
+                "parameters": {"type": "object", "properties": {"x": {"type": "string"}}},
+            }
+        ]
+        assert result.content_type == "application/json"
+        lazy_holder.add.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_loading_mode_still_adds_the_tools_and_returns_names(self):
+        lazy_holder = MagicMock()
+        tool = _routed_tool(["tool_a"], lazy_holder)
+
+        result = await tool._run_in_stage_async(None, None, query="a")
+
+        assert json.loads(result.content) == ["tool_a"]
+        lazy_holder.add.assert_called_once()
+
+    def test_description_tells_the_model_to_call_through_the_proxy(self):
+        tool = _make_tool(proxy_execution=True)
+
+        result = tool.enrich_openai_tool_schema(_make_open_ai_tool("Search."))
+
+        assert "internal_execute_deferred_tool" in result.function.description

@@ -21,12 +21,13 @@ from quickapp.tool_discovery.strategies import (
 from quickapp.tool_discovery.tool_discovery_module import ToolDiscoveryModule
 
 
-def _make_config(enabled: bool | None) -> MagicMock:
+def _make_config(enabled: bool | None, proxy_execution: bool = False) -> MagicMock:
     config = MagicMock()
     if enabled is None:
         config.orchestrator.tool_discovery = None
     else:
         config.orchestrator.tool_discovery.enabled = enabled
+        config.orchestrator.tool_discovery.proxy_execution = proxy_execution
     return config
 
 
@@ -60,11 +61,15 @@ class TestProvideToolSearchTools:
     def test_returns_empty_list_when_discovery_disabled(self):
         module = ToolDiscoveryModule()
         tool_builder = MagicMock()
+        execute_builder = MagicMock()
 
-        result = module._provide_tool_search_tools(_make_config(False), tool_builder)
+        result = module._provide_tool_search_tools(
+            _make_config(False), tool_builder, execute_builder
+        )
 
         assert result == []
         tool_builder.build.assert_not_called()
+        execute_builder.build.assert_not_called()
 
     def test_builds_tool_when_discovery_enabled(self):
         module = ToolDiscoveryModule()
@@ -72,9 +77,25 @@ class TestProvideToolSearchTools:
         built_tool = MagicMock()
         tool_builder.build.return_value = built_tool
 
-        result = module._provide_tool_search_tools(_make_config(True), tool_builder)
+        execute_builder = MagicMock()
+
+        result = module._provide_tool_search_tools(
+            _make_config(True), tool_builder, execute_builder
+        )
 
         assert result == [built_tool]
+        execute_builder.build.assert_not_called()
+
+    def test_registers_the_proxy_tool_when_proxy_execution_is_on(self):
+        module = ToolDiscoveryModule()
+        tool_builder = MagicMock()
+        execute_builder = MagicMock()
+
+        result = module._provide_tool_search_tools(
+            _make_config(True, proxy_execution=True), tool_builder, execute_builder
+        )
+
+        assert result == [tool_builder.build.return_value, execute_builder.build.return_value]
 
 
 class TestProvideSearchStrategy:

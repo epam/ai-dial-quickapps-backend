@@ -12,6 +12,7 @@ from quickapp.common.state_holder import StateHolder
 from quickapp.config.application import ApplicationConfig, OrchestratorConfig
 from quickapp.config.dial_deployment import DialDeploymentConfig, DialDeploymentParameters
 from quickapp.config.prompt import CustomSystemPromptConfig
+from quickapp.config.tool_discovery import ToolDiscoveryConfig
 from quickapp.config.tools.base import AttachmentConfig
 from quickapp.config.toolsets.toolset import ToolSet
 from quickapp.core.agent.lazy_loaded_tools_holder import LazyLoadedToolsHolder
@@ -167,10 +168,37 @@ def make_tools_holder(
     state_holder: StateHolder | None = None,
     messages: list | None = None,
     definitions: list | None = None,
+    proxy_execution: bool = False,
 ) -> LazyLoadedToolsHolder:
     """`LazyLoadedToolsHolder` with an empty history and no registered deferred definitions."""
+    config = MagicMock()
+    config.orchestrator.tool_discovery = ToolDiscoveryConfig(
+        enabled=True, service_model="m", proxy_execution=proxy_execution
+    )
     return LazyLoadedToolsHolder(
         state_holder or StateHolder(),
         messages if messages is not None else [],
         make_provider(definitions if definitions is not None else []),
+        config,
     )
+
+
+def make_tool_double(name: str, result: ToolCallResult) -> MagicMock:
+    """A `StagedBaseTool` stand-in for `ToolExecutor` tests: `arun` records its kwargs and returns `result`."""
+    tool = MagicMock()
+    tool_config = MagicMock()
+    open_ai_tool = MagicMock()
+    function = MagicMock()
+    function.name = name
+    open_ai_tool.function = function
+    tool_config.open_ai_tool = open_ai_tool
+    tool._tool_config = tool_config
+    tool.openai_function_name = MagicMock(return_value=name)
+    tool.build_argument_stream_presentation = MagicMock(return_value=None)
+
+    async def _arun(*, tool_call_id, **_kwargs):
+        result.tool_call_id = tool_call_id
+        return result
+
+    tool.arun = AsyncMock(side_effect=_arun)
+    return tool

@@ -8,10 +8,18 @@ from quickapp.common.abstract.base_prompt_provider import PromptPartProvider
 from quickapp.common.abstract.base_transformer import PreInvocationTransformer
 from quickapp.common.deferred_tool_types import DeferredToolCatalogEntry, DeferredToolsetSummary
 from quickapp.config.application import ApplicationConfig
-from quickapp.config.tool_discovery import HierarchySearchStrategyConfig, WindowSearchStrategyConfig
+from quickapp.config.tool_discovery import (
+    HierarchySearchStrategyConfig,
+    WindowSearchStrategyConfig,
+    proxy_execution_enabled,
+)
 from quickapp.tool_discovery._anonymous_agent import _AnonymousAgent
 from quickapp.tool_discovery._discovered_tools_state_stripper import _DiscoveredToolsStateStripper
-from quickapp.tool_discovery._tool_configs import TOOL_SEARCH_TOOL_CONFIG
+from quickapp.tool_discovery._execute_deferred_tool import _ExecuteDeferredTool
+from quickapp.tool_discovery._tool_configs import (
+    EXECUTE_DEFERRED_TOOL_CONFIG,
+    TOOL_SEARCH_TOOL_CONFIG,
+)
 from quickapp.tool_discovery._tool_search_hint_prompt_provider import _ToolSearchHintPromptProvider
 from quickapp.tool_discovery._tool_search_stage_wrapper import _ToolSearchStageWrapper
 from quickapp.tool_discovery._tool_search_tool import _ToolSearchTool
@@ -30,6 +38,7 @@ class ToolDiscoveryModule(Module):
     def configure(self, binder: Binder) -> None:
         binder.bind(_AnonymousAgent, to=_AnonymousAgent, scope=request_scope)
         binder.bind(_ToolSearchTool, to=_ToolSearchTool, scope=request_scope)
+        binder.bind(_ExecuteDeferredTool, to=_ExecuteDeferredTool, scope=request_scope)
         binder.bind(_ToolSearchStageWrapper, to=_ToolSearchStageWrapper)
         binder.bind(_DiscoveredToolsStateStripper, to=_DiscoveredToolsStateStripper)
         binder.bind(
@@ -70,15 +79,17 @@ class ToolDiscoveryModule(Module):
         self,
         config: ApplicationConfig,
         tool_builder: AssistedBuilder[_ToolSearchTool],
+        execute_builder: AssistedBuilder[_ExecuteDeferredTool],
     ) -> list[StagedBaseTool]:
         if not self._is_enabled(config):
             return []
 
-        tool = tool_builder.build(
-            tool_config=TOOL_SEARCH_TOOL_CONFIG,
-        )
+        tools: list[StagedBaseTool] = [tool_builder.build(tool_config=TOOL_SEARCH_TOOL_CONFIG)]
         logger.debug("ToolDiscoveryModule: tool_search meta-tool registered")
-        return [tool]
+        if proxy_execution_enabled(config.orchestrator.tool_discovery):
+            tools.append(execute_builder.build(tool_config=EXECUTE_DEFERRED_TOOL_CONFIG))
+            logger.debug("ToolDiscoveryModule: deferred tool proxy registered")
+        return tools
 
     @multiprovider
     def _provide_prompt_parts(

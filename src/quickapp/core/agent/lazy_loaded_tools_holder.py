@@ -4,6 +4,8 @@ from injector import ProviderOf, inject
 from quickapp.common import REQUEST_MESSAGES
 from quickapp.common.deferred_tool_types import DeferredToolDefinition
 from quickapp.common.state_holder import StateHolder
+from quickapp.config.application import ApplicationConfig
+from quickapp.config.tool_discovery import proxy_execution_enabled
 from quickapp.core.agent.models import OpenAiToolConfigDict
 
 # Key in an assistant message's `custom_content.state` holding the names of deferred tools
@@ -27,6 +29,9 @@ class LazyLoadedToolsHolder:
     Tools discovered in earlier turns are restored on first use, not on construction: REST and
     internal tools register their deferred definitions while the tool list is being built, so
     the definitions are only complete by the time the holder is first read.
+
+    With `tool_discovery.proxy_execution` the holder is inert: discovered tools are called through
+    the proxy tool, so the model's tools list never grows and nothing is restored.
     """
 
     @inject
@@ -35,11 +40,13 @@ class LazyLoadedToolsHolder:
         state_holder: StateHolder,
         request_messages: REQUEST_MESSAGES,
         definitions_provider: ProviderOf[list[DeferredToolDefinition]],
+        config: ApplicationConfig,
     ) -> None:
         self._tools: dict[str, OpenAiToolConfigDict] = {}
         self.__state_holder = state_holder
         self.__request_messages = request_messages
         self.__definitions_provider = definitions_provider
+        self.__proxy_execution: bool = proxy_execution_enabled(config.orchestrator.tool_discovery)
         self.__restored: bool = False
 
     def add(self, tools: list[OpenAiToolConfigDict]) -> None:
@@ -74,7 +81,7 @@ class LazyLoadedToolsHolder:
         outcome is persisted even when empty, so the dropped names are not resurrected from an
         older message.
         """
-        if self.__restored:
+        if self.__restored or self.__proxy_execution:
             return
         self.__restored = True
         stored_names = self.__read_stored_names()

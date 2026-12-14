@@ -464,6 +464,33 @@ loaded for the rest of the conversation:
   `internal_tool_search` first, instead of running it with unvalidated arguments. A conversation
   started before this change has no stored names, so it gets one such rejection.
 
+#### Proxy execution
+
+Adding a discovered tool to `tools` mid-turn has a cost: Claude binds each thinking-block signature to
+the tools list, so a thinking block produced before the discovery is rejected with HTTP 400 on the next
+request (#829). Provider tool-count limits (e.g. 128) also cap how many tools can be loaded.
+`tool_discovery.proxy_execution: true` (default `false`) keeps the model's `tools` identical on every
+request instead:
+
+- The model sees the eager tools, `internal_tool_search` and `internal_execute_deferred_tool(name, arguments)`.
+- `internal_tool_search` returns the matches as `[{name, description, parameters}]` and adds nothing to
+  `LazyLoadedToolsHolder`, which stays inert in this mode (it neither stores nor restores `discovered_tools`).
+  The search stage shows tool names only.
+- `ToolExecutor` replaces a call to `internal_execute_deferred_tool` with the call it wraps, under the same
+  tool-call id, so the wrapped tool gets its own stage, argument transformers, enrichers and result processors
+  and they see its real name. The proxy tool class (`_ExecuteDeferredTool`) only declares the schema and never
+  runs; it also opts out of the streaming stage (`should_suppress_info_stage`), so the only stage a proxied call
+  shows is the wrapped tool's own. `arguments` may be a JSON object or a string holding one.
+- Rejected with an instruction to retry: a malformed proxy call, a proxy call naming a tool that is not deferred
+  or does not exist, and a direct call to a deferred tool (it must go through the proxy).
+- The tool-search result is always excluded from result offload, because a file pointer would hide the schemas.
+  The default 80 000-character result limit still applies; its error tells the model to narrow the query.
+
+Trade-offs: the provider no longer type-checks the arguments (the model writes them from the schema in the
+tool result), and a wrong call returns the tool's own error without the schema being sent again. On later turns the
+schema has to still be in the replayed history. A live probe with nested-object parameters passed on Claude
+Opus 4.6 / Sonnet 5.5, GPT 5.5 / 5.6 and Gemini 3 Flash / 2.5 Pro.
+
 #### Flow diagram
 
 ```
@@ -560,7 +587,7 @@ eagerly, no discovery overhead.
 | Area | Change |
 |---|---|
 | `BaseToolSet` (`config/toolsets/base.py`) | Add `deferred: bool \| None` field (tri-state, default `None`/unset — unset behaves as deferred, see [Deferral threshold](#deferral-threshold)) |
-| `config/tool_discovery.py` | New `ToolDiscoveryConfig` (`enabled`, `service_model`, `min_tools_for_deferral`, `strategy`), referenced by `OrchestratorConfig.tool_discovery`. `strategy` is the discriminated union `PlainSearchStrategyConfig` / `WindowSearchStrategyConfig` / `HierarchySearchStrategyConfig` (shared `top_k`, `score_threshold`) |
+| `config/tool_discovery.py` | New `ToolDiscoveryConfig` (`enabled`, `service_model`, `min_tools_for_deferral`, `strategy`, `proxy_execution`), referenced by `OrchestratorConfig.tool_discovery`. `strategy` is the discriminated union `PlainSearchStrategyConfig` / `WindowSearchStrategyConfig` / `HierarchySearchStrategyConfig` (shared `top_k`, `score_threshold`) |
 | `shared/deferred_tools/` (`DeferredToolsContext`, `is_toolset_deferred`) | Request-scoped shared object aggregating `catalog`/`definitions` across all deferred toolsets in the request; `is_toolset_deferred` is the pure threshold predicate. Bound via its own `DeferredToolsModule`, spliced into `shared_module` |
 | REST, MCP, internal, `dial-deployment` toolset modules | After building each toolset's tools, evaluate `is_toolset_deferred`; register with `DeferredToolsContext` or leave in the eager `list[StagedBaseTool]` accordingly. `dial-deployment`'s initializer groups its per-tool config entries by owning `DeploymentToolSet` first, since it builds one tool per config entry rather than one call per toolset. `dial-app`-synthesized tools have no toolset owner and stay eager (always exactly one tool per `DialAppToolSet`, so deferral never applies) |
 | `tool_discovery/_anonymous_agent.py` (`_AnonymousAgent`), `_routing_prompt.py` | Fires a single isolated `chat.completions.create` call (no history, no app system prompt) through `DEPLOYMENT_AZURE_CLIENT` (provided by the shared `DeploymentClientModule`, so tool discovery does not depend on `DialDeploymentToolingModule`); an empty `choices` response fails open like any other error; takes a catalog, a user query, and `kind` / `limit` / `threshold`; returns a `RoutingResult` (names, best first, plus the call's token usage, which `_ToolSearchTool` attaches to its result for usage statistics). `_routing_prompt.py` holds the prompt builders, the `RoutingSelection` model, the strict `response_format` builder and the schema-validating parser. The call always sends `response_format`; a 400 answer is returned as `RoutingResult.warnings`, which `_ToolSearchTool` renders on its stage through `_ToolSearchStageWrapper.add_warnings` |
@@ -569,6 +596,7 @@ eagerly, no discovery overhead.
 | `core/agent/lazy_loaded_tools_holder.py` (`LazyLoadedToolsHolder`) | Request-scoped holder of discovered `OpenAiToolConfigDict`s — replaces the originally-proposed lazy-initializer + orchestrator-side `_lazy_loaded_tools` state |
 | `core/agent/lazy_loaded_tools_holder.py` (`LazyLoadedToolsHolder`), `tool_discovery/_discovered_tools_state_stripper.py` | Cross-turn persistence: the holder writes `state["discovered_tools"]` and restores it on first use, reading the key from the latest assistant message (bound by `AgentModule`); the stripper hides the key from the model |
 | `core/agent/tool_executor.py` | Rejects a call to a deferred tool whose schema is not loaded, pointing the model at `internal_tool_search` |
+| `tool_discovery/_execute_deferred_tool.py` (`_ExecuteDeferredTool`), `core/agent/tool_executor.py` | `proxy_execution`: the declaration-only `internal_execute_deferred_tool`; `ToolExecutor` unwraps its calls into the wrapped tool call, see [Proxy execution](#proxy-execution) |
 | `tool_discovery/_tool_search_hint_prompt_provider.py` (`_ToolSearchHintPromptProvider`) | System-prompt-level reminder to call `internal_tool_search` before declaring a limitation, plus the same deferred-toolset summary list (name, tool count, description — via the shared `_toolset_summary_format.format_toolset_summaries`) that `_ToolSearchTool.enrich_openai_tool_schema` appends to the tool's own description. Contributed by `ToolDiscoveryModule`'s own `_provide_prompt_parts` (same `tool_discovery.enabled` condition as the tool itself). `ToolDiscoveryModule` is registered in `app_factory.py` **before** `SkillsModule` specifically so this hint lands immediately ahead of the `<available_skills>` block in the aggregated system prompt |
 | `_chat_completion_config_builder.py` | Reads `LazyLoadedToolsHolder.get_all()` on every build and merges into `payload["tools"]`, de-duplicated against eager tool names — **`orchestrator.py` itself was not changed** |
 
