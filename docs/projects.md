@@ -85,3 +85,9 @@ denied; the app has no permission for it"). It goes through the tool's fallback 
 | The agent can't find the context files | The app has no DIAL files tool that lists or reads files (`features.dial_files.enabled_tools`) |
 | Initialization issues: "PROJECT.md could not be loaded" | `PROJECT.md` is over the file-loading size limit, or Core returned an error for it (WARNING log) |
 | Something else fails only in project chats (shared projects, deployments, attachments after a rename, ...) | Check [Known issues](#known-issues) |
+
+### Testing
+
+| Suite | Runs | Covers |
+|---|---|---|
+| `src/tests/integration_tests/test_projects.py` | with the other integration tests (`make integration_test MODEL=...`): in-process, static key; skipped when Core has no v2 project API | instructions, `context/` read, a file written in chat 1 found in chat 2 under `artifacts/`, no header, an MCP file output in `artifacts/` |
