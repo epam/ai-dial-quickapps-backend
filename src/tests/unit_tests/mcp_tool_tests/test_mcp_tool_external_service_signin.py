@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from quickapp.common import ToolCallResult
-from quickapp.dial_core_services._login_result import LoginResult
+from quickapp.dial_core_services.client_channel_result import ClientChannelResult
 from quickapp.mcp_tooling._mcp_tool import _MCPTool
 from quickapp.mcp_tooling._mcp_tool_error_exception import MCPToolErrorException
 from tests.unit_tests.common.common import noop_timeout_resolver
@@ -65,9 +65,9 @@ def test_extract_external_service_signin_scope_not_a_list():
 
 def _make_mcp_tool(
     *,
-    login_result: LoginResult = LoginResult.SUCCESS,
+    login_result: ClientChannelResult = ClientChannelResult.SUCCESS,
 ) -> tuple[_MCPTool, AsyncMock, AsyncMock]:
-    """Create an _MCPTool with mocked dependencies. Returns (tool, toolset_client, login_service)."""
+    """Create an _MCPTool with mocked dependencies. Returns (tool, toolset_client, client_channel_service)."""
     tool_meta = SimpleNamespace(
         name="test_tool",
         description="test",
@@ -77,8 +77,8 @@ def _make_mcp_tool(
     tool_config.attachment.supported_types = []
 
     toolset_client = AsyncMock()
-    login_service = AsyncMock()
-    login_service.request_external_service_signin = AsyncMock(return_value=login_result)
+    client_channel_service = AsyncMock()
+    client_channel_service.request_external_service_signin = AsyncMock(return_value=login_result)
 
     mcp_tool = _MCPTool(
         tool=tool_meta,
@@ -90,11 +90,11 @@ def _make_mcp_tool(
         perf_timer=MagicMock(),
         file_service=MagicMock(),
         dial_toolset_id=None,
-        login_service=login_service,
+        client_channel_service=client_channel_service,
         timeout_resolver=noop_timeout_resolver(),
         dial_settings=MagicMock(url="https://dial.example.com"),
     )
-    return mcp_tool, toolset_client, login_service
+    return mcp_tool, toolset_client, client_channel_service
 
 
 def _error_result_with_challenge():
@@ -114,7 +114,7 @@ def _ok_result():
 @pytest.mark.asyncio
 async def test_challenge_triggers_signin_and_retry():
     """isError result with an auth-challenge _meta entry → signin → retry succeeds."""
-    tool, conn, login = _make_mcp_tool(login_result=LoginResult.SUCCESS)
+    tool, conn, login = _make_mcp_tool(login_result=ClientChannelResult.SUCCESS)
     conn.call_mcp_tool.side_effect = [_error_result_with_challenge(), _ok_result()]
 
     result = await tool._run_in_stage_async(None)
@@ -127,7 +127,12 @@ async def test_challenge_triggers_signin_and_retry():
 
 @pytest.mark.parametrize(
     "login_result",
-    [LoginResult.DENIED, LoginResult.TIMEOUT, LoginResult.ERROR, LoginResult.NO_CHANNEL],
+    [
+        ClientChannelResult.DENIED,
+        ClientChannelResult.TIMEOUT,
+        ClientChannelResult.ERROR,
+        ClientChannelResult.NO_CHANNEL,
+    ],
 )
 @pytest.mark.asyncio
 async def test_challenge_signin_not_success_surfaces_original_error(login_result):

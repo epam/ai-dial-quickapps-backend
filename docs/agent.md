@@ -103,12 +103,12 @@ skills) are visible to transformers:
   this step, messages are fully expanded and ready for the orchestrator.
 - **Interactive login (MCP)**: When a `DialMCPToolSet` returns HTTP 401 during initialization,
   `_MCPToolInitializer` collects all unauthorized toolsets and sends a single batched sign-in request
-  to DIAL Core via `InteractiveLoginService`. Toolsets that succeed are retried; failures are recorded
+  to DIAL Core via `ClientChannelService`. Toolsets that succeed are retried; failures are recorded
   as `ToolInitializationException`. The same mechanism applies during tool execution: `_MCPTool` catches
   401 from `_MCPToolsetClient`, requests sign-in, and retries the call once. The
   `X-DIAL-CLIENT-CHANNEL-ID` request header enables this flow; without it, 401 errors fall through to
-  the standard error path. Wall-clock wait for the user: env `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS`
-  (default `120`). See `docs/designs/interactive_login.md` for the full design.
+  the standard error path. Wall-clock wait for the user: env `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`
+  (default `120.0`; the deprecated `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS` is still read when the new one is unset). See `docs/designs/interactive_login.md` for the full design.
 
 ### 6. Error Handling
 
@@ -149,7 +149,7 @@ request did during an incident without raising verbosity or exposing conversatio
 |---|---|
 | `Request received` (deployment, message/attachment counts) | `_QuickAppCompletion` |
 | `Request initialized` (tool counts per type, skills, contexts) | `_QuickAppCompletion` |
-| `Interactive login requested` / `resolved` (toolsets, per-toolset outcome, duration) | `InteractiveLoginService` |
+| `Client channel question requested` / `resolved` (method, targets, per-target outcome, duration) | `ClientChannelService` |
 | `Model call completed` (iteration, deployment, duration, finish, requested tools, token usage) | `Orchestrator` |
 | `Tool call completed` (tool, tool_call_id, duration, outcome) | `StagedBaseTool` |
 | `Fallback applied` (tool_call_id, strategy) | `FallbackProcessor` |
@@ -689,7 +689,7 @@ individually, `app_factory` splices in two package-level arrays:
 7. **Internal Tool Module**: Python interpreter and other built-in tools configured per application
 8. **Starters Module**: UI starter button configuration
 9. **Configuration Support API Module**: Configuration validation endpoints
-10. **DIAL Core Services Module**: DIAL Core integration (`InteractiveLoginService`, `InteractiveLoginSettings`,
+10. **DIAL Core Services Module**: DIAL Core integration (`ClientChannelService`, `ClientChannelSettings`,
     `DialFileService` for DIAL file bytes and the per-request file cache, `DialFilePromoter` for "URL → durable DIAL file" — DIAL metadata fetch for
     DIAL URLs, and bytes-then-upload via `AttachmentService` for external URLs; `DeploymentNamesCoreService` for the
     user's accessible deployment ids).

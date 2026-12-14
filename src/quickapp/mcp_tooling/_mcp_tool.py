@@ -26,9 +26,9 @@ from quickapp.common.utils import (
 )
 from quickapp.config.application import StageDisplayLevel
 from quickapp.config.tools.mcp import MCPTool
-from quickapp.dial_core_services._interactive_login_service import InteractiveLoginService
-from quickapp.dial_core_services._login_result import LoginResult
 from quickapp.dial_core_services.attachment_service import AttachmentService
+from quickapp.dial_core_services.client_channel_result import ClientChannelResult
+from quickapp.dial_core_services.client_channel_service import ClientChannelService
 from quickapp.dial_core_services.dial_file_service import DialFileService
 from quickapp.mcp_tooling._mcp_stage_wrapper import _MCPStageWrapper
 from quickapp.mcp_tooling._mcp_tool_error_exception import MCPToolErrorException
@@ -59,7 +59,7 @@ class _MCPTool(StagedBaseTool):
         perf_timer: PerformanceTimer,
         file_service: DialFileService,  # todo combine DialFileService and AttachmentService.
         dial_toolset_id: str | None,
-        login_service: InteractiveLoginService,
+        client_channel_service: ClientChannelService,
         timeout_resolver: ToolTimeoutResolver,
         dial_settings: DialSettings,
         stage_display_level: StageDisplayLevel = StageDisplayLevel.INFO,
@@ -83,7 +83,7 @@ class _MCPTool(StagedBaseTool):
         self.__toolset_client: _MCPToolsetClient = toolset_client
         self.__file_service: DialFileService = file_service
         self.__dial_toolset_id = dial_toolset_id
-        self.__login_service: InteractiveLoginService = login_service
+        self.__client_channel_service: ClientChannelService = client_channel_service
         self.__timeout_resolver: ToolTimeoutResolver = timeout_resolver
         self.__dial_url: str = dial_settings.url
         self.__fixed_arguments: dict[str, Any] = fixed_arguments or {}
@@ -253,8 +253,10 @@ class _MCPTool(StagedBaseTool):
         except MCPUnauthorizedException:
             if self.__dial_toolset_id is None:
                 raise
-            login_result = await self.__login_service.request_signin(self.__dial_toolset_id)
-            if login_result != LoginResult.SUCCESS:
+            login_result = await self.__client_channel_service.request_signin(
+                self.__dial_toolset_id
+            )
+            if login_result != ClientChannelResult.SUCCESS:
                 raise
             return await self.__toolset_client.call_mcp_tool(self.__tool.name, **kwargs)
 
@@ -262,8 +264,8 @@ class _MCPTool(StagedBaseTool):
         if scope is None:
             return result
 
-        login_result = await self.__login_service.request_external_service_signin(scope)
-        if login_result != LoginResult.SUCCESS:
+        login_result = await self.__client_channel_service.request_external_service_signin(scope)
+        if login_result != ClientChannelResult.SUCCESS:
             return result
         return await self.__toolset_client.call_mcp_tool(self.__tool.name, **kwargs)
 

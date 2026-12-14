@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from quickapp.common import ToolCallResult
-from quickapp.dial_core_services._login_result import LoginResult
+from quickapp.dial_core_services.client_channel_result import ClientChannelResult
 from quickapp.mcp_tooling._mcp_tool import _MCPTool
 from quickapp.mcp_tooling._mcp_unauthorized_exception import MCPUnauthorizedException
 from tests.unit_tests.common.common import noop_timeout_resolver
@@ -15,9 +15,9 @@ from tests.unit_tests.common.common import noop_timeout_resolver
 def _make_mcp_tool(
     *,
     dial_toolset_id: str | None = "toolsets/public/ts1",
-    login_result: LoginResult = LoginResult.SUCCESS,
+    login_result: ClientChannelResult = ClientChannelResult.SUCCESS,
 ) -> tuple[_MCPTool, AsyncMock, AsyncMock]:
-    """Create an _MCPTool with mocked dependencies. Returns (tool, toolset_client, login_service)."""
+    """Create an _MCPTool with mocked dependencies. Returns (tool, toolset_client, client_channel_service)."""
     tool_meta = SimpleNamespace(
         name="test_tool",
         description="test",
@@ -27,8 +27,8 @@ def _make_mcp_tool(
     tool_config.attachment.supported_types = []
 
     toolset_client = AsyncMock()
-    login_service = AsyncMock()
-    login_service.request_signin = AsyncMock(return_value=login_result)
+    client_channel_service = AsyncMock()
+    client_channel_service.request_signin = AsyncMock(return_value=login_result)
 
     mcp_tool = _MCPTool(
         tool=tool_meta,
@@ -40,11 +40,11 @@ def _make_mcp_tool(
         perf_timer=MagicMock(),
         file_service=MagicMock(),
         dial_toolset_id=dial_toolset_id,
-        login_service=login_service,
+        client_channel_service=client_channel_service,
         timeout_resolver=noop_timeout_resolver(),
         dial_settings=MagicMock(url="https://dial.example.com"),
     )
-    return mcp_tool, toolset_client, login_service
+    return mcp_tool, toolset_client, client_channel_service
 
 
 def _ok_result():
@@ -68,7 +68,7 @@ async def test_successful_call_no_login():
 @pytest.mark.asyncio
 async def test_401_triggers_login_and_retry():
     """401 on first call → login → retry succeeds."""
-    tool, conn, login = _make_mcp_tool(login_result=LoginResult.SUCCESS)
+    tool, conn, login = _make_mcp_tool(login_result=ClientChannelResult.SUCCESS)
     conn.call_mcp_tool.side_effect = [MCPUnauthorizedException("ts1"), _ok_result()]
 
     result = await tool._run_in_stage_async(None)
@@ -81,7 +81,7 @@ async def test_401_triggers_login_and_retry():
 @pytest.mark.asyncio
 async def test_401_login_denied_raises():
     """401 → login returns DENIED → exception propagates."""
-    tool, conn, login = _make_mcp_tool(login_result=LoginResult.DENIED)
+    tool, conn, login = _make_mcp_tool(login_result=ClientChannelResult.DENIED)
     conn.call_mcp_tool.side_effect = MCPUnauthorizedException("ts1")
 
     with pytest.raises(MCPUnauthorizedException):
@@ -106,7 +106,7 @@ async def test_401_no_dial_toolset_id_raises():
 @pytest.mark.asyncio
 async def test_401_on_retry_propagates():
     """401 on first call → login succeeds → 401 on retry → propagates."""
-    tool, conn, login = _make_mcp_tool(login_result=LoginResult.SUCCESS)
+    tool, conn, login = _make_mcp_tool(login_result=ClientChannelResult.SUCCESS)
     conn.call_mcp_tool.side_effect = [
         MCPUnauthorizedException("ts1"),
         MCPUnauthorizedException("ts1"),
@@ -122,7 +122,7 @@ async def test_401_on_retry_propagates():
 @pytest.mark.asyncio
 async def test_401_no_channel_raises():
     """401 → login returns NO_CHANNEL → exception propagates."""
-    tool, conn, login = _make_mcp_tool(login_result=LoginResult.NO_CHANNEL)
+    tool, conn, login = _make_mcp_tool(login_result=ClientChannelResult.NO_CHANNEL)
     conn.call_mcp_tool.side_effect = MCPUnauthorizedException("ts1")
 
     with pytest.raises(MCPUnauthorizedException):

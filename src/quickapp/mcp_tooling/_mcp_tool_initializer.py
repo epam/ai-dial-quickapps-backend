@@ -30,8 +30,8 @@ from quickapp.config.tools.mcp import MCPTool
 from quickapp.config.toolsets.authorization import MCPApiKeyAuthorization
 from quickapp.config.toolsets.dial_mcp import DialMCPToolSet
 from quickapp.config.toolsets.mcp import MCPProtocol, MCPServerInfo, MCPToolSet
-from quickapp.dial_core_services._interactive_login_service import InteractiveLoginService
-from quickapp.dial_core_services._login_result import LoginResult
+from quickapp.dial_core_services.client_channel_result import ClientChannelResult
+from quickapp.dial_core_services.client_channel_service import ClientChannelService
 from quickapp.dial_core_services.tool_config_service import ToolConfigCoreService
 from quickapp.mcp_tooling._mcp_eager_resource import MCPEagerTextResource
 from quickapp.mcp_tooling._mcp_resource_meta import MCPResourceMeta
@@ -89,15 +89,15 @@ def _format_leaf_for_user(label: str, exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
-_LOGIN_RESULT_MESSAGES: dict[LoginResult, str] = {
-    LoginResult.NO_CHANNEL: "Toolset '{name}' requires sign-in, but no client channel is available",
-    LoginResult.DENIED: "Sign-in was denied for toolset '{name}'",
-    LoginResult.TIMEOUT: "Sign-in timed out for toolset '{name}'",
-    LoginResult.ERROR: "Sign-in failed for toolset '{name}'",
+_LOGIN_RESULT_MESSAGES: dict[ClientChannelResult, str] = {
+    ClientChannelResult.NO_CHANNEL: "Toolset '{name}' requires sign-in, but no client channel is available",
+    ClientChannelResult.DENIED: "Sign-in was denied for toolset '{name}'",
+    ClientChannelResult.TIMEOUT: "Sign-in timed out for toolset '{name}'",
+    ClientChannelResult.ERROR: "Sign-in failed for toolset '{name}'",
 }
 
 
-def _login_result_message(result: LoginResult, toolset_label: str) -> str:
+def _login_result_message(result: ClientChannelResult, toolset_label: str) -> str:
     template = _LOGIN_RESULT_MESSAGES.get(result, "Sign-in failed for toolset '{name}'")
     return template.format(name=toolset_label)
 
@@ -134,7 +134,7 @@ class _MCPToolInitializer(CompletionInitializer):
         toolset_client_builder: AssistedBuilder[_MCPToolsetClient],
         dial_mcp_cache: DialToolsetCacheService,
         tool_config_service: ToolConfigCoreService,
-        login_service: InteractiveLoginService,
+        client_channel_service: ClientChannelService,
         accept_language: ACCEPT_LANGUAGE,
         app_config: ApplicationConfig,
         access_filter: ToolAccessFilter,
@@ -151,7 +151,7 @@ class _MCPToolInitializer(CompletionInitializer):
         self.__toolset_client_builder: AssistedBuilder[_MCPToolsetClient] = toolset_client_builder
         self.__mcp_cache: DialToolsetCacheService = dial_mcp_cache
         self.__tool_config_service: ToolConfigCoreService = tool_config_service
-        self.__login_service: InteractiveLoginService = login_service
+        self.__client_channel_service: ClientChannelService = client_channel_service
         self.__accept_language: ACCEPT_LANGUAGE = accept_language
         self.__app_config: ApplicationConfig = app_config
         self.__access_filter: ToolAccessFilter = access_filter
@@ -235,12 +235,12 @@ class _MCPToolInitializer(CompletionInitializer):
     async def _interactive_login_and_retry(self, unauthorized: list[DialMCPToolSet]) -> None:
         """Batch interactive login for unauthorized toolsets, then retry successful ones."""
         deployment_ids = [ts.deployment_id for ts in unauthorized]
-        signin_results = await self.__login_service.request_signin_batch(deployment_ids)
+        signin_results = await self.__client_channel_service.request_signin_batch(deployment_ids)
 
         retry_toolsets: list[DialMCPToolSet] = []
         for ts in unauthorized:
-            login_result = signin_results.get(ts.deployment_id, LoginResult.ERROR)
-            if login_result == LoginResult.SUCCESS:
+            login_result = signin_results.get(ts.deployment_id, ClientChannelResult.ERROR)
+            if login_result == ClientChannelResult.SUCCESS:
                 retry_toolsets.append(ts)
             else:
                 label = _toolset_label_for_error(ts)

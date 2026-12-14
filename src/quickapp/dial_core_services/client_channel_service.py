@@ -16,8 +16,8 @@ from quickapp.common.dial_settings import DialSettings
 from quickapp.common.lifecycle_logging import format_duration, format_event
 from quickapp.common.payload_logging import log_payload
 from quickapp.common.url_sanitization import sanitize_url
-from quickapp.dial_core_services._interactive_login_settings import InteractiveLoginSettings
-from quickapp.dial_core_services._login_result import LoginResult
+from quickapp.dial_core_services._client_channel_settings import ClientChannelSettings
+from quickapp.dial_core_services.client_channel_result import ClientChannelResult
 
 logger = logging.getLogger(__name__)
 
@@ -25,57 +25,61 @@ _INTERACT_PATH = "/v1/ops/client-channel/interact"
 
 
 @inject
-class InteractiveLoginService:
-    """Coordinates interactive sign-in via DIAL Core's client channel mechanism."""
+class ClientChannelService:
+    """Asks the user questions (sign-in, external-service sign-in) via DIAL Core's client channel."""
 
     def __init__(
         self,
         api_key: DIAL_API_KEY,
         dial_settings: DialSettings,
         client_channel_id: CLIENT_CHANNEL_ID,
-        settings: InteractiveLoginSettings,
+        settings: ClientChannelSettings,
     ):
         self.__api_key = api_key
         self.__dial_settings = dial_settings
         self.__client_channel_id = client_channel_id
         self.__settings = settings
 
-    async def request_signin_batch(self, toolset_dial_ids: list[str]) -> dict[str, LoginResult]:
+    async def request_signin_batch(
+        self, toolset_dial_ids: list[str]
+    ) -> dict[str, ClientChannelResult]:
         """Request interactive sign-in for multiple toolsets in a single batch.
 
-        Returns a dict mapping each dial_id to its LoginResult.
-        This method never raises exceptions — all failures are mapped to LoginResult values.
+        Returns a dict mapping each dial_id to its ClientChannelResult.
+        This method never raises exceptions — all failures are mapped to ClientChannelResult values.
         """
         return await self.__ask(
             "toolset/signin", {tid: {"toolsetId": tid} for tid in toolset_dial_ids}
         )
 
-    async def request_signin(self, toolset_dial_id: str) -> LoginResult:
+    async def request_signin(self, toolset_dial_id: str) -> ClientChannelResult:
         """Request interactive sign-in for a single toolset. Convenience wrapper."""
         results = await self.request_signin_batch([toolset_dial_id])
         return results[toolset_dial_id]
 
-    async def request_external_service_signin(self, url: str) -> LoginResult:
+    async def request_external_service_signin(self, url: str) -> ClientChannelResult:
         """Request interactive sign-in for an external service via its signin url."""
         results = await self.__ask("external-service/signin", {url: {"url": url}})
         return results[url]
 
     async def __ask(
         self, method: str, params_by_key: dict[str, dict[str, str]]
-    ) -> dict[str, LoginResult]:
+    ) -> dict[str, ClientChannelResult]:
         """Ask one sign-in question per key (toolset ID or external-service URL) in one batch.
 
-        Never raises: every failure maps to a LoginResult for each key.
+        Never raises: every failure maps to a ClientChannelResult for each key.
         """
         keys = list(params_by_key)
         start = time.perf_counter()
         logger.info(
-            format_event("Interactive login requested", method=method, targets=_log_targets(keys))
+            format_event(
+                "Client channel question requested", method=method, targets=_log_targets(keys)
+            )
         )
 
         # A background call has no user to ask: its request, and so the client channel, is over.
         if self.__client_channel_id is None or is_background_execution():
-            return self.__log_resolved({key: LoginResult.NO_CHANNEL for key in keys}, start)
+            return self.__log_resolved({key: ClientChannelResult.NO_CHANNEL for key in keys}, start)
 
         # Core keys questions by id within the client channel: a reused id joins the old
         # question instead of asking a new one.
@@ -88,24 +92,27 @@ class InteractiveLoginService:
         try:
             results = await asyncio.wait_for(
                 self._do_interact(rpc_batch, id_to_key),
-                timeout=self.__settings.interactive_login_timeout_seconds,
+                timeout=self.__settings.client_channel_timeout_seconds,
             )
         except TimeoutError:
-            results = {key: LoginResult.TIMEOUT for key in keys}
+            results = {key: ClientChannelResult.TIMEOUT for key in keys}
         except Exception:
             # Handled (mapped to an ERROR outcome, request continues) -> WARNING.
             logger.warning(
-                "Interactive login failed for %s %s", method, _log_targets(keys), exc_info=True
+                "Client channel question failed for %s %s",
+                method,
+                _log_targets(keys),
+                exc_info=True,
             )
-            results = {key: LoginResult.ERROR for key in keys}
+            results = {key: ClientChannelResult.ERROR for key in keys}
         return self.__log_resolved(results, start)
 
     def __log_resolved(
-        self, results: dict[str, LoginResult], start: float
-    ) -> dict[str, LoginResult]:
+        self, results: dict[str, ClientChannelResult], start: float
+    ) -> dict[str, ClientChannelResult]:
         logger.info(
             format_event(
-                "Interactive login resolved",
+                "Client channel question resolved",
                 outcomes={sanitize_url(key): res.value for key, res in results.items()},
                 duration=format_duration(time.perf_counter() - start),
             )
@@ -114,7 +121,7 @@ class InteractiveLoginService:
 
     async def _do_interact(
         self, rpc_batch: list[dict], id_to_key: dict[str, str]
-    ) -> dict[str, LoginResult]:
+    ) -> dict[str, ClientChannelResult]:
         """Execute the interact call and parse the SSE response."""
         assert self.__client_channel_id is not None  # guaranteed by caller
         async with httpx.AsyncClient(
@@ -134,27 +141,29 @@ class InteractiveLoginService:
 
         # Stream ended without a data event
         logger.warning(
-            "Interactive login SSE stream ended without data for %s",
+            "Client channel SSE stream ended without data for %s",
             _log_targets(id_to_key.values()),
         )
-        return {key: LoginResult.ERROR for key in id_to_key.values()}
+        return {key: ClientChannelResult.ERROR for key in id_to_key.values()}
 
     @staticmethod
-    def _parse_batch_response(data: str, id_to_key: dict[str, str]) -> dict[str, LoginResult]:
-        """Parse a JSON-RPC batch response and map to LoginResult per key."""
+    def _parse_batch_response(
+        data: str, id_to_key: dict[str, str]
+    ) -> dict[str, ClientChannelResult]:
+        """Parse a JSON-RPC batch response and map to ClientChannelResult per key."""
         try:
             entries = json.loads(data)
         except (json.JSONDecodeError, TypeError):
             logger.exception(
-                "Failed to parse interactive login response (length=%d)", len(data) if data else 0
+                "Failed to parse client channel response (length=%d)", len(data) if data else 0
             )
-            log_payload(logger, "Interactive login response body: %s", data)
-            return {key: LoginResult.ERROR for key in id_to_key.values()}
+            log_payload(logger, "Client channel response body: %s", data)
+            return {key: ClientChannelResult.ERROR for key in id_to_key.values()}
 
         if not isinstance(entries, list):
             entries = [entries]
 
-        result_map: dict[str, LoginResult] = {}
+        result_map: dict[str, ClientChannelResult] = {}
         for entry in entries:
             rpc_id = entry.get("id")
             key = id_to_key.get(str(rpc_id)) if rpc_id is not None else None
@@ -162,15 +171,15 @@ class InteractiveLoginService:
                 continue
 
             if "error" in entry:
-                result_map[key] = LoginResult.ERROR
+                result_map[key] = ClientChannelResult.ERROR
             elif entry.get("result") == "success":
-                result_map[key] = LoginResult.SUCCESS
+                result_map[key] = ClientChannelResult.SUCCESS
             else:
-                result_map[key] = LoginResult.DENIED
+                result_map[key] = ClientChannelResult.DENIED
 
         # Fill in any missing entries as ERROR
         for key in id_to_key.values():
-            result_map.setdefault(key, LoginResult.ERROR)
+            result_map.setdefault(key, ClientChannelResult.ERROR)
 
         return result_map
 

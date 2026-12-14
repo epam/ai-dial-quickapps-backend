@@ -8,16 +8,16 @@ from pydantic import SecretStr
 
 from quickapp.common.background_execution import background_execution
 from quickapp.common.dial_settings import DialSettings
-from quickapp.dial_core_services._interactive_login_service import InteractiveLoginService
-from quickapp.dial_core_services._interactive_login_settings import InteractiveLoginSettings
-from quickapp.dial_core_services._login_result import LoginResult
+from quickapp.dial_core_services._client_channel_settings import ClientChannelSettings
+from quickapp.dial_core_services.client_channel_result import ClientChannelResult
+from quickapp.dial_core_services.client_channel_service import ClientChannelService
 
 
 @pytest.fixture(autouse=True)
 def _sequential_rpc_ids():
     """Make generated RPC ids predictable ("1", "2", ...) so canned responses can echo them."""
     with patch(
-        "quickapp.dial_core_services._interactive_login_service.uuid4",
+        "quickapp.dial_core_services.client_channel_service.uuid4",
         side_effect=itertools.count(1),
     ):
         yield
@@ -26,12 +26,12 @@ def _sequential_rpc_ids():
 def _make_service(
     client_channel_id: str | None = "test-channel",
     timeout: float = 120.0,
-) -> InteractiveLoginService:
-    return InteractiveLoginService(
+) -> ClientChannelService:
+    return ClientChannelService(
         api_key=SecretStr("test-key"),
         dial_settings=DialSettings(url="http://dial-core", api_version="2025-01-01-preview"),
         client_channel_id=client_channel_id,
-        settings=InteractiveLoginSettings(interactive_login_timeout_seconds=timeout),
+        settings=ClientChannelSettings(client_channel_timeout_seconds=timeout),
     )
 
 
@@ -72,10 +72,10 @@ def _patch_sse(event_source: _FakeEventSource):
     mock_client.__aexit__ = AsyncMock(return_value=None)
 
     return patch(
-        "quickapp.dial_core_services._interactive_login_service.aconnect_sse",
+        "quickapp.dial_core_services.client_channel_service.aconnect_sse",
         return_value=event_source,
     ), patch(
-        "quickapp.dial_core_services._interactive_login_service.httpx.AsyncClient",
+        "quickapp.dial_core_services.client_channel_service.httpx.AsyncClient",
         return_value=mock_client,
     )
 
@@ -84,7 +84,10 @@ def _patch_sse(event_source: _FakeEventSource):
 async def test_no_channel_returns_no_channel():
     service = _make_service(client_channel_id=None)
     result = await service.request_signin_batch(["toolset/a", "toolset/b"])
-    assert result == {"toolset/a": LoginResult.NO_CHANNEL, "toolset/b": LoginResult.NO_CHANNEL}
+    assert result == {
+        "toolset/a": ClientChannelResult.NO_CHANNEL,
+        "toolset/b": ClientChannelResult.NO_CHANNEL,
+    }
 
 
 @pytest.mark.asyncio
@@ -97,7 +100,7 @@ async def test_single_success():
     with sse_patch, client_patch:
         result = await service.request_signin_batch(["toolset/a"])
 
-    assert result == {"toolset/a": LoginResult.SUCCESS}
+    assert result == {"toolset/a": ClientChannelResult.SUCCESS}
 
 
 @pytest.mark.asyncio
@@ -115,7 +118,10 @@ async def test_batch_mixed_results():
     with sse_patch, client_patch:
         result = await service.request_signin_batch(["toolset/a", "toolset/b"])
 
-    assert result == {"toolset/a": LoginResult.SUCCESS, "toolset/b": LoginResult.DENIED}
+    assert result == {
+        "toolset/a": ClientChannelResult.SUCCESS,
+        "toolset/b": ClientChannelResult.DENIED,
+    }
 
 
 @pytest.mark.asyncio
@@ -133,7 +139,10 @@ async def test_batch_maps_responses_by_id_regardless_of_order():
     with sse_patch, client_patch:
         result = await service.request_signin_batch(["toolset/a", "toolset/b"])
 
-    assert result == {"toolset/a": LoginResult.SUCCESS, "toolset/b": LoginResult.DENIED}
+    assert result == {
+        "toolset/a": ClientChannelResult.SUCCESS,
+        "toolset/b": ClientChannelResult.DENIED,
+    }
 
 
 @pytest.mark.asyncio
@@ -150,7 +159,7 @@ async def test_jsonrpc_error_object():
     with sse_patch, client_patch:
         result = await service.request_signin_batch(["toolset/a"])
 
-    assert result == {"toolset/a": LoginResult.ERROR}
+    assert result == {"toolset/a": ClientChannelResult.ERROR}
 
 
 @pytest.mark.asyncio
@@ -164,8 +173,8 @@ async def test_missing_entry_returns_error():
     with sse_patch, client_patch:
         result = await service.request_signin_batch(["toolset/a", "toolset/b"])
 
-    assert result["toolset/a"] == LoginResult.SUCCESS
-    assert result["toolset/b"] == LoginResult.ERROR
+    assert result["toolset/a"] == ClientChannelResult.SUCCESS
+    assert result["toolset/b"] == ClientChannelResult.ERROR
 
 
 @pytest.mark.asyncio
@@ -177,7 +186,7 @@ async def test_malformed_json_returns_error():
     with sse_patch, client_patch:
         result = await service.request_signin_batch(["toolset/a"])
 
-    assert result == {"toolset/a": LoginResult.ERROR}
+    assert result == {"toolset/a": ClientChannelResult.ERROR}
 
 
 @pytest.mark.asyncio
@@ -189,7 +198,7 @@ async def test_http_error_returns_error():
     with sse_patch, client_patch:
         result = await service.request_signin_batch(["toolset/a"])
 
-    assert result == {"toolset/a": LoginResult.ERROR}
+    assert result == {"toolset/a": ClientChannelResult.ERROR}
 
 
 @pytest.mark.asyncio
@@ -204,7 +213,7 @@ async def test_timeout_returns_timeout():
     with patch.object(service, "_do_interact", side_effect=slow_interact):
         result = await service.request_signin_batch(["toolset/a"])
 
-    assert result == {"toolset/a": LoginResult.TIMEOUT}
+    assert result == {"toolset/a": ClientChannelResult.TIMEOUT}
 
 
 @pytest.mark.asyncio
@@ -217,18 +226,18 @@ async def test_empty_stream_returns_error():
     with sse_patch, client_patch:
         result = await service.request_signin_batch(["toolset/a"])
 
-    assert result == {"toolset/a": LoginResult.ERROR}
+    assert result == {"toolset/a": ClientChannelResult.ERROR}
 
 
 @pytest.mark.asyncio
 async def test_request_signin_convenience():
     """request_signin() delegates to request_signin_batch() and returns scalar."""
     service = _make_service()
-    mock_result = {"toolset/a": LoginResult.SUCCESS}
+    mock_result = {"toolset/a": ClientChannelResult.SUCCESS}
     with patch.object(service, "request_signin_batch", return_value=mock_result) as mock_batch:
         result = await service.request_signin("toolset/a")
 
-    assert result == LoginResult.SUCCESS
+    assert result == ClientChannelResult.SUCCESS
     mock_batch.assert_awaited_once_with(["toolset/a"])
 
 
@@ -243,7 +252,7 @@ async def test_single_result_not_list():
     with sse_patch, client_patch:
         result = await service.request_signin_batch(["toolset/a"])
 
-    assert result == {"toolset/a": LoginResult.SUCCESS}
+    assert result == {"toolset/a": ClientChannelResult.SUCCESS}
 
 
 @pytest.mark.asyncio
@@ -252,7 +261,7 @@ async def test_external_service_signin_no_channel_returns_no_channel():
     result = await service.request_external_service_signin(
         "applications/my-app/external_services/x"
     )
-    assert result == LoginResult.NO_CHANNEL
+    assert result == ClientChannelResult.NO_CHANNEL
 
 
 @pytest.mark.asyncio
@@ -266,7 +275,7 @@ async def test_external_service_signin_success():
     with sse_patch, client_patch:
         result = await service.request_external_service_signin(url)
 
-    assert result == LoginResult.SUCCESS
+    assert result == ClientChannelResult.SUCCESS
 
 
 @pytest.mark.asyncio
@@ -302,7 +311,7 @@ async def test_external_service_signin_denied():
     with sse_patch, client_patch:
         result = await service.request_external_service_signin(url)
 
-    assert result == LoginResult.DENIED
+    assert result == ClientChannelResult.DENIED
 
 
 @pytest.mark.asyncio
@@ -317,7 +326,7 @@ async def test_external_service_signin_timeout():
     with patch.object(service, "_do_interact", side_effect=slow_interact):
         result = await service.request_external_service_signin("applications/my-app/x")
 
-    assert result == LoginResult.TIMEOUT
+    assert result == ClientChannelResult.TIMEOUT
 
 
 @pytest.mark.asyncio
@@ -329,7 +338,7 @@ async def test_external_service_signin_http_error_returns_error():
     with sse_patch, client_patch:
         result = await service.request_external_service_signin("applications/my-app/x")
 
-    assert result == LoginResult.ERROR
+    assert result == ClientChannelResult.ERROR
 
 
 @pytest.mark.asyncio
@@ -341,8 +350,8 @@ async def test_background_execution_never_asks_the_user_even_with_a_channel():
         batch = await service.request_signin_batch(["toolset/a"])
         external = await service.request_external_service_signin("applications/a/external/x")
 
-    assert batch == {"toolset/a": LoginResult.NO_CHANNEL}
-    assert external == LoginResult.NO_CHANNEL
+    assert batch == {"toolset/a": ClientChannelResult.NO_CHANNEL}
+    assert external == ClientChannelResult.NO_CHANNEL
     sse.assert_not_called()
 
 
@@ -357,10 +366,10 @@ async def test_sequential_calls_use_new_ids():
 
     with (
         patch(
-            "quickapp.dial_core_services._interactive_login_service.aconnect_sse",
+            "quickapp.dial_core_services.client_channel_service.aconnect_sse",
             side_effect=_connect,
         ),
-        patch("quickapp.dial_core_services._interactive_login_service.httpx.AsyncClient"),
+        patch("quickapp.dial_core_services.client_channel_service.httpx.AsyncClient"),
     ):
         await service.request_external_service_signin("external_services/a")
         await service.request_external_service_signin("external_services/b")

@@ -1,8 +1,8 @@
 from enum import Enum
 
 
-class LoginResult(Enum):
-    """Outcome of an interactive login request for a single toolset."""
+class ClientChannelResult(Enum):
+    """Outcome of one client-channel question."""
 
     SUCCESS = "success"
     DENIED = "denied"
