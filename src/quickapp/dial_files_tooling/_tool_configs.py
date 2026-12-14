@@ -53,7 +53,10 @@ LIST_FILES_TOOL_CONFIG = InternalTool(
                         description=(
                             "Relative folder path under the agent's home dir "
                             "(e.g. 'reports/'), or absolute DIAL folder URL starting with "
-                            "'files/' (e.g. 'files/{bucket}/uploads/'). Folder paths end with '/'."
+                            "'files/' (e.g. 'files/{bucket}/uploads/') or 'projects/' "
+                            "(e.g. 'projects/{bucket}/My%20Project/files/context/'). "
+                            "Preserve the supplied resource path verbatim; never change its "
+                            "root or prepend 'files/'. Folder paths end with '/'."
                         ),
                         display=_PATH_IN_TITLE,
                     ),
@@ -90,7 +93,10 @@ READ_FILE_LINES_TOOL_CONFIG = InternalTool(
                         description=(
                             "Relative path under the agent's home dir "
                             "(e.g. 'reports/summary.md'), or absolute DIAL file URL "
-                            "starting with 'files/' (for shared or user-uploaded files)."
+                            "starting with 'files/' (personal file storage) or 'projects/'"
+                            " (current project), e.g. 'projects/{bucket}/My%20Project/files/"
+                            "context/report.md'. Preserve the supplied resource path verbatim; "
+                            "never change its root or prepend 'files/'."
                         ),
                         display=_PATH_IN_TITLE,
                     ),
@@ -133,7 +139,10 @@ READ_CHARS_TOOL_CONFIG = InternalTool(
                         description=(
                             "Relative path under the agent's home dir "
                             "(e.g. 'reports/summary.md'), or absolute DIAL file URL "
-                            "starting with 'files/' (for shared or user-uploaded files)."
+                            "starting with 'files/' (personal file storage) or 'projects/'"
+                            " (current project), e.g. 'projects/{bucket}/My%20Project/files/"
+                            "context/report.md'. Preserve the supplied resource path verbatim; "
+                            "never change its root or prepend 'files/'."
                         ),
                         display=_PATH_IN_TITLE,
                     ),
@@ -177,7 +186,10 @@ SEARCH_IN_FILE_TOOL_CONFIG = InternalTool(
                         type=JsonTypeEnum.string,
                         description=(
                             "File or folder. Relative under the agent's home dir, or "
-                            "absolute DIAL URL starting with 'files/'. Folder mode (recursive "
+                            "absolute DIAL URL starting with 'files/' or 'projects/' "
+                            "(e.g. 'projects/{bucket}/My%20Project/files/context/'). "
+                            "Preserve the supplied resource path verbatim; never change its "
+                            "root or prepend 'files/'. Folder mode (recursive "
                             "content search) when the path ends with '/' or is a root-of-home "
                             "reference (''); otherwise a single file is searched."
                         ),
@@ -251,7 +263,10 @@ FIND_FILES_TOOL_CONFIG = InternalTool(
                         type=JsonTypeEnum.string,
                         description=(
                             "Folder to search under. Relative under the agent's home dir, "
-                            "or absolute DIAL folder URL starting with 'files/'. "
+                            "or absolute DIAL folder URL starting with 'files/' or 'projects/' "
+                            "(e.g. 'projects/{bucket}/My%20Project/files/artifacts/'). "
+                            "Preserve the supplied resource path verbatim; never change its "
+                            "root or prepend 'files/'. "
                             "Default: '' (home root)."
                         ),
                         display=_PATH_IN_TITLE,
@@ -277,7 +292,7 @@ WRITE_FILE_TOOL_CONFIG = InternalTool(
             name=INTERNAL_FILE_WRITE_TOOL_NAME,
             description=(
                 "Create a UTF-8 text file under the agent's home dir. "
-                "Relative path only (absolute files/... URLs are rejected). "
+                "Relative path only (absolute files/... or projects/... URLs are rejected). "
                 "Nested paths allowed; '..' rejected. Default content_type is text/plain. "
                 "Always call with overwrite=false first. If it reports the file already "
                 "exists, ask the user whether to replace it and only retry with "
@@ -291,7 +306,7 @@ WRITE_FILE_TOOL_CONFIG = InternalTool(
                         description=(
                             "Relative path under the agent's home dir. Forward slashes "
                             "for nesting. Rejected: leading '/', '..' segments, '../' "
-                            "substring, empty segments, absolute 'files/...' URLs."
+                            "substring, empty segments, absolute 'files/...' or 'projects/...' URLs."
                         ),
                         display=_PATH_IN_TITLE,
                     ),
@@ -339,7 +354,7 @@ EDIT_FILE_TOOL_CONFIG = InternalTool(
                         type=JsonTypeEnum.string,
                         description=(
                             "Relative path under the agent's home dir "
-                            "(e.g. 'reports/summary.md'). Absolute files/... URLs are rejected."
+                            "(e.g. 'reports/summary.md'). Absolute files/... or projects/... URLs are rejected."
                         ),
                         display=_PATH_IN_TITLE,
                     ),
@@ -376,7 +391,7 @@ DELETE_FILE_TOOL_CONFIG = InternalTool(
                         type=JsonTypeEnum.string,
                         description=(
                             "Relative path under the agent's home dir "
-                            "(e.g. 'reports/old.md'). Absolute files/... URLs are rejected."
+                            "(e.g. 'reports/old.md'). Absolute files/... or projects/... URLs are rejected."
                         ),
                         display=_PATH_IN_TITLE,
                     ),
@@ -394,7 +409,7 @@ COPY_FILE_TOOL_CONFIG = InternalTool(
             name=INTERNAL_FILE_COPY_TOOL_NAME,
             description=(
                 "Copy a file server-side in DIAL storage. Source can be relative "
-                "(agent's home dir) or absolute files/... URL. Destination must be "
+                "(agent's home dir) or absolute files/... or projects/... URL. Destination must be "
                 "relative. No bytes downloaded."
             ),
             parameters=OpenAiToolFunctionParameters(
@@ -404,7 +419,10 @@ COPY_FILE_TOOL_CONFIG = InternalTool(
                         type=JsonTypeEnum.string,
                         description=(
                             "Relative path under the agent's home dir, or absolute "
-                            "DIAL file URL starting with 'files/'. The file to copy."
+                            "DIAL file URL starting with 'files/' or 'projects/', e.g. "
+                            "'projects/{bucket}/My%20Project/files/context/report.md'. "
+                            "Preserve the supplied resource path verbatim; never change its "
+                            "root or prepend 'files/'. The file to copy."
                         ),
                         display=_PATH_IN_TITLE,
                     ),
@@ -412,7 +430,7 @@ COPY_FILE_TOOL_CONFIG = InternalTool(
                         type=JsonTypeEnum.string,
                         description=(
                             "Relative path under the agent's home dir. "
-                            "Absolute files/... URLs are rejected."
+                            "Absolute files/... or projects/... URLs are rejected."
                         ),
                     ),
                     "overwrite": ConfigurableSchemaSimpleType(
@@ -447,7 +465,7 @@ MOVE_FILE_TOOL_CONFIG = InternalTool(
                         type=JsonTypeEnum.string,
                         description=(
                             "Relative path under the agent's home dir. "
-                            "Absolute files/... URLs are rejected."
+                            "Absolute files/... or projects/... URLs are rejected."
                         ),
                         display=_PATH_IN_TITLE,
                     ),
@@ -455,7 +473,7 @@ MOVE_FILE_TOOL_CONFIG = InternalTool(
                         type=JsonTypeEnum.string,
                         description=(
                             "Relative path under the agent's home dir. "
-                            "Absolute files/... URLs are rejected."
+                            "Absolute files/... or projects/... URLs are rejected."
                         ),
                     ),
                     "overwrite": ConfigurableSchemaSimpleType(
