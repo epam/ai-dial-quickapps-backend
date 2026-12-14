@@ -97,6 +97,9 @@ nobody waits for, such as saving memory.
 }
 ```
 
+With `toolset_name`, a hook finds the tool even when its name was cut and hashed over 64 characters. A hook on a
+simple DIAL deployment tool with a cut name must use the final (hashed) name as `tool_name`.
+
 ## Hook context
 
 Arguments are rendered against a read-only snapshot of the conversation. The names and templating syntax are
