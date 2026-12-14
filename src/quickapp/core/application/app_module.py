@@ -9,7 +9,7 @@ from quickapp.common import (
     CLIENT_CHANNEL_ID,
     DIAL_API_KEY,
     DIAL_BEARER,
-    ORCHESTRATOR_MODEL_PICK,
+    ORCHESTRATOR_DEPLOYMENT,
     REQUEST_MESSAGES,
     RESPONSE_FORMAT,
     TIMEZONE_HEADER_VALUE,
@@ -118,10 +118,10 @@ class AppModule(Module):
         return context.timezone_header_value
 
     @provider
-    def __provide_orchestrator_model_pick(
+    def __provide_orchestrator_deployment(
         self, context: _RequestContext
-    ) -> ORCHESTRATOR_MODEL_PICK:
-        return context.orchestrator_model_pick
+    ) -> ORCHESTRATOR_DEPLOYMENT:
+        return context.orchestrator_deployment
 
     @provider
     def __provide_stage(self, choice: Choice) -> Stage:

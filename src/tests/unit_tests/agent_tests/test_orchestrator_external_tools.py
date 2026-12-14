@@ -53,7 +53,7 @@ def _make_orchestrator(
         tool_executor=tool_executor or Mock(execute=AsyncMock(return_value=[])),
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
-        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
+        orchestrator_deployment=SimpleNamespace(deployment_id="test-model"),
         app_config=SimpleNamespace(
             orchestrator=SimpleNamespace(
                 max_iterations=10,
@@ -138,7 +138,7 @@ async def test_all_external_tool_calls_surfaced_with_correct_id_name_args():
         tool_executor=Mock(execute=AsyncMock(return_value=[])),
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
-        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
+        orchestrator_deployment=SimpleNamespace(deployment_id="test-model"),
         app_config=SimpleNamespace(
             orchestrator=SimpleNamespace(
                 max_iterations=10,
@@ -211,7 +211,7 @@ async def test_mixed_batch_executes_internal_and_surfaces_external():
         tool_executor=tool_executor,
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
-        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
+        orchestrator_deployment=SimpleNamespace(deployment_id="test-model"),
         app_config=SimpleNamespace(
             orchestrator=SimpleNamespace(
                 max_iterations=10,
@@ -288,7 +288,7 @@ async def test_all_internal_tools_loop_continues():
         tool_executor=tool_executor,
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
-        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
+        orchestrator_deployment=SimpleNamespace(deployment_id="test-model"),
         app_config=SimpleNamespace(
             orchestrator=SimpleNamespace(
                 max_iterations=10,
@@ -355,7 +355,7 @@ async def test_no_external_tools_configured_existing_behavior_unchanged():
         tool_executor=tool_executor,
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
-        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
+        orchestrator_deployment=SimpleNamespace(deployment_id="test-model"),
         app_config=SimpleNamespace(
             orchestrator=SimpleNamespace(
                 max_iterations=10,
@@ -422,7 +422,7 @@ async def test_mixed_batch_persists_history_without_external_tool_calls():
         tool_executor=tool_executor,
         assistant_invoker_provider=assistant_invoker_provider,
         stream_handler=stream_handler,
-        model_resolver=SimpleNamespace(deployment=SimpleNamespace(deployment_id="test-model")),
+        orchestrator_deployment=SimpleNamespace(deployment_id="test-model"),
         app_config=SimpleNamespace(
             orchestrator=SimpleNamespace(
                 max_iterations=10,

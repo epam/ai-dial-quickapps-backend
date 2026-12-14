@@ -81,7 +81,7 @@ default entry, and the configuration-support schema endpoint advertises it as th
 `OrchestratorConfig` normalizes the manifest at validation: a legacy `deployment` becomes a one-entry `deployments` list
 flagged `default` (with a deprecation warning), and the list is checked for exactly one default and unique ids and
 display names. Runtime code never reads `deployment`; it reads `deployments` / `default_deployment`, or, per request,
-the `OrchestratorModelResolver` (see [Orchestrator model selection](#orchestrator-model-selection)).
+the request-scoped `ORCHESTRATOR_DEPLOYMENT` DI type (see [Orchestrator model selection](#orchestrator-model-selection)).
 
 ### 5. Completion Initialization
 
@@ -230,20 +230,23 @@ Design: [`designs/prompt_cache_breakpoints.md`](designs/prompt_cache_breakpoints
 
 An app can offer several orchestrator models (`orchestrator.deployments`) and let the user pick one per request.
 
-- **Advertising.** `OrchestratorModelConfigurationModule` contributes an `orchestrator_model` property to
-  `/configuration` (`oneOf` of `const`/`title`, `default` = the default entry, or the first accessible one) when more than
-  one entry is accessible to the caller. Titles are `display_name`, else the Core display name, else the id. Accessibility
-  comes from `DeploymentAccess` (`/v1/deployment-names`, fails open when Core cannot be queried).
+- **Advertising.** `OrchestratorModelModule` (`core/orchestrator_model/`) contributes an `orchestrator_model` property to
+  `/configuration` (`oneOf` of `const`/`title`, `default` = the default entry) when more than one entry is offered to the
+  caller. Titles are `display_name`, else the Core display name, else the id. Non-default entries the user cannot access
+  are omitted (`DeploymentAccess`, `/v1/deployment-names`, fails open when Core cannot be queried). The default entry is
+  never filtered or substituted: a request without a pick runs on it, so if the user cannot access it Core refuses the call
+  and the regular "no permission" error is shown.
 - **Taking the pick.** `_RequestContextSetup` removes `orchestrator_model` from `custom_fields.configuration` at ingestion
   and keeps it on the request context, so it can never be merged into a tool's `custom_fields.configuration` or forwarded to
   a model, either of which would answer an unknown property with `400 Bad Request`. The orchestrator builds its own
   outbound request and never copies the incoming `custom_fields`; only the parameters configured on the picked entry go out.
-- **Resolution.** The request-scoped `OrchestratorModelResolver` owns the effective entry: no pick -> default; listed
-  pick -> that entry; unlisted pick -> `InvalidRequestError` (400). `_OrchestratorDeploymentInitializer` then calls
-  `verify_access()`, which rejects a pick the user cannot access. `_OrchestratorDeploymentInitializer`,
-  `_ChatCompletionConfigBuilder`, `Orchestrator`, the orchestrator client provider and request logging all read the
-  deployment from the resolver, so capability checks, unsupported-parameter dropping, cache breakpoints and logs describe
-  the model that runs. `ApplicationConfig` stays immutable and shared.
+- **Resolution.** `_RequestContextSetup` resolves the pick to a manifest entry right after the config is loaded, before any
+  initializer runs: no pick -> default; listed pick -> that entry; unlisted pick -> `InvalidRequestError` (400). The entry
+  is stored on `_RequestContext` and exposed by `AppModule` as the `ORCHESTRATOR_DEPLOYMENT` DI type.
+  Access to a picked model is not pre-checked: Core enforces it on the orchestrator call with the user's key.
+  `_OrchestratorDeploymentInitializer`, `_ChatCompletionConfigBuilder`, `Orchestrator`, the orchestrator client provider and
+  request logging all read `ORCHESTRATOR_DEPLOYMENT`, so capability checks, unsupported-parameter dropping, cache
+  breakpoints and logs describe the model that runs. `ApplicationConfig` stays immutable and shared.
 - **Persistence.** Chat stores the value and re-sends it on every request; the backend keeps no state.
 
 ## Agent Loop (Orchestrator)

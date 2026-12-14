@@ -3,31 +3,38 @@ from injector import Binder, Module, multiprovider
 
 from quickapp.common.base_initializer import ConfigurationInitializer
 from quickapp.common.dial_request_fields import ORCHESTRATOR_MODEL_KEY
-from quickapp.core.agent.orchestrator_model_options import OrchestratorModelOptions
 from quickapp.core.application import Configuration
+from quickapp.core.orchestrator_model._options_initializer import (
+    _OrchestratorModelOptionsInitializer,
+)
 
 
-class OrchestratorModelConfigurationModule(Module):
+class OrchestratorModelModule(Module):
     """Advertises the orchestrator model picker through `/configuration`.
 
-    The property is only contributed when the app offers more than one accessible model, so a
-    single-model app shows no picker and receives no pick.
+    The property is only contributed when the app offers more than one model, so a single-model
+    app shows no picker and receives no pick. Resolving the pick for a completion request is
+    done by the request context setup, not here.
     """
 
     def configure(self, binder: Binder) -> None:
-        binder.bind(OrchestratorModelOptions, to=OrchestratorModelOptions, scope=request_scope)
+        binder.bind(
+            _OrchestratorModelOptionsInitializer,
+            to=_OrchestratorModelOptionsInitializer,
+            scope=request_scope,
+        )
 
     @multiprovider
     def _provide_configuration_initializers(
-        self, options: OrchestratorModelOptions
+        self, initializer: _OrchestratorModelOptionsInitializer
     ) -> list[ConfigurationInitializer]:
-        return [options]
+        return [initializer]
 
     @multiprovider
     def _provide_model_configuration(
-        self, options: OrchestratorModelOptions
+        self, initializer: _OrchestratorModelOptionsInitializer
     ) -> list[Configuration]:
-        if len(options.options) < 2:
+        if len(initializer.options) < 2:
             return []
         return [
             Configuration(
@@ -38,9 +45,9 @@ class OrchestratorModelConfigurationModule(Module):
                             "type": "string",
                             "oneOf": [
                                 {"const": o.deployment_id, "title": o.title}
-                                for o in options.options
+                                for o in initializer.options
                             ],
-                            "default": options.default_option_id,
+                            "default": initializer.default_option_id,
                         }
                     }
                 }

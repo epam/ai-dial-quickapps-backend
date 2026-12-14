@@ -6,7 +6,7 @@ from fastapi_injector import Injected, request_scope
 from injector import Binder, Module, provider
 from starlette.testclient import TestClient
 
-from quickapp.common import ORCHESTRATOR_MODEL_PICK
+from quickapp.common import ORCHESTRATOR_DEPLOYMENT
 from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.config.application import ApplicationConfig
 from quickapp.core.agent.agent_module import AgentModule
@@ -20,8 +20,8 @@ class _StubDependenciesModule(Module):
     """Binds what the initializers take from the rest of the app."""
 
     @provider
-    def _provide_no_model_pick(self) -> ORCHESTRATOR_MODEL_PICK:
-        return None
+    def _provide_orchestrator_deployment(self) -> ORCHESTRATOR_DEPLOYMENT:
+        return create_app_configuration([]).orchestrator.default_deployment
 
     def configure(self, binder: Binder) -> None:
         binder.bind(ApplicationConfig, to=lambda: create_app_configuration([]), scope=request_scope)

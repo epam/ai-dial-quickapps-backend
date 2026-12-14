@@ -4,7 +4,7 @@
 - **Dependencies:**
   - None
 - **User-facing:** [CONFIGURATION - Orchestrator deployments](../../CONFIGURATION.md#orchestrator-deployments)
-- **Tracking:** [#759](https://github.com/epam/ai-dial-quickapps-backend/issues/759); to be agreed with
+- **Tracking:** [#759](https://github.com/epam/ai-dial-quickapps-backend/issues/759); agreed with
   [epam/ai-dial-chat#9115](https://github.com/epam/ai-dial-chat/issues/9115)
 - **Related:** [#315](https://github.com/epam/ai-dial-quickapps-backend/issues/315) (default orchestrator model via env),
   [#573](https://github.com/epam/ai-dial-quickapps-backend/issues/573) (honor `reasoning_effort` from the request)
@@ -174,8 +174,10 @@ uniqueness by property is not expressible, so the Python validator must always r
 ```
 
 - **Titles:** `display_name`, else the deployment's display name from Core metadata, else the deployment id.
-- **Access filtering:** entries the requesting user cannot access (see `UserAccessModule`) are omitted. The `default`
-  of the schema is the entry flagged `default: true`, or the first accessible entry if the default is not accessible.
+- **Access filtering:** non-default entries the requesting user cannot access (see `UserAccessModule`) are omitted. The
+  default entry is always offered and is the `default` of the schema: a request without a pick runs on it, so the picker
+  must not preselect another model. If the user cannot access it, Core refuses the call and the regular "no permission"
+  error is shown (no silent fallback).
 - **Single-model apps** advertise nothing, so Chat shows no picker and sends nothing (see §5). This covers a
   one-entry list and a longer list of which the user can access only one.
 
@@ -185,14 +187,15 @@ The pick arrives as `custom_fields.configuration.orchestrator_model`.
 
 - **Ingestion:** `_RequestContextSetup` reads the key from `custom_fields.configuration`, removes it from the request
   and stores the pick on the request context. It runs before tool parameters are merged and before any initializer.
-- **Owner:** a new request-scoped `OrchestratorModelResolver` receives that pick through DI and exposes the
-  **effective** `OrchestratorDeploymentConfig`. It does not touch the request itself.
-- **Semantics:** missing -> default entry. Known and accessible id -> that entry. Unknown or inaccessible id -> 4xx
-  (invalid request), message names the value only.
+- **Owner:** `_RequestContextSetup` resolves the pick to the **effective** `OrchestratorDeploymentConfig`, stores it on
+  `_RequestContext` and `AppModule` exposes it as the `ORCHESTRATOR_DEPLOYMENT` DI type. A bad pick is rejected in that
+  one explicit place, before any initializer runs.
+- **Semantics:** missing -> default entry. Listed id -> that entry. Unlisted id -> 4xx (invalid request), message names the
+  value only. Access to a listed model is not pre-checked: Core enforces it on the orchestrator call.
 - **Single source of truth:** all current readers of `orchestrator.deployment` (`_OrchestratorDeploymentInitializer`,
   `_ChatCompletionConfigBuilder`, `Orchestrator`, the `agent_module` client provider, request-start logging in
-  `_QuickAppCompletion`) switch to the resolver, so capability checks, parameter dropping, caching hints and logs
-  describe the model that actually runs. `ApplicationConfig` stays immutable and shared.
+  `_QuickAppCompletion`) switch to `ORCHESTRATOR_DEPLOYMENT`, so capability checks, parameter dropping, caching hints and
+  logs describe the model that actually runs. `ApplicationConfig` stays immutable and shared.
 - **Capability re-check:** `OrchestratorCapabilities` and unsupported-parameter dropping run against the picked entry,
   not the default, so a parameter configured for one model is never judged against another.
 
@@ -261,8 +264,8 @@ nothing is stored server-side.
 
 ## Decisions
 
-- **Invalid pick behavior.** A pick that is not listed, or not accessible, fails with a 4xx naming the value. Falling
-  back to the default would silently run a model the user did not choose.
+- **Invalid pick behavior.** A pick that is not listed fails with a 4xx naming the value. Falling back to the default
+  would silently run a model the user did not choose. A listed model the user cannot access is refused by Core.
 
 ---
 
@@ -307,11 +310,13 @@ None. `orchestrator.deployment` is deprecated, not removed.
 - **Config:** `OrchestratorConfig.deployments: list[OrchestratorDeploymentConfig]`; new `OrchestratorDeploymentConfig`
   (`default`, `display_name` on top of `DialDeploymentConfig`); `deployment` deprecated and optional; normalization and
   validation (default count, uniqueness, exclusivity, non-empty); `default_deployment` accessor; regenerated app schema.
-- **Configuration API:** new `OrchestratorModelConfigurationModule` contributing the `orchestrator_model` property to
-  `/configuration` when more than one deployment is accessible to the user.
-- **Request path:** new request-scoped `OrchestratorModelResolver`; `_OrchestratorDeploymentInitializer`,
-  `_ChatCompletionConfigBuilder`, `Orchestrator`, `agent_module` client provider and request-start logging read the
-  effective deployment from it; capability checks run against the picked entry.
+- **Configuration API:** new `core/orchestrator_model/` package (`OrchestratorModelModule`) contributing the
+  `orchestrator_model` property to `/configuration` when more than one deployment is offered to the user.
+- **Access:** access filtering moved from `ToolAccessFilter` into the shared `DeploymentAccess` (`shared/user_access/`),
+  used by `ToolAccessFilter` and by the picker options.
+- **Request path:** `_RequestContextSetup` resolves the pick to the effective entry and `AppModule` exposes it as
+  `ORCHESTRATOR_DEPLOYMENT`; `_OrchestratorDeploymentInitializer`, `_ChatCompletionConfigBuilder`, `Orchestrator`,
+  `agent_module` client provider and request-start logging read it; capability checks run against the picked entry.
 - **Forwarding:** `_RequestContextSetup` strips `orchestrator_model` from the request's `custom_fields.configuration`
-  at ingestion and stores the pick on the request context.
+  at ingestion.
 - **Docs:** `docs/agent.md`, `CONFIGURATION.md` (deprecation of `deployment`, new `deployments`).

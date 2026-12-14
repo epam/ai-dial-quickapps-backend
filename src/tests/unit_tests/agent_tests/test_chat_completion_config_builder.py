@@ -30,14 +30,14 @@ def _make_builder(
     features: dict | None = None,
     parameters_model: DialDeploymentParameters | None = None,
 ) -> _ChatCompletionConfigBuilder:
-    resolver = MagicMock()
+    deployment = MagicMock()
     if parameters_model is not None:
-        resolver.deployment.parameters = parameters_model
+        deployment.parameters = parameters_model
     else:
-        resolver.deployment.parameters.model_dump.return_value = parameters or {}
-    resolver.deployment.deployment_id = "test-model"
+        deployment.parameters.model_dump.return_value = parameters or {}
+    deployment.deployment_id = "test-model"
     return _ChatCompletionConfigBuilder(
-        model_resolver=resolver,
+        orchestrator_deployment=deployment,
         tools=tools or [],
         response_format=None,
         tool_choice_holder=_ToolChoiceHolder(tool_choice=None),

@@ -9,6 +9,7 @@ from quickapp.common import (
     DIAL_BEARER,
     EXTERNAL_TOOL_NAMES,
     ORCHESTRATOR_AZURE_CLIENT,
+    ORCHESTRATOR_DEPLOYMENT,
     ForwardedHeaders,
     StagedBaseTool,
 )
@@ -71,7 +72,6 @@ from quickapp.core.agent.orchestrator_capabilities import OrchestratorCapabiliti
 from quickapp.core.agent.orchestrator_deployment_cache_service import (
     OrchestratorDeploymentCacheService,
 )
-from quickapp.core.agent.orchestrator_model_resolver import OrchestratorModelResolver
 from quickapp.core.application._request_context import _RequestContext
 
 DEFAULT_QUERY_PARAM = ConfigurableSchemaSimpleType(
@@ -140,7 +140,6 @@ class AgentModule(Module):
             to=OrchestratorDeploymentCacheService,
             scope=singleton,
         )
-        binder.bind(OrchestratorModelResolver, to=OrchestratorModelResolver, scope=request_scope)
         binder.bind(
             _OrchestratorDeploymentInitializer,
             to=_OrchestratorDeploymentInitializer,
@@ -184,7 +183,7 @@ class AgentModule(Module):
         self,
         dial_settings: DialSettings,
         api_key: DIAL_API_KEY,
-        model_resolver: OrchestratorModelResolver,
+        orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT,
         forwarded_headers: ForwardedHeaders,
         bearer: DIAL_BEARER,
     ) -> ORCHESTRATOR_AZURE_CLIENT:
@@ -196,7 +195,7 @@ class AgentModule(Module):
         azure_client = AsyncAzureOpenAI(
             azure_endpoint=dial_settings.url,
             api_key=api_key.get_secret_value(),
-            azure_deployment=model_resolver.deployment.deployment_id,
+            azure_deployment=orchestrator_deployment.deployment_id,
             api_version=dial_settings.api_version,
             default_headers=headers,
         )

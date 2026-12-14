@@ -35,10 +35,11 @@ def _make_initializer(
     reasoning_effort: str | None = None,
     temperature: float | None = None,
 ) -> tuple[_OrchestratorDeploymentInitializer, AsyncMock, AsyncMock]:
-    model_resolver = MagicMock(verify_access=AsyncMock())
-    model_resolver.deployment.deployment_id = deployment_id
-    model_resolver.deployment.parameters = DialDeploymentParameters(
-        reasoning_effort=reasoning_effort, temperature=temperature
+    orchestrator_deployment = MagicMock(
+        deployment_id=deployment_id,
+        parameters=DialDeploymentParameters(
+            reasoning_effort=reasoning_effort, temperature=temperature
+        ),
     )
 
     resolver = AsyncMock()
@@ -51,7 +52,7 @@ def _make_initializer(
     static_tools_context = MagicMock()
 
     initializer = _OrchestratorDeploymentInitializer(
-        model_resolver=model_resolver,
+        orchestrator_deployment=orchestrator_deployment,
         tool_config_service=tool_config_service,
         orchestrator_deployment_cache=cache,
         static_tools_context=static_tools_context,

@@ -6,7 +6,7 @@ from aidial_sdk.chat_completion.request import Message
 from aidial_sdk.exceptions import InvalidRequestError
 from injector import inject
 
-from quickapp.common import RESPONSE_FORMAT, ForwardedHeaders
+from quickapp.common import ORCHESTRATOR_DEPLOYMENT, RESPONSE_FORMAT, ForwardedHeaders
 from quickapp.common.abstract.base_transformer import PreInvocationTransformer
 from quickapp.common.deployment_parameter_support import remove_unsupported_parameters
 from quickapp.common.dial_request_fields import CUSTOM_FIELDS, EXTRA_BODY, to_custom_fields_payload
@@ -18,7 +18,6 @@ from quickapp.core.agent._tool_choice_holder import _ToolChoiceHolder
 from quickapp.core.agent.lazy_loaded_tools_holder import LazyLoadedToolsHolder
 from quickapp.core.agent.models import STATE_KEY_ORCHESTRATOR, OpenAiToolConfigDict
 from quickapp.core.agent.orchestrator_capabilities import OrchestratorCapabilities
-from quickapp.core.agent.orchestrator_model_resolver import OrchestratorModelResolver
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +26,7 @@ logger = logging.getLogger(__name__)
 class _ChatCompletionConfigBuilder:
     def __init__(
         self,
-        model_resolver: OrchestratorModelResolver,
+        orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT,
         tools: list[OpenAiToolConfigDict],
         response_format: RESPONSE_FORMAT,
         tool_choice_holder: _ToolChoiceHolder,
@@ -39,7 +38,7 @@ class _ChatCompletionConfigBuilder:
         agent_settings: AgentSettings,
         prompt_cache_breakpoints: _PromptCacheBreakpoints,
     ) -> None:
-        self.__model_resolver: OrchestratorModelResolver = model_resolver
+        self.__orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT = orchestrator_deployment
         self.__tools: list[OpenAiToolConfigDict] = tools
         self.__response_format = response_format
         self.__tool_choice_holder = tool_choice_holder
@@ -52,7 +51,7 @@ class _ChatCompletionConfigBuilder:
         self.__prompt_cache_breakpoints = prompt_cache_breakpoints
 
     def build(self, messages: list[Message]) -> dict[str, Any]:
-        chat_completion_config = self.__model_resolver.deployment.parameters.model_dump(
+        chat_completion_config = self.__orchestrator_deployment.parameters.model_dump(
             exclude_none=True
         )
         remove_unsupported_parameters(chat_completion_config, self.__capabilities.features)
@@ -63,7 +62,7 @@ class _ChatCompletionConfigBuilder:
         payload: dict[str, Any] = {
             "messages": prepared_messages,
             "stream": True,
-            "model": self.__model_resolver.deployment.deployment_id,
+            "model": self.__orchestrator_deployment.deployment_id,
             "tools": all_tools,
         }
 

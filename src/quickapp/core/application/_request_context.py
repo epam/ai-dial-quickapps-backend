@@ -7,7 +7,7 @@ from quickapp.common import (
     CLIENT_CHANNEL_ID,
     DIAL_API_KEY,
     DIAL_BEARER,
-    ORCHESTRATOR_MODEL_PICK,
+    ORCHESTRATOR_DEPLOYMENT,
     TIMEZONE_HEADER_VALUE,
     TOOL_CHOICE,
     ForwardedHeaders,
@@ -62,17 +62,19 @@ class _RequestContext(MessagesMixin, RequestMessagesMixin):
     _accept_language: ACCEPT_LANGUAGE = None
     _timezone_header_value: TIMEZONE_HEADER_VALUE = None
     _project_context: PROJECT_CONTEXT = None
-    _orchestrator_model_pick: ORCHESTRATOR_MODEL_PICK = None
+    _orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT | None = None
 
     @property
-    def orchestrator_model_pick(self) -> ORCHESTRATOR_MODEL_PICK:
-        return self._orchestrator_model_pick
+    def orchestrator_deployment(self) -> ORCHESTRATOR_DEPLOYMENT:
+        if self._orchestrator_deployment is None:
+            raise RuntimeError("Orchestrator deployment is not set")
+        return self._orchestrator_deployment
 
-    @orchestrator_model_pick.setter
-    def orchestrator_model_pick(self, value: ORCHESTRATOR_MODEL_PICK) -> None:
-        if self._orchestrator_model_pick is not None:
-            raise RuntimeError("Orchestrator model pick is already set")
-        self._orchestrator_model_pick = value
+    @orchestrator_deployment.setter
+    def orchestrator_deployment(self, value: ORCHESTRATOR_DEPLOYMENT) -> None:
+        if self._orchestrator_deployment is not None:
+            raise RuntimeError("Orchestrator deployment is already set")
+        self._orchestrator_deployment = value
 
     @property
     def bearer(self) -> DIAL_BEARER:

@@ -18,7 +18,7 @@ from quickapp.common.feature_settings import FeatureSettings
 from quickapp.common.forwarded_headers import extract_x_headers_from_request
 from quickapp.common.project_context import extract_project_context
 from quickapp.common.tool_fallback.catch_all_scanner import log_customised_catch_all_strategies
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ApplicationConfig, OrchestratorDeploymentConfig
 from quickapp.config.config_template_resolver import ConfigResolver
 
 from ._messages_setup import _MessagesSetup
@@ -59,6 +59,23 @@ def _consume_orchestrator_model_pick(request: Request) -> str | None:
     return pick.strip()
 
 
+def _resolve_orchestrator_deployment(
+    config: ApplicationConfig, pick: str | None
+) -> OrchestratorDeploymentConfig:
+    """The manifest entry the request runs on: the user's pick, else the default.
+
+    A pick outside the manifest list is rejected here, before any initializer runs. Whether the
+    user may access the model is left to DIAL Core, which refuses the call itself.
+    """
+    if pick is None:
+        return config.orchestrator.default_deployment
+    for candidate in config.orchestrator.deployments:
+        if candidate.deployment_id == pick:
+            return candidate
+    message = f"Orchestrator model '{pick}' is not available for this application"
+    raise InvalidRequestError(message=message, display_message=message)
+
+
 @inject
 class _RequestContextSetup:
     def __init__(
@@ -96,8 +113,11 @@ class _RequestContextSetup:
             await request.request_dial_application_properties()
         )
         log_customised_catch_all_strategies(context.application_config)
+        pick = _consume_orchestrator_model_pick(request) if isinstance(request, Request) else None
+        context.orchestrator_deployment = _resolve_orchestrator_deployment(
+            context.application_config, pick
+        )
         if isinstance(request, Request):
-            context.orchestrator_model_pick = _consume_orchestrator_model_pick(request)
             context.request_messages = request.messages
             context.forwarded_headers = extract_x_headers_from_request(request)
             context.client_channel_id = _extract_client_channel_id(context.forwarded_headers)

@@ -3,15 +3,15 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from quickapp.config.application import OrchestratorConfig
-from quickapp.core.agent.orchestrator_model_configuration_module import (
-    OrchestratorModelConfigurationModule,
+from quickapp.core.orchestrator_model import OrchestratorModelModule
+from quickapp.core.orchestrator_model._options_initializer import (
+    _OrchestratorModelOptionsInitializer,
 )
-from quickapp.core.agent.orchestrator_model_options import OrchestratorModelOptions
 
 
-async def _options(deployments: list[dict]) -> OrchestratorModelOptions:
+async def _options(deployments: list[dict]) -> _OrchestratorModelOptionsInitializer:
     access = MagicMock(is_accessible=AsyncMock(return_value=True))
-    options = OrchestratorModelOptions(
+    options = _OrchestratorModelOptionsInitializer(
         app_config=MagicMock(orchestrator=OrchestratorConfig(deployments=deployments)),
         access=access,
         tool_config_service=MagicMock(),
@@ -32,7 +32,7 @@ async def test_multiple_models_advertise_a_oneof_property():
         ]
     )
 
-    [configuration] = OrchestratorModelConfigurationModule()._provide_model_configuration(options)
+    [configuration] = OrchestratorModelModule()._provide_model_configuration(options)
 
     assert configuration == {
         "properties": {
@@ -52,12 +52,10 @@ async def test_multiple_models_advertise_a_oneof_property():
 @pytest.mark.asyncio
 async def test_single_model_advertises_nothing():
     options = await _options([{"deployment_id": "gpt"}])
-    assert OrchestratorModelConfigurationModule()._provide_model_configuration(options) == []
+    assert OrchestratorModelModule()._provide_model_configuration(options) == []
 
 
 @pytest.mark.asyncio
 async def test_options_are_the_configuration_initializer():
     options = await _options([{"deployment_id": "gpt"}])
-    assert OrchestratorModelConfigurationModule()._provide_configuration_initializers(options) == [
-        options
-    ]
+    assert OrchestratorModelModule()._provide_configuration_initializers(options) == [options]

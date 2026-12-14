@@ -3,10 +3,11 @@
 import asyncio
 import logging
 
+import httpx
 from injector import inject
 from pydantic import BaseModel, ConfigDict
 
-from quickapp.common.base_initializer import BaseInitializer
+from quickapp.common.base_initializer import ConfigurationInitializer
 from quickapp.config.application import ApplicationConfig, OrchestratorDeploymentConfig
 from quickapp.core.agent.orchestrator_deployment_cache_service import (
     OrchestratorDeploymentCacheService,
@@ -17,7 +18,7 @@ from quickapp.shared.user_access import DeploymentAccess
 logger = logging.getLogger(__name__)
 
 
-class OrchestratorModelOption(BaseModel):
+class _OrchestratorModelOption(BaseModel):
     """A model the user may pick: the deployment id and the label shown for it."""
 
     model_config = ConfigDict(frozen=True)
@@ -27,11 +28,15 @@ class OrchestratorModelOption(BaseModel):
 
 
 @inject
-class OrchestratorModelOptions(BaseInitializer):
+class _OrchestratorModelOptionsInitializer(ConfigurationInitializer):
     """Request-scoped list of the models offered to the requesting user.
 
-    A configuration initializer: it prefetches the options (access check and display titles) once
-    `/configuration` is resolved. Completion requests never need it, so they never build it.
+    It prefetches the options (access check and display titles) once `/configuration` is
+    resolved. Completion requests never need it, so they never build it.
+
+    The default entry is always offered, accessible or not: a request without a pick runs on it,
+    so the picker must not preselect anything else. If the user cannot access it, DIAL Core
+    refuses the call and the user gets the regular "no permission" error.
     """
 
     def __init__(
@@ -45,32 +50,33 @@ class OrchestratorModelOptions(BaseInitializer):
         self.__access: DeploymentAccess = access
         self.__tool_config_service: ToolConfigCoreService = tool_config_service
         self.__deployment_cache: OrchestratorDeploymentCacheService = deployment_cache
-        self.__options: list[OrchestratorModelOption] = []
+        self.__options: list[_OrchestratorModelOption] = []
 
     @property
-    def options(self) -> list[OrchestratorModelOption]:
+    def options(self) -> list[_OrchestratorModelOption]:
         """The models offered to the requesting user. Empty unless `initialize` ran."""
         return self.__options
 
     @property
     def default_option_id(self) -> str | None:
-        """The preselected model: the default entry, else the first accessible one."""
+        """The preselected model: always the manifest default."""
         if not self.__options:
             return None
-        default_id = self.__config.default_deployment.deployment_id
-        offered = {o.deployment_id for o in self.__options}
-        return default_id if default_id in offered else self.__options[0].deployment_id
+        return self.__config.default_deployment.deployment_id
 
     async def initialize(self) -> None:
         deployments = self.__config.deployments
         if len(deployments) < 2:
             return
-        accessible = [d for d in deployments if await self.__access.is_accessible(d.deployment_id)]
-        titles = await asyncio.gather(*(self.__title(d) for d in accessible))
+        offered = [d for d in deployments if d.default or await self.__is_accessible(d)]
+        titles = await asyncio.gather(*(self.__title(d) for d in offered))
         self.__options = [
-            OrchestratorModelOption(deployment_id=d.deployment_id, title=title)
-            for d, title in zip(accessible, titles)
+            _OrchestratorModelOption(deployment_id=d.deployment_id, title=title)
+            for d, title in zip(offered, titles)
         ]
+
+    async def __is_accessible(self, deployment: OrchestratorDeploymentConfig) -> bool:
+        return await self.__access.is_accessible(deployment.deployment_id)
 
     async def __title(self, deployment: OrchestratorDeploymentConfig) -> str:
         if deployment.display_name:
@@ -79,7 +85,7 @@ class OrchestratorModelOptions(BaseInitializer):
             metadata = await self.__deployment_cache.fetch_metadata(
                 self.__tool_config_service.get_deployment_metadata, deployment.deployment_id
             )
-        except Exception as e:  # a label is cosmetic; never fail /configuration on it
+        except (httpx.HTTPError, ValueError) as e:  # a label is cosmetic; never fail /configuration
             logger.warning(
                 "Could not load the display name of deployment %s (%s); using its id",
                 deployment.deployment_id,

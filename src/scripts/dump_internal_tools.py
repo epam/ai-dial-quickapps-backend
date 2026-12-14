@@ -163,6 +163,7 @@ async def _gather_internal_tools_manifest() -> list[dict[str, Any]]:
         ctx.api_key = SecretStr("dump-internal-tools")
         ctx.bearer = None
         ctx.application_config = build_dump_application_config()
+        ctx.orchestrator_deployment = ctx.application_config.orchestrator.default_deployment
         # Non-empty: ``MessagesMixin.messages`` treats ``[]`` as unset (falsy guard).
         ctx.messages = [Message(role=Role.USER, content="dump-internal-tools")]
 

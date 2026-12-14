@@ -157,8 +157,8 @@ def make_request_completion():
             ConfigResolver: config_resolver,
             quick_app_completion.PerformanceTimer: Mock(),
             quick_app_completion.ApplicationConfig: SimpleNamespace(skills=None, contexts=[]),
-            quick_app_completion.OrchestratorModelResolver: SimpleNamespace(
-                deployment=SimpleNamespace(deployment_id="default-deployment")
+            quick_app_completion.ORCHESTRATOR_DEPLOYMENT: SimpleNamespace(
+                deployment_id="default-deployment"
             ),
             list[quick_app_completion.StagedBaseTool]: [],
             list[quick_app_completion.ModelHiddenTool]: [],

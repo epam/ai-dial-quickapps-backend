@@ -149,7 +149,10 @@ class OrchestratorConfig(BaseModel):
             "**Deprecated, use `deployments`.** The configuration for the orchestrator DIAL "
             "deployment. Cannot be combined with `deployments`."
         ),
-        deprecated="This field is deprecated and will be removed in a future major version. Please use 'deployments' instead.",
+        deprecated=(
+            "This field is deprecated and will be removed in a future major version. "
+            "Please use 'deployments' instead."
+        ),
     )
     deployments: list[OrchestratorDeploymentConfig] = _orchestrator_deployments_field()  # type: ignore[assignment]
     system_prompt: AgentSystemPromptConfig = Field(  # type: ignore[assignment]

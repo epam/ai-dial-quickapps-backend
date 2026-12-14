@@ -10,6 +10,7 @@ from aidial_sdk.deployment.configuration import ConfigurationRequest
 from aidial_sdk.exceptions import InvalidRequestError
 
 from quickapp.common.feature_settings import FeatureSettings
+from quickapp.config.application import OrchestratorConfig
 from quickapp.core.application import _RequestContext
 from quickapp.core.application._proxy_settings import ProxySettings
 from quickapp.core.application._request_context_setup import _RequestContextSetup
@@ -23,12 +24,13 @@ _PATCH_MODEL_VALIDATE = patch(
 def _make_setup(
     proxy_settings: ProxySettings | None = None,
     feature_settings: FeatureSettings | None = None,
+    application_config: MagicMock | None = None,
 ) -> tuple[_RequestContextSetup, _RequestContext]:
     context = _RequestContext()
     context_provider = MagicMock()
     context_provider.get.return_value = context
     config_resolver = MagicMock()
-    config_resolver.resolve_config.return_value = MagicMock()
+    config_resolver.resolve_config.return_value = application_config or MagicMock()
     messages_setup = MagicMock()
     messages_setup.extract_tool_calls = MagicMock(return_value=[])
     messages_setup.run_transformers = AsyncMock(return_value=[])
@@ -318,31 +320,64 @@ class TestOrchestratorModelPick:
         request.custom_fields = MagicMock(configuration=configuration)
         return request
 
+    @staticmethod
+    def _setup_with_models() -> tuple[_RequestContextSetup, _RequestContext]:
+        config = OrchestratorConfig.model_validate(
+            {
+                "deployments": [
+                    {"deployment_id": "gpt", "default": True},
+                    {"deployment_id": "claude"},
+                ]
+            }
+        )
+        return _make_setup(application_config=MagicMock(orchestrator=config))
+
     @pytest.mark.asyncio
-    async def test_pick_is_consumed_and_stripped_from_the_request(self):
+    async def test_pick_is_consumed_stripped_and_resolved_to_its_entry(self):
         configuration = {"orchestrator_model": "claude", "other": 1}
-        setup, context = _make_setup()
+        setup, context = self._setup_with_models()
 
         with _PATCH_MODEL_VALIDATE:
             await setup.setup_context(self._request_with_configuration(configuration))
 
-        assert context.orchestrator_model_pick == "claude"
+        assert context.orchestrator_deployment.deployment_id == "claude"
         assert configuration == {"other": 1}
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("configuration", [None, {}, {"other": 1}])
-    async def test_no_pick_leaves_context_empty(self, configuration):
-        setup, context = _make_setup()
+    async def test_no_pick_resolves_to_the_default(self, configuration):
+        setup, context = self._setup_with_models()
 
         with _PATCH_MODEL_VALIDATE:
             await setup.setup_context(self._request_with_configuration(configuration))
 
-        assert context.orchestrator_model_pick is None
+        assert context.orchestrator_deployment.deployment_id == "gpt"
+
+    @pytest.mark.asyncio
+    async def test_configuration_request_resolves_to_the_default(self):
+        setup, context = self._setup_with_models()
+
+        with _PATCH_MODEL_VALIDATE:
+            await setup.setup_context(_make_config_request())
+
+        assert context.orchestrator_deployment.deployment_id == "gpt"
+
+    @pytest.mark.asyncio
+    async def test_unlisted_pick_is_rejected_naming_only_the_value(self):
+        setup, _ = self._setup_with_models()
+
+        with _PATCH_MODEL_VALIDATE, pytest.raises(InvalidRequestError) as error:
+            await setup.setup_context(
+                self._request_with_configuration({"orchestrator_model": "llama"})
+            )
+
+        assert "llama" in error.value.message
+        assert "claude" not in error.value.message
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("value", ["", "  ", 5, ["a"]])
     async def test_invalid_pick_is_rejected(self, value):
-        setup, _ = _make_setup()
+        setup, _ = self._setup_with_models()
 
         with _PATCH_MODEL_VALIDATE, pytest.raises(InvalidRequestError):
             await setup.setup_context(

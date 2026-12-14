@@ -1,9 +1,12 @@
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 
 from quickapp.config.application import OrchestratorConfig
-from quickapp.core.agent.orchestrator_model_options import OrchestratorModelOptions
+from quickapp.core.orchestrator_model._options_initializer import (
+    _OrchestratorModelOptionsInitializer,
+)
 
 
 def _make_options(
@@ -12,7 +15,7 @@ def _make_options(
     metadata_names: dict[str, str] | None = None,
     metadata_error: Exception | None = None,
     deployments: list[dict] | None = None,
-) -> OrchestratorModelOptions:
+) -> _OrchestratorModelOptionsInitializer:
     config = OrchestratorConfig.model_validate(
         {
             "deployments": deployments
@@ -34,7 +37,7 @@ def _make_options(
             )
         )
     )
-    return OrchestratorModelOptions(
+    return _OrchestratorModelOptionsInitializer(
         app_config=MagicMock(orchestrator=config),
         access=access,
         tool_config_service=MagicMock(),
@@ -59,10 +62,16 @@ class TestOptions:
         assert [o.deployment_id for o in options_provider.options] == ["gpt", "o3"]
         assert options_provider.default_option_id == "gpt"
 
-    async def test_default_falls_back_to_first_accessible(self):
+    async def test_inaccessible_default_is_still_offered_and_preselected(self):
         options_provider = _make_options(accessible={"claude", "o3"})
         await options_provider.initialize()
-        assert options_provider.default_option_id == "claude"
+        assert [o.deployment_id for o in options_provider.options] == ["gpt", "claude", "o3"]
+        assert options_provider.default_option_id == "gpt"
+
+    async def test_access_is_not_checked_for_the_default(self):
+        options_provider = _make_options(accessible=set())
+        await options_provider.initialize()
+        assert [o.deployment_id for o in options_provider.options] == ["gpt"]
 
     async def test_single_entry_offers_nothing(self):
         options_provider = _make_options(deployments=[{"deployment_id": "gpt"}])
@@ -71,6 +80,6 @@ class TestOptions:
         assert options_provider.default_option_id is None
 
     async def test_metadata_failure_falls_back_to_id(self):
-        options_provider = _make_options(metadata_error=RuntimeError("boom"))
+        options_provider = _make_options(metadata_error=httpx.ConnectError("boom"))
         await options_provider.initialize()
         assert [o.title for o in options_provider.options] == ["gpt", "Claude Sonnet", "o3"]
