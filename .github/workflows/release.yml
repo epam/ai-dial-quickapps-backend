@@ -16,7 +16,6 @@ concurrency:
 
 permissions:
   contents: write
-  packages: write
   security-events: write
 
 jobs:
@@ -28,4 +27,5 @@ jobs:
       poetry-version: "2.3.2"
       trivy-severity: "CRITICAL,HIGH,MEDIUM,LOW"
       trivy-severity-for-sarif: "CRITICAL,HIGH,MEDIUM,LOW"
+      dockerhub-enabled: true
     secrets: inherit
