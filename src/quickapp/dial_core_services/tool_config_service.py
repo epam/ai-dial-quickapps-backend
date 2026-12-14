@@ -11,7 +11,7 @@ from pydantic import SecretStr
 from quickapp.common.dial_settings import DialSettings
 from quickapp.common.localized_string import resolve_localized
 from quickapp.common.tool_timeout_utils import build_async_dial_timeout
-from quickapp.common.utils import sanitize_toolname
+from quickapp.common.utils import prefixed_toolname
 from quickapp.config.dial_deployment import DialDeploymentToolConfig
 from quickapp.config.tools.base import (
     ConfigurableSchemaArray,
@@ -164,8 +164,8 @@ class ToolConfigCoreService:
         # To make it more readable:
         # - replace %20(space) with _
         # - remove bucket prefix
-        deployment_name = sanitize_toolname(
-            f"{deployment.id.split('/')[-1].replace('%20', '_')}_tool"
+        deployment_name = prefixed_toolname(
+            deployment.id.split('/')[-1].replace('%20', '_'), "tool"
         )
 
         output_tool = DialDeploymentTool(

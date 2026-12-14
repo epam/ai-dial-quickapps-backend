@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import mimetypes
 import re
@@ -87,6 +88,26 @@ def sanitize_toolname(input_str: str) -> str:
         sanitized = f"_{sanitized}"
     sanitized = sanitized[:64]
     return sanitized
+
+
+def prefixed_toolname(prefix: str, tool: str) -> str:
+    """
+    Builds the tool name ``{prefix}_{tool}``.
+
+    A name that fits in 64 characters is returned sanitized. A longer one becomes
+    ``{prefix_cut}_{hash4}_{tool}``: the prefix is cut first (down to 8 chars), and the
+    4-char hash of the full name keeps names unique. ``sanitize_toolname`` then cuts the tool
+    name if it still does not fit.
+    """
+    raw = f"{prefix}_{tool}"
+    if len(raw) <= 64:
+        return sanitize_toolname(raw)
+    # 58 = 64 minus two separators and the 4-char hash; the tool takes what it needs,
+    # the prefix gets the rest, but never fewer than 8 chars
+    prefix_cut = prefix[: max(8, 58 - len(tool))]
+    # hash of the full name tells apart tools whose cut parts are the same
+    hash4 = hashlib.sha256(raw.encode()).hexdigest()[:4]
+    return sanitize_toolname(f"{prefix_cut}_{hash4}_{tool}")
 
 
 def sanitize_filename(filename: str, replacement: str = "-") -> str:
