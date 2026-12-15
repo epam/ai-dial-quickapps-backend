@@ -1,20 +1,23 @@
 {
   "orchestrator": {
     "propagate_stages": true,
-    "deployment": {
-      "name": "gpt-4o-2024-08-06",
-      "parameters": {
-        "temperature": 1.1,
-        "seed": 820288,
-        "custom_fields": {
-          "configuration": {
-            "betas": [
-              "token-efficient-tools-2025-02-19"
-            ]
+    "deployments": [
+      {
+        "deployment_id": "gpt-4o-2024-08-06",
+        "parameters": {
+          "temperature": 1.1,
+          "seed": 820288,
+          "custom_fields": {
+            "configuration": {
+              "betas": [
+                "token-efficient-tools-2025-02-19"
+              ]
+            }
           }
-        }
+        },
+        "default": true
       }
-    },
+    ],
     "system_prompt": {
       "type": "custom",
       "variables": {},
