@@ -10,7 +10,7 @@ import quickapp.core.application._completion_runner as completion_runner
 from quickapp.common.completion_inputs import CompletionInputs
 from quickapp.common.exceptions import ConfigResolutionException
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
-from quickapp.core.application import CompletionRunner
+from quickapp.core.application._completion_runner import CompletionRunner
 from quickapp.skills.registry.agent_skills_provider import AgentSkillsProvider
 from tests.unit_tests.common.common import create_app_configuration, make_provider
 

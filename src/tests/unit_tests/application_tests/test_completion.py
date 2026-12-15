@@ -18,7 +18,8 @@ from quickapp.common.exceptions import (
 from quickapp.common.feature_settings import FeatureSettings
 from quickapp.config.agent_settings import AgentSettings
 from quickapp.config.config_template_resolver import ConfigResolver
-from quickapp.core.application import CompletionRunner, _MessagesSetup, _RequestContext
+from quickapp.core.application import _MessagesSetup, _RequestContext
+from quickapp.core.application._completion_runner import CompletionRunner
 from quickapp.core.application._proxy_settings import ProxySettings
 from quickapp.core.application._request_context_setup import _RequestContextSetup
 
