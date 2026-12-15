@@ -16,17 +16,17 @@ class TaskSemaphore:
     """Caps concurrent tasks per request; excess tasks wait for a slot, for a bounded time."""
 
     def __init__(self, settings: RunTaskSettings) -> None:
-        self._semaphore = asyncio.Semaphore(settings.max_per_request)
+        self.__semaphore = asyncio.Semaphore(settings.max_per_request)
 
     @asynccontextmanager
     async def hold(self, wait_seconds: float) -> AsyncGenerator[None]:
         """Hold a slot; raises ``TaskQueueTimeout`` if none frees up in ``wait_seconds``."""
         try:
             async with asyncio.timeout(wait_seconds):
-                await self._semaphore.acquire()
+                await self.__semaphore.acquire()
         except TimeoutError:
             raise TaskQueueTimeout() from None
         try:
             yield
         finally:
-            self._semaphore.release()
+            self.__semaphore.release()
