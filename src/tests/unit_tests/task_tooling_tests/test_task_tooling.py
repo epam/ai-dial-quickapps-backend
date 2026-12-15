@@ -691,6 +691,31 @@ async def test_the_wait_for_a_slot_is_bounded(monkeypatch):
     assert _FakeOrchestrator.seen == []
 
 
+@pytest.mark.asyncio
+async def test_each_request_has_its_own_task_slots(monkeypatch):
+    monkeypatch.setenv("RUN_TASK_MAX_PER_REQUEST", "1")
+    injector = _test_injector()
+    first_holds, release = asyncio.Event(), asyncio.Event()
+
+    async def first_request():
+        async with injector.get(RequestScopeFactory).create_scope():
+            async with injector.get(TaskSemaphore).hold(wait_seconds=1):
+                first_holds.set()
+                await release.wait()
+
+    async def second_request():
+        await first_holds.wait()
+        try:
+            async with injector.get(RequestScopeFactory).create_scope():
+                # Shared slots would raise TaskQueueTimeout here.
+                async with injector.get(TaskSemaphore).hold(wait_seconds=0.1):
+                    pass
+        finally:
+            release.set()
+
+    await asyncio.wait_for(asyncio.gather(first_request(), second_request()), timeout=2)
+
+
 def test_task_prompt_tells_the_model_to_use_platform_tool_results():
     # Workaround for the hook-result issue in docs/hooks.md#known-issues.
     assert "executed on your behalf" in TASK_SYSTEM_PROMPT
