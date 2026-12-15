@@ -3,13 +3,20 @@ import logging
 from fastapi_injector import request_scope
 from injector import AssistedBuilder, Binder, Module, multiprovider, provider, singleton
 
-from quickapp.common import StagedBaseTool
+from quickapp.common import (
+    ACCEPT_LANGUAGE,
+    DIAL_API_KEY,
+    DIAL_BEARER,
+    TIMEZONE_HEADER_VALUE,
+    ForwardedHeaders,
+    StagedBaseTool,
+)
 from quickapp.common.preview import preview_module
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.run_task import RunTaskConfig
 from quickapp.task_tooling._run_task_settings import RunTaskSettings
 from quickapp.task_tooling._run_task_tool import RunTaskTool
-from quickapp.task_tooling._task_runner import TaskRunner
+from quickapp.task_tooling._task_runner import TaskCaller, TaskRunner
 from quickapp.task_tooling._task_semaphore import TaskSemaphore
 from quickapp.task_tooling._task_stage_wrapper import TaskStageWrapper
 from quickapp.task_tooling._tool_catalogue import DelegableToolNames
@@ -35,6 +42,23 @@ class TaskToolingModule(Module):
     def _provide_run_task_config(self, app_config: ApplicationConfig) -> RunTaskConfig:
         features = app_config.features
         return (features.run_task if features else None) or RunTaskConfig()
+
+    @provider
+    def _provide_task_caller(
+        self,
+        api_key: DIAL_API_KEY,
+        bearer: DIAL_BEARER,
+        forwarded_headers: ForwardedHeaders,
+        accept_language: ACCEPT_LANGUAGE,
+        timezone_header_value: TIMEZONE_HEADER_VALUE,
+    ) -> TaskCaller:
+        return TaskCaller(
+            api_key=api_key,
+            bearer=bearer,
+            forwarded_headers=forwarded_headers,
+            accept_language=accept_language,
+            timezone_header_value=timezone_header_value,
+        )
 
     @multiprovider
     def _provide_run_task_tools(

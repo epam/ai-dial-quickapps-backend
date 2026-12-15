@@ -4,15 +4,9 @@ import logging
 from aidial_sdk.chat_completion import Attachment, Choice, Message, Role
 from fastapi_injector import RequestScopeFactory
 from injector import ProviderOf, inject
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from quickapp.common import (
-    ACCEPT_LANGUAGE,
-    DIAL_API_KEY,
-    DIAL_BEARER,
-    TIMEZONE_HEADER_VALUE,
-    ForwardedHeaders,
-)
+from quickapp.common import ACCEPT_LANGUAGE, TIMEZONE_HEADER_VALUE, ForwardedHeaders
 from quickapp.common.abstract.completion_runner import BaseCompletionRunner, RunStats
 from quickapp.common.base_stage_wrapper import BaseStageWrapper
 from quickapp.common.completion_inputs import CompletionInputs
@@ -33,6 +27,18 @@ from quickapp.task_tooling._tool_catalogue import IMPLICIT_TASK_TOOL_NAMES
 from quickapp.task_tooling._tool_config import INHERIT_TOOLS
 
 logger = logging.getLogger(__name__)
+
+
+class TaskCaller(BaseModel):
+    """Who the task serves: the parent request's identity and locale, passed on unchanged."""
+
+    model_config = ConfigDict(frozen=True)
+
+    api_key: SecretStr
+    bearer: SecretStr | None = None
+    forwarded_headers: ForwardedHeaders = None
+    accept_language: ACCEPT_LANGUAGE = None
+    timezone_header_value: TIMEZONE_HEADER_VALUE = None
 
 
 class TaskResult(BaseModel):
@@ -60,11 +66,7 @@ class TaskRunner:
         messages_provider: ProviderOf[MessagesMixin],
         scope_factory: RequestScopeFactory,
         parent_config: ApplicationConfig,
-        api_key: DIAL_API_KEY,
-        bearer: DIAL_BEARER,
-        forwarded_headers: ForwardedHeaders,
-        accept_language: ACCEPT_LANGUAGE,
-        timezone_header_value: TIMEZONE_HEADER_VALUE,
+        caller: TaskCaller,
         config: RunTaskConfig,
         settings: RunTaskSettings,
         semaphore: TaskSemaphore,
@@ -74,11 +76,7 @@ class TaskRunner:
         self.__messages_provider = messages_provider
         self.__scope_factory = scope_factory
         self.__parent_config = parent_config
-        self.__api_key = api_key
-        self.__bearer = bearer
-        self.__forwarded_headers = forwarded_headers
-        self.__accept_language = accept_language
-        self.__timezone_header_value = timezone_header_value
+        self.__caller = caller
         self.__config = config
         self.__settings = settings
         self.__semaphore = semaphore
@@ -173,15 +171,15 @@ class TaskRunner:
         choice: Choice,
     ) -> CompletionInputs:
         return CompletionInputs(
-            api_key=self.__api_key,
-            bearer=self.__bearer,
+            # The task serves the same user: same identity, locale and time zone.
+            api_key=self.__caller.api_key,
+            bearer=self.__caller.bearer,
+            forwarded_headers=self.__caller.forwarded_headers,
+            accept_language=self.__caller.accept_language,
+            timezone_header_value=self.__caller.timezone_header_value,
             application_config=manifest,
             messages=[Message(role=Role.USER, content=prompt)],
             choice=choice,
-            forwarded_headers=self.__forwarded_headers,
-            # The task serves the same user: same locale, same time zone.
-            accept_language=self.__accept_language,
-            timezone_header_value=self.__timezone_header_value,
             tool_allowlist=allowlist,
             is_task=True,
         )
