@@ -40,7 +40,7 @@ def _make_tool() -> _MCPTool:
         perf_timer=PerformanceTimer(),
         file_service=MagicMock(spec=DialFileService),
         dial_toolset_id=None,
-        client_channel_service=MagicMock(),
+        signin_service=MagicMock(),
         timeout_resolver=noop_timeout_resolver(),
         dial_settings=dial_settings,
     )

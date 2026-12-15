@@ -35,6 +35,13 @@ def _make_service(
     )
 
 
+_METHOD = "test/question"
+
+
+async def _ask(service: ClientChannelService, keys: list[str]) -> dict[str, ClientChannelResult]:
+    return await service.ask(_METHOD, {key: {"target": key} for key in keys})
+
+
 class _FakeSSEEvent:
     def __init__(self, data: str | None = None):
         self.data = data
@@ -83,7 +90,7 @@ def _patch_sse(event_source: _FakeEventSource):
 @pytest.mark.asyncio
 async def test_no_channel_returns_no_channel():
     service = _make_service(client_channel_id=None)
-    result = await service.request_signin_batch(["toolset/a", "toolset/b"])
+    result = await _ask(service, ["toolset/a", "toolset/b"])
     assert result == {
         "toolset/a": ClientChannelResult.NO_CHANNEL,
         "toolset/b": ClientChannelResult.NO_CHANNEL,
@@ -98,7 +105,7 @@ async def test_single_success():
 
     sse_patch, client_patch = _patch_sse(event_source)
     with sse_patch, client_patch:
-        result = await service.request_signin_batch(["toolset/a"])
+        result = await _ask(service, ["toolset/a"])
 
     assert result == {"toolset/a": ClientChannelResult.SUCCESS}
 
@@ -116,7 +123,7 @@ async def test_batch_mixed_results():
 
     sse_patch, client_patch = _patch_sse(event_source)
     with sse_patch, client_patch:
-        result = await service.request_signin_batch(["toolset/a", "toolset/b"])
+        result = await _ask(service, ["toolset/a", "toolset/b"])
 
     assert result == {
         "toolset/a": ClientChannelResult.SUCCESS,
@@ -137,7 +144,7 @@ async def test_batch_maps_responses_by_id_regardless_of_order():
 
     sse_patch, client_patch = _patch_sse(event_source)
     with sse_patch, client_patch:
-        result = await service.request_signin_batch(["toolset/a", "toolset/b"])
+        result = await _ask(service, ["toolset/a", "toolset/b"])
 
     assert result == {
         "toolset/a": ClientChannelResult.SUCCESS,
@@ -157,7 +164,7 @@ async def test_jsonrpc_error_object():
 
     sse_patch, client_patch = _patch_sse(event_source)
     with sse_patch, client_patch:
-        result = await service.request_signin_batch(["toolset/a"])
+        result = await _ask(service, ["toolset/a"])
 
     assert result == {"toolset/a": ClientChannelResult.ERROR}
 
@@ -171,7 +178,7 @@ async def test_missing_entry_returns_error():
 
     sse_patch, client_patch = _patch_sse(event_source)
     with sse_patch, client_patch:
-        result = await service.request_signin_batch(["toolset/a", "toolset/b"])
+        result = await _ask(service, ["toolset/a", "toolset/b"])
 
     assert result["toolset/a"] == ClientChannelResult.SUCCESS
     assert result["toolset/b"] == ClientChannelResult.ERROR
@@ -184,7 +191,7 @@ async def test_malformed_json_returns_error():
 
     sse_patch, client_patch = _patch_sse(event_source)
     with sse_patch, client_patch:
-        result = await service.request_signin_batch(["toolset/a"])
+        result = await _ask(service, ["toolset/a"])
 
     assert result == {"toolset/a": ClientChannelResult.ERROR}
 
@@ -196,7 +203,7 @@ async def test_http_error_returns_error():
 
     sse_patch, client_patch = _patch_sse(event_source)
     with sse_patch, client_patch:
-        result = await service.request_signin_batch(["toolset/a"])
+        result = await _ask(service, ["toolset/a"])
 
     assert result == {"toolset/a": ClientChannelResult.ERROR}
 
@@ -211,7 +218,7 @@ async def test_timeout_returns_timeout():
         await asyncio.sleep(10)
 
     with patch.object(service, "_do_interact", side_effect=slow_interact):
-        result = await service.request_signin_batch(["toolset/a"])
+        result = await _ask(service, ["toolset/a"])
 
     assert result == {"toolset/a": ClientChannelResult.TIMEOUT}
 
@@ -224,21 +231,9 @@ async def test_empty_stream_returns_error():
 
     sse_patch, client_patch = _patch_sse(event_source)
     with sse_patch, client_patch:
-        result = await service.request_signin_batch(["toolset/a"])
+        result = await _ask(service, ["toolset/a"])
 
     assert result == {"toolset/a": ClientChannelResult.ERROR}
-
-
-@pytest.mark.asyncio
-async def test_request_signin_convenience():
-    """request_signin() delegates to request_signin_batch() and returns scalar."""
-    service = _make_service()
-    mock_result = {"toolset/a": ClientChannelResult.SUCCESS}
-    with patch.object(service, "request_signin_batch", return_value=mock_result) as mock_batch:
-        result = await service.request_signin("toolset/a")
-
-    assert result == ClientChannelResult.SUCCESS
-    mock_batch.assert_awaited_once_with(["toolset/a"])
 
 
 @pytest.mark.asyncio
@@ -250,36 +245,13 @@ async def test_single_result_not_list():
 
     sse_patch, client_patch = _patch_sse(event_source)
     with sse_patch, client_patch:
-        result = await service.request_signin_batch(["toolset/a"])
+        result = await _ask(service, ["toolset/a"])
 
     assert result == {"toolset/a": ClientChannelResult.SUCCESS}
 
 
 @pytest.mark.asyncio
-async def test_external_service_signin_no_channel_returns_no_channel():
-    service = _make_service(client_channel_id=None)
-    result = await service.request_external_service_signin(
-        "applications/my-app/external_services/x"
-    )
-    assert result == ClientChannelResult.NO_CHANNEL
-
-
-@pytest.mark.asyncio
-async def test_external_service_signin_success():
-    url = "applications/my-app/external_services/salesforce"
-    data = json.dumps([{"jsonrpc": "2.0", "result": "success", "id": "1"}])
-    event_source = _FakeEventSource([_FakeSSEEvent(data)])
-    service = _make_service()
-
-    sse_patch, client_patch = _patch_sse(event_source)
-    with sse_patch, client_patch:
-        result = await service.request_external_service_signin(url)
-
-    assert result == ClientChannelResult.SUCCESS
-
-
-@pytest.mark.asyncio
-async def test_external_service_signin_sends_expected_rpc_body():
+async def test_sends_expected_rpc_body():
     url = "applications/my-app/external_services/salesforce"
     data = json.dumps([{"jsonrpc": "2.0", "result": "success", "id": "1"}])
     event_source = _FakeEventSource([_FakeSSEEvent(data)])
@@ -287,58 +259,17 @@ async def test_external_service_signin_sends_expected_rpc_body():
 
     sse_patch, client_patch = _patch_sse(event_source)
     with sse_patch as mock_sse, client_patch:
-        await service.request_external_service_signin(url)
+        await _ask(service, [url])
 
     _, kwargs = mock_sse.call_args
     assert kwargs["json"] == [
         {
             "jsonrpc": "2.0",
-            "method": "external-service/signin",
-            "params": {"url": url},
+            "method": _METHOD,
+            "params": {"target": url},
             "id": "1",
         }
     ]
-
-
-@pytest.mark.asyncio
-async def test_external_service_signin_denied():
-    url = "applications/my-app/external_services/salesforce"
-    data = json.dumps([{"jsonrpc": "2.0", "result": "denied", "id": "1"}])
-    event_source = _FakeEventSource([_FakeSSEEvent(data)])
-    service = _make_service()
-
-    sse_patch, client_patch = _patch_sse(event_source)
-    with sse_patch, client_patch:
-        result = await service.request_external_service_signin(url)
-
-    assert result == ClientChannelResult.DENIED
-
-
-@pytest.mark.asyncio
-async def test_external_service_signin_timeout():
-    service = _make_service(timeout=0.01)
-
-    async def slow_interact(*args, **kwargs):
-        import asyncio
-
-        await asyncio.sleep(10)
-
-    with patch.object(service, "_do_interact", side_effect=slow_interact):
-        result = await service.request_external_service_signin("applications/my-app/x")
-
-    assert result == ClientChannelResult.TIMEOUT
-
-
-@pytest.mark.asyncio
-async def test_external_service_signin_http_error_returns_error():
-    event_source = _FakeEventSource([], status_code=404)
-    service = _make_service()
-
-    sse_patch, client_patch = _patch_sse(event_source)
-    with sse_patch, client_patch:
-        result = await service.request_external_service_signin("applications/my-app/x")
-
-    assert result == ClientChannelResult.ERROR
 
 
 @pytest.mark.asyncio
@@ -347,84 +278,10 @@ async def test_background_execution_never_asks_the_user_even_with_a_channel():
     sse_patch, client_patch = _patch_sse(_FakeEventSource([]))
 
     with sse_patch as sse, client_patch, background_execution():
-        batch = await service.request_signin_batch(["toolset/a"])
-        external = await service.request_external_service_signin("applications/a/external/x")
-        consent = await service.request_resource_consent("applications/bucket/app")
+        result = await _ask(service, ["toolset/a"])
 
-    assert batch == {"toolset/a": ClientChannelResult.NO_CHANNEL}
-    assert external == ClientChannelResult.NO_CHANNEL
-    assert consent == ClientChannelResult.NO_CHANNEL
+    assert result == {"toolset/a": ClientChannelResult.NO_CHANNEL}
     sse.assert_not_called()
-
-
-_APP = "applications/bucket/app"
-
-
-@pytest.mark.asyncio
-async def test_resource_consent_no_channel_returns_no_channel():
-    service = _make_service(client_channel_id=None)
-    sse_patch, client_patch = _patch_sse(_FakeEventSource([]))
-
-    with sse_patch as sse, client_patch:
-        result = await service.request_resource_consent(_APP)
-
-    assert result == ClientChannelResult.NO_CHANNEL
-    sse.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_resource_consent_sends_expected_rpc_body():
-    data = json.dumps([{"jsonrpc": "2.0", "result": "success", "id": "1"}])
-    service = _make_service()
-
-    sse_patch, client_patch = _patch_sse(_FakeEventSource([_FakeSSEEvent(data)]))
-    with sse_patch as mock_sse, client_patch:
-        await service.request_resource_consent(_APP)
-
-    _, kwargs = mock_sse.call_args
-    assert kwargs["json"] == [
-        {
-            "jsonrpc": "2.0",
-            "method": "resource/consent",
-            "params": {"application": _APP},
-            "id": "1",
-        }
-    ]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "entry, expected",
-    [
-        ({"result": "success"}, ClientChannelResult.SUCCESS),
-        ({"result": "denied"}, ClientChannelResult.DENIED),
-        ({"error": {"code": -32601, "message": "Unknown method"}}, ClientChannelResult.ERROR),
-    ],
-)
-async def test_resource_consent_maps_the_answer(entry, expected):
-    data = json.dumps([{"jsonrpc": "2.0", "id": "1", **entry}])
-    service = _make_service()
-
-    sse_patch, client_patch = _patch_sse(_FakeEventSource([_FakeSSEEvent(data)]))
-    with sse_patch, client_patch:
-        result = await service.request_resource_consent(_APP)
-
-    assert result == expected
-
-
-@pytest.mark.asyncio
-async def test_resource_consent_timeout():
-    service = _make_service(timeout=0.01)
-
-    async def slow_interact(*args, **kwargs):
-        import asyncio
-
-        await asyncio.sleep(10)
-
-    with patch.object(service, "_do_interact", side_effect=slow_interact):
-        result = await service.request_resource_consent(_APP)
-
-    assert result == ClientChannelResult.TIMEOUT
 
 
 @pytest.mark.asyncio
@@ -443,8 +300,8 @@ async def test_sequential_calls_use_new_ids():
         ),
         patch("quickapp.dial_core_services.client_channel_service.httpx.AsyncClient"),
     ):
-        await service.request_external_service_signin("external_services/a")
-        await service.request_external_service_signin("external_services/b")
-        await service.request_signin_batch(["toolset/a"])
+        await _ask(service, ["external_services/a"])
+        await _ask(service, ["external_services/b"])
+        await _ask(service, ["toolset/a"])
 
     assert len(set(sent_ids)) == 3, f"RPC ids repeat across calls: {sent_ids}"

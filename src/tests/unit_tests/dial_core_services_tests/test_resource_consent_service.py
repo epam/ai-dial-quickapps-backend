@@ -15,13 +15,13 @@ _OTHER = "applications/bucket/other"
 def _client_channel(answer: asyncio.Future | ClientChannelResult) -> MagicMock:
     client_channel = MagicMock(spec=ClientChannelService)
     if isinstance(answer, ClientChannelResult):
-        client_channel.request_resource_consent = AsyncMock(return_value=answer)
+        client_channel.ask = AsyncMock(side_effect=lambda _m, params: {k: answer for k in params})
     else:
 
-        async def _wait(_application: str) -> ClientChannelResult:
-            return await answer
+        async def _wait(_method: str, params: dict) -> dict[str, ClientChannelResult]:
+            return {key: await answer for key in params}
 
-        client_channel.request_resource_consent = AsyncMock(side_effect=_wait)
+        client_channel.ask = AsyncMock(side_effect=_wait)
     return client_channel
 
 
@@ -36,7 +36,7 @@ async def test_concurrent_calls_share_one_question():
     answer.set_result(ClientChannelResult.SUCCESS)
 
     assert await asyncio.gather(*callers) == [ClientChannelResult.SUCCESS] * 3
-    client_channel.request_resource_consent.assert_awaited_once_with(_APP)
+    client_channel.ask.assert_awaited_once_with("resource/consent", {_APP: {"application": _APP}})
 
 
 @pytest.mark.asyncio
@@ -46,7 +46,7 @@ async def test_refusal_is_remembered_for_the_request():
 
     assert await service.ensure(_APP) == ClientChannelResult.DENIED
     assert await service.ensure(_APP) == ClientChannelResult.DENIED
-    client_channel.request_resource_consent.assert_awaited_once()
+    client_channel.ask.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -57,7 +57,7 @@ async def test_each_application_gets_its_own_question():
     await service.ensure(_APP)
     await service.ensure(_OTHER)
 
-    assert [c.args[0] for c in client_channel.request_resource_consent.await_args_list] == [
+    assert [next(iter(c.args[1])) for c in client_channel.ask.await_args_list] == [
         _APP,
         _OTHER,
     ]
@@ -80,7 +80,7 @@ async def test_cancelled_first_caller_does_not_cancel_the_question():
         await first
     assert await second == ClientChannelResult.SUCCESS
     assert await service.ensure(_APP) == ClientChannelResult.SUCCESS
-    client_channel.request_resource_consent.assert_awaited_once()
+    client_channel.ask.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -90,7 +90,7 @@ async def test_background_run_neither_asks_nor_leaves_an_outcome():
 
     with background_execution():
         assert await service.ensure(_APP) == ClientChannelResult.NO_CHANNEL
-    client_channel.request_resource_consent.assert_not_called()
+    client_channel.ask.assert_not_called()
 
     assert await service.ensure(_APP) == ClientChannelResult.SUCCESS
-    client_channel.request_resource_consent.assert_awaited_once_with(_APP)
+    client_channel.ask.assert_awaited_once_with("resource/consent", {_APP: {"application": _APP}})

@@ -109,23 +109,39 @@ skills) are visible to transformers:
   this step, messages are fully expanded and ready for the orchestrator.
 - **Interactive login (MCP)**: When a `DialMCPToolSet` returns HTTP 401 during initialization,
   `_MCPToolInitializer` collects all unauthorized toolsets and sends a single batched sign-in request
-  to DIAL Core via `ClientChannelService`. Toolsets that succeed are retried; failures are recorded
+  through `_SigninService` (`mcp_tooling`), which asks over DIAL Core's client channel via the
+  transport-only `ClientChannelService`. Toolsets that succeed are retried; failures are recorded
   as `ToolInitializationException`. The same mechanism applies during tool execution: `_MCPTool` catches
   401 from `_MCPToolsetClient`, requests sign-in, and retries the call once. The
   `X-DIAL-CLIENT-CHANNEL-ID` request header enables this flow; without it, 401 errors fall through to
   the standard error path. Wall-clock wait for the user: env `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`
-  (default `120.0`; the deprecated `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS` is still read when the new
-  one is unset). See `docs/designs/interactive_login.md` for the full design.
+  (default `120.0`; the deprecated `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS` is still read, with a
+  warning at startup, when the new one is unset). See `docs/designs/interactive_login.md` for the full
+  design.
 - **Consent to the user's data**: when Core refuses a call of the app's `AsyncDial` with
   `403 resource_consent_required` (the user has not let the app use their files, projects or
-  conversations), `ConsentAwareHttpClient` asks the user through the same client channel
-  (`resource/consent` with the application id Core names in `error.applications[0]`) and, when the
-  user allows, repeats the call once with the same key. The caller (file tools, project preflight, prompt
-  and skill loaders, attachment resolver, …) does not know about it. Any other answer (refused, timeout,
-  error, no `X-DIAL-CLIENT-CHANNEL-ID`, background run) returns Core's original 403, handled as before.
-  `ResourceConsentService` asks at most once per application per request: concurrent refused calls
-  share one question, and a refusal is remembered for the rest of the request. A plain 403 (no code) is
-  never asked about. Same timeout as sign-in. See `docs/designs/resource_consent.md`.
+  conversations), the app asks the user through the same client channel (`resource/consent` with the
+  application id Core names in `error.applications[0]`) and, when the user allows, repeats the call once with
+  the same key. The caller (file tools, project preflight, prompt and skill loaders, attachment resolver, …)
+  does not know about it. Any other answer (refused, timeout, error, no `X-DIAL-CLIENT-CHANNEL-ID`, background
+  run) returns Core's original 403, handled as before. A plain 403 (no code) is never asked about. Same
+  timeout as sign-in. See `docs/designs/resource_consent.md`.
+
+  How it is built, in three generic layers:
+  - `RecoveringHttpClient` is the `httpx` client of the app's `AsyncDial`. For a response whose status a
+    `ResponseRecovery` handler declares, it reads the body and asks the handlers in order; the first decision
+    other than `NOT_MINE` wins. `REPEAT` sends the same request once more (at most one repeat per call),
+    `GIVE_UP` returns the original response. `ResourceConsentRecovery` is the handler for consent.
+  - `ClientChannelQuestions.ask_once((method, id), ask)` asks each question at most once per request:
+    concurrent callers share one question, a cancelled caller does not cancel it for the others, and every
+    outcome (a refusal included) is remembered for the rest of the request. A background run neither asks nor
+    leaves an outcome behind.
+  - `ClientChannelService.ask` is the client-channel transport.
+
+  **Adding a new recoverable Core refusal:** implement `ResponseRecovery` (its `statuses` and a `recover` that
+  returns `NOT_MINE` for anything that is not its case), ask the user through `ClientChannelQuestions.ask_once`
+  if needed, and add it to the `list[ResponseRecovery]` multiprovider in `DialCoreServicesModule`. The client
+  and `AppModule` do not change.
 
 #### Known issues
 
@@ -741,7 +757,8 @@ individually, `app_factory` splices in two package-level arrays:
 7. **Internal Tool Module**: Python interpreter and other built-in tools configured per application
 8. **Starters Module**: UI starter button configuration
 9. **Configuration Support API Module**: Configuration validation endpoints
-10. **DIAL Core Services Module**: DIAL Core integration (`ClientChannelService`, `ClientChannelSettings`,
+10. **DIAL Core Services Module**: DIAL Core integration (`ClientChannelService` — the client-channel transport
+    that asks the user a question, `ClientChannelSettings`,
     `DialFileService` for DIAL file bytes and the per-request file cache, `DialFilePromoter` for "URL → durable DIAL file" — DIAL metadata fetch for
     DIAL URLs, and bytes-then-upload via `AttachmentService` for external URLs; `DeploymentNamesCoreService` for the
     user's accessible deployment ids).

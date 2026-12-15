@@ -28,8 +28,12 @@ class ResourceConsentService:
             return ClientChannelResult.NO_CHANNEL
         question = self.__questions.get(application)
         if question is None:
-            question = asyncio.create_task(
-                self.__client_channel.request_resource_consent(application)
-            )
+            question = asyncio.create_task(self.__ask(application))
             self.__questions[application] = question
         return await asyncio.shield(question)
+
+    async def __ask(self, application: str) -> ClientChannelResult:
+        results = await self.__client_channel.ask(
+            "resource/consent", {application: {"application": application}}
+        )
+        return results[application]
