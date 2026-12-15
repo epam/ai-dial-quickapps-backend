@@ -27,6 +27,8 @@ from quickapp.config.predefined_content_provider import (
     PredefinedContentProvider,
     PredefinedSettings,
 )
+from quickapp.dial_core_services.consent_aware_http_client import consent_aware_dial_http_client
+from quickapp.dial_core_services.resource_consent_service import ResourceConsentService
 from quickapp.shared.config_resolvers.tool_timeout_resolver import ToolTimeoutResolver
 
 from ._initialization_error_handler import _InitializationErrorHandler
@@ -133,13 +135,24 @@ class AppModule(Module):
         api_key: DIAL_API_KEY,
         bearer: DIAL_BEARER,
         timeout_resolver: ToolTimeoutResolver,
+        resource_consent: ResourceConsentService,
     ) -> AsyncDial:
+        api_key_value = api_key.get_secret_value()
+        bearer_value = bearer.get_secret_value() if bearer else None
+        timeout = build_async_dial_timeout(timeout_resolver.resolve())
         return AsyncDial(
             base_url=dial_settings.url,
-            api_key=api_key.get_secret_value(),
+            api_key=api_key_value,
             api_version=dial_settings.api_version,
-            bearer_token=bearer.get_secret_value() if bearer else None,
-            timeout=build_async_dial_timeout(timeout_resolver.resolve()),
+            bearer_token=bearer_value,
+            timeout=timeout,
+            http_client=consent_aware_dial_http_client(
+                base_url=dial_settings.url,
+                api_key=api_key_value,
+                bearer_token=bearer_value,
+                timeout=timeout,
+                consent=resource_consent,
+            ),
         )
 
     @provider

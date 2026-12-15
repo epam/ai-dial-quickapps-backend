@@ -26,7 +26,8 @@ _INTERACT_PATH = "/v1/ops/client-channel/interact"
 
 @inject
 class ClientChannelService:
-    """Asks the user questions (sign-in, external-service sign-in) via DIAL Core's client channel."""
+    """Asks the user questions (sign-in, external-service sign-in, consent to access their data)
+    via DIAL Core's client channel."""
 
     def __init__(
         self,
@@ -62,10 +63,19 @@ class ClientChannelService:
         results = await self.__ask("external-service/signin", {url: {"url": url}})
         return results[url]
 
+    async def request_resource_consent(self, application: str) -> ClientChannelResult:
+        """Ask the user to let ``application`` access their data with the user's own rights.
+
+        On ``SUCCESS`` the user has recorded the consent in Core: the caller repeats its refused
+        call at once, with the same key.
+        """
+        results = await self.__ask("resource/consent", {application: {"application": application}})
+        return results[application]
+
     async def __ask(
         self, method: str, params_by_key: dict[str, dict[str, str]]
     ) -> dict[str, ClientChannelResult]:
-        """Ask one sign-in question per key (toolset ID or external-service URL) in one batch.
+        """Ask one question per key (toolset ID, external-service URL, application ID) in one batch.
 
         Never raises: every failure maps to a ClientChannelResult for each key.
         """
@@ -185,5 +195,5 @@ class ClientChannelService:
 
 
 def _log_targets(keys: Iterable[str]) -> list[str]:
-    """Toolset IDs pass through unchanged; external-service URLs lose query and userinfo."""
+    """Toolset and application IDs pass through unchanged; URLs lose query and userinfo."""
     return [sanitize_url(key) for key in keys]

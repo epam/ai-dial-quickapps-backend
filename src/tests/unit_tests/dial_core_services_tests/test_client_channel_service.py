@@ -349,10 +349,82 @@ async def test_background_execution_never_asks_the_user_even_with_a_channel():
     with sse_patch as sse, client_patch, background_execution():
         batch = await service.request_signin_batch(["toolset/a"])
         external = await service.request_external_service_signin("applications/a/external/x")
+        consent = await service.request_resource_consent("applications/bucket/app")
 
     assert batch == {"toolset/a": ClientChannelResult.NO_CHANNEL}
     assert external == ClientChannelResult.NO_CHANNEL
+    assert consent == ClientChannelResult.NO_CHANNEL
     sse.assert_not_called()
+
+
+_APP = "applications/bucket/app"
+
+
+@pytest.mark.asyncio
+async def test_resource_consent_no_channel_returns_no_channel():
+    service = _make_service(client_channel_id=None)
+    sse_patch, client_patch = _patch_sse(_FakeEventSource([]))
+
+    with sse_patch as sse, client_patch:
+        result = await service.request_resource_consent(_APP)
+
+    assert result == ClientChannelResult.NO_CHANNEL
+    sse.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_resource_consent_sends_expected_rpc_body():
+    data = json.dumps([{"jsonrpc": "2.0", "result": "success", "id": "1"}])
+    service = _make_service()
+
+    sse_patch, client_patch = _patch_sse(_FakeEventSource([_FakeSSEEvent(data)]))
+    with sse_patch as mock_sse, client_patch:
+        await service.request_resource_consent(_APP)
+
+    _, kwargs = mock_sse.call_args
+    assert kwargs["json"] == [
+        {
+            "jsonrpc": "2.0",
+            "method": "resource/consent",
+            "params": {"application": _APP},
+            "id": "1",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "entry, expected",
+    [
+        ({"result": "success"}, ClientChannelResult.SUCCESS),
+        ({"result": "denied"}, ClientChannelResult.DENIED),
+        ({"error": {"code": -32601, "message": "Unknown method"}}, ClientChannelResult.ERROR),
+    ],
+)
+async def test_resource_consent_maps_the_answer(entry, expected):
+    data = json.dumps([{"jsonrpc": "2.0", "id": "1", **entry}])
+    service = _make_service()
+
+    sse_patch, client_patch = _patch_sse(_FakeEventSource([_FakeSSEEvent(data)]))
+    with sse_patch, client_patch:
+        result = await service.request_resource_consent(_APP)
+
+    assert result == expected
+
+
+@pytest.mark.asyncio
+async def test_resource_consent_timeout():
+    service = _make_service(timeout=0.01)
+
+    async def slow_interact(*args, **kwargs):
+        import asyncio
+
+        await asyncio.sleep(10)
+
+    with patch.object(service, "_do_interact", side_effect=slow_interact):
+        result = await service.request_resource_consent(_APP)
+
+    assert result == ClientChannelResult.TIMEOUT
 
 
 @pytest.mark.asyncio

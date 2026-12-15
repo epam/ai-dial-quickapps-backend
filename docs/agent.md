@@ -114,7 +114,29 @@ skills) are visible to transformers:
   401 from `_MCPToolsetClient`, requests sign-in, and retries the call once. The
   `X-DIAL-CLIENT-CHANNEL-ID` request header enables this flow; without it, 401 errors fall through to
   the standard error path. Wall-clock wait for the user: env `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`
-  (default `120.0`; the deprecated `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS` is still read when the new one is unset). See `docs/designs/interactive_login.md` for the full design.
+  (default `120.0`; the deprecated `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS` is still read when the new
+  one is unset). See `docs/designs/interactive_login.md` for the full design.
+- **Consent to the user's data**: when Core refuses a call of the app's `AsyncDial` with
+  `403 resource_consent_required` (the user has not let the app use their files, projects or
+  conversations), `ConsentAwareHttpClient` asks the user through the same client channel
+  (`resource/consent` with the application id Core names in `error.applications[0]`) and, when the
+  user allows, repeats the call once with the same key. The caller (file tools, project preflight, prompt
+  and skill loaders, attachment resolver, …) does not know about it. Any other answer (refused, timeout,
+  error, no `X-DIAL-CLIENT-CHANNEL-ID`, background run) returns Core's original 403, handled as before.
+  `ResourceConsentService` asks at most once per application per request: concurrent refused calls
+  share one question, and a refusal is remembered for the rest of the request. A plain 403 (no code) is
+  never asked about. Same timeout as sign-in. See `docs/designs/resource_consent.md`.
+
+#### Known issues
+
+- **An older DIAL Chat leaves the consent question unanswered** until `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`
+  (once per application per request): it skips unknown client-channel methods. Workaround: deploy a Chat that
+  answers `resource/consent` first.
+- **A tool whose per-call timeout is below `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`** is cancelled while the
+  user is still answering (the same applies to MCP sign-in). Other calls waiting for the same question
+  still get the answer. Workaround: a tool timeout above the channel timeout (the default 300 s is).
+- **A request whose body can be sent only once** (a streamed upload) is not repeated after a consent; the
+  caller gets the original 403. `aidial-client` sends bytes or multipart files, which repeat.
 
 ### 6. Error Handling
 
@@ -156,6 +178,7 @@ request did during an incident without raising verbosity or exposing conversatio
 | `Request received` (deployment, message/attachment counts) | `_QuickAppCompletion` |
 | `Request initialized` (tool counts per type, skills, contexts) | `_QuickAppCompletion` |
 | `Client channel question requested` / `resolved` (method, targets, per-target outcome, duration) | `ClientChannelService` |
+| `Resource consent required` / `Resource consent repeat sent` (application, repeat status) | `ConsentAwareHttpClient` |
 | `Model call completed` (iteration, deployment, duration, finish, requested tools, token usage) | `Orchestrator` |
 | `Tool call completed` (tool, tool_call_id, duration, outcome) | `StagedBaseTool` |
 | `Fallback applied` (tool_call_id, strategy) | `FallbackProcessor` |

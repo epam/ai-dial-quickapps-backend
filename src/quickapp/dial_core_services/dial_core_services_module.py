@@ -14,6 +14,7 @@ from quickapp.dial_core_services.dial_file_promoter import DialFilePromoter
 from quickapp.dial_core_services.dial_file_service import DialFileService
 from quickapp.dial_core_services.dial_prompt_loader import DialPromptLoader
 from quickapp.dial_core_services.project_files import ProjectFilesClient
+from quickapp.dial_core_services.resource_consent_service import ResourceConsentService
 from quickapp.dial_core_services.storage._routed_file_storage import RoutedFileStorage
 from quickapp.dial_core_services.storage._v1_file_storage import V1FileStorage
 from quickapp.dial_core_services.storage.file_storage import FileStorage
@@ -36,6 +37,7 @@ class DialCoreServicesModule(Module):
         binder.bind(DialPromptLoader, DialPromptLoader, scope=request_scope)
         binder.bind(ClientChannelSettings, ClientChannelSettings, scope=singleton)
         binder.bind(ClientChannelService, ClientChannelService, scope=request_scope)
+        binder.bind(ResourceConsentService, ResourceConsentService, scope=request_scope)
         binder.bind(
             FolderListingProvider,  # type: ignore[type-abstract]
             to=DialFolderListingProvider,
