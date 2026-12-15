@@ -3,10 +3,13 @@
 import asyncio
 import logging
 
+import httpx
+from aidial_client import DialException
 from injector import inject
 from pydantic import BaseModel, ConfigDict
 
 from quickapp.common.base_initializer import ConfigurationInitializer
+from quickapp.common.exceptions import OrchestratorInitializationException
 from quickapp.common.localized_string import resolve_localized
 from quickapp.config.application import ApplicationConfig, OrchestratorDeploymentConfig
 from quickapp.core.agent.orchestrator_deployment_cache_service import (
@@ -16,6 +19,8 @@ from quickapp.dial_core_services.tool_config_service import ToolConfigCoreServic
 from quickapp.shared.user_access import DeploymentAccess
 
 logger = logging.getLogger(__name__)
+
+_LABEL_ERRORS = (DialException, httpx.HTTPError, RuntimeError, OrchestratorInitializationException)
 
 
 class _OrchestratorModelOption(BaseModel):
@@ -58,10 +63,8 @@ class _OrchestratorModelOptionsInitializer(ConfigurationInitializer):
         return self.__options
 
     @property
-    def default_option_id(self) -> str | None:
+    def default_option_id(self) -> str:
         """The preselected model: always the manifest default."""
-        if not self.__options:
-            return None
         return self.__config.default_deployment.deployment_id
 
     async def initialize(self) -> None:
@@ -86,9 +89,8 @@ class _OrchestratorModelOptionsInitializer(ConfigurationInitializer):
             metadata = await self.__deployment_cache.fetch_metadata(
                 self.__tool_config_service.get_deployment_metadata, deployment.deployment_id
             )
-        except (
-            Exception
-        ) as e:  # a label is cosmetic; whatever the fetch raises, never fail /configuration
+        # A label is cosmetic: whatever the fetch raises, never fail /configuration.
+        except _LABEL_ERRORS as e:
             logger.warning(
                 "Could not load the display name of deployment %s (%s); using its id",
                 deployment.deployment_id,
@@ -98,4 +100,4 @@ class _OrchestratorModelOptionsInitializer(ConfigurationInitializer):
         name = metadata.display_name
         if isinstance(name, dict):
             name = resolve_localized(name)
-        return name if isinstance(name, str) and name else deployment.deployment_id
+        return name or deployment.deployment_id

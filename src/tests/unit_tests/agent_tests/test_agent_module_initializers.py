@@ -11,7 +11,6 @@ from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConf
 from quickapp.core.agent.agent_module import AgentModule
 from quickapp.dial_core_services.dial_prompt_loader import DialPromptLoader
 from quickapp.dial_core_services.tool_config_service import ToolConfigCoreService
-from quickapp.shared.user_access import DeploymentAccess
 from tests.unit_tests.common.common import create_app_configuration, create_test_app
 
 
@@ -28,9 +27,6 @@ class _StubDependenciesModule(Module):
             ToolConfigCoreService,
             to=lambda: MagicMock(spec=ToolConfigCoreService),
             scope=request_scope,
-        )
-        binder.bind(
-            DeploymentAccess, to=lambda: MagicMock(spec=DeploymentAccess), scope=request_scope
         )
         binder.bind(
             DialPromptLoader, to=lambda: MagicMock(spec=DialPromptLoader), scope=request_scope

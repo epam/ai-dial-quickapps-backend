@@ -190,7 +190,7 @@ The pick arrives as `custom_fields.configuration.orchestrator_model`.
 - **Owner:** `_RequestContextSetup` resolves the pick to the **effective** `OrchestratorDeploymentConfig`, stores it on
   `_RequestContext` and `AppModule` exposes it as the `ORCHESTRATOR_DEPLOYMENT` DI type. A bad pick is rejected in that
   one explicit place, before any initializer runs.
-- **Semantics:** missing -> default entry. Listed id -> that entry. Unlisted id -> 4xx (invalid request), message names the
+- **Semantics:** missing -> default entry. Listed id -> that entry. Unlisted id -> invalid-request error (delivered as an error event after the stream has started when the client streams, so Chat sees HTTP 200 there), message names the
   value only. Access to a listed model is not pre-checked: Core enforces it on the orchestrator call.
 - **Single source of truth:** all current readers of `orchestrator.deployment` (`_OrchestratorDeploymentInitializer`,
   `_ChatCompletionConfigBuilder`, `Orchestrator`, the `agent_module` client provider, request-start logging in
@@ -212,8 +212,8 @@ inside `custom_fields.configuration`. No new field or header is introduced.
 | The key reaches the orchestrator LLM, which rejects an unknown field with 400              | The orchestrator builds its own outbound request; incoming `custom_fields` are not copied into it. The only `custom_fields.configuration` that goes out is what the manifest sets on the entry (`to_custom_fields_payload`). `_RequestContextSetup` additionally removes `orchestrator_model` from the stored request configuration, so no later code path can forward it. |
 | The key reaches a downstream deployment tool, whose app rejects an unknown property         | The key is stripped at ingestion (above), before tool parameters are merged into `custom_fields.configuration` in `BaseDeploymentTool._pre_process_params`. |
 | Chat keeps the pick in the conversation and re-sends it after the user switches to another agent or a plain model | Chat must send `configuration` only to the agent whose schema declared the property, and drop it when the agent changes. Open question 1. |
-| The app later drops a model from the manifest while old conversations still send it       | Stale pick -> clear 4xx naming the id; Chat then resets to the default (decided, see Decisions below). |
-| An app with a single deployment receives the key from a stale client                        | Same validation applies: the id equals the default -> accepted; any other id -> 4xx. The key is stripped in both cases. |
+| The app later drops a model from the manifest while old conversations still send it       | Stale pick -> clear invalid-request error naming the id (delivered as an error event after the stream has started when the client streams, so Chat sees HTTP 200 there); Chat then resets to the default (decided, see Decisions below). |
+| An app with a single deployment receives the key from a stale client                        | Same validation applies: the id equals the default -> accepted; any other id -> invalid-request error. The key is stripped in both cases. |
 
 **Why not other channels:**
 
@@ -264,7 +264,7 @@ nothing is stored server-side.
 
 ## Decisions
 
-- **Invalid pick behavior.** A pick that is not listed fails with a 4xx naming the value. Falling back to the default
+- **Invalid pick behavior.** A pick that is not listed fails with an invalid-request error naming the value (delivered as an error event after the stream has started when the client streams, so Chat sees HTTP 200 there). Falling back to the default
   would silently run a model the user did not choose. A listed model the user cannot access is refused by Core.
 
 ---
@@ -275,9 +275,9 @@ nothing is stored server-side.
 |------------------------------|-------------------------------------------|-----------------------|
 | absent                       | `deployments` with default `gpt-4o`       | `gpt-4o`              |
 | `claude-sonnet-5-5`          | listed in `deployments`                   | that entry + its parameters |
-| `claude-sonnet-5-5`          | not listed                                | 4xx                   |
+| `claude-sonnet-5-5`          | not listed                                | invalid-request error |
 | absent                       | legacy `deployment` only                  | that deployment       |
-| any non-default id           | legacy `deployment` only                  | 4xx                   |
+| any non-default id           | legacy `deployment` only                  | invalid-request error |
 
 Invalid manifests (all rejected at load):
 

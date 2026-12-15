@@ -19,8 +19,8 @@ def _normalize(deployment_id: str) -> str:
 class DeploymentAccess:
     """Request-scoped check of a deployment against what DIAL Core lets the user call.
 
-    Not opt-in: it backs the orchestrator model picker, which must never offer or run a model the
-    user cannot access, and `ToolAccessFilter` delegates to it. Queries DIAL Core lazily, once per
+    Not opt-in: it backs the orchestrator model picker (which hides non-default models the user
+    cannot access) and `ToolAccessFilter` delegates to it. Queries DIAL Core lazily, once per
     request (the instance is request-scoped, so every consumer shares that one query). Fails open
     when DIAL Core cannot be queried, because DIAL Core still enforces access at call time.
     """

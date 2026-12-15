@@ -314,9 +314,9 @@ See [docs/agent.md — Orchestrator attachment strategies](./agent.md#orchestrat
 - **Parameters are per entry.** Nothing is inherited from another entry: an entry that omits a parameter gets the
   model's own default, and a parameter configured for one model is never sent to another.
 - **Model picker.** With more than one entry the app's `/configuration` schema advertises an `orchestrator_model`
-  property (`oneOf` of `const`/`title`, defaulting to the default entry), limited to models the user can access. Chat
+  property (`oneOf` of `const`/`title`, defaulting to the default entry), omitting non-default models the user cannot access. Chat
   sends the pick as `custom_fields.configuration.orchestrator_model`. A single-entry app advertises nothing.
-- **Invalid picks are rejected** with an error naming the value when the model is not listed. A listed model the user
+- **Invalid picks are rejected** with an error naming the value when the model is not listed (streaming clients receive it as an error event). A listed model the user
   cannot access is refused by DIAL Core on the model call. Without a pick the default is used. An app called as a tool uses its default unless the caller sets
   `orchestrator_model` in the tool's configuration parameters.
 - **Validation at load.** The manifest is rejected for an empty list, no default, several defaults, a duplicate

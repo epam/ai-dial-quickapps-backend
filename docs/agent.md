@@ -241,7 +241,7 @@ An app can offer several orchestrator models (`orchestrator.deployments`) and le
   a model, either of which would answer an unknown property with `400 Bad Request`. The orchestrator builds its own
   outbound request and never copies the incoming `custom_fields`; only the parameters configured on the picked entry go out.
 - **Resolution.** `_RequestContextSetup` resolves the pick to a manifest entry right after the config is loaded, before any
-  initializer runs: no pick -> default; listed pick -> that entry; unlisted pick -> `InvalidRequestError` (400). The entry
+  initializer runs: no pick -> default; listed pick -> that entry; unlisted pick -> `InvalidRequestError` (raised after the response stream opened, so streaming clients get an error event). The entry
   is stored on `_RequestContext` and exposed by `AppModule` as the `ORCHESTRATOR_DEPLOYMENT` DI type.
   Access to a picked model is not pre-checked: Core enforces it on the orchestrator call with the user's key.
   `_OrchestratorDeploymentInitializer`, `_ChatCompletionConfigBuilder`, `Orchestrator`, the orchestrator client provider and

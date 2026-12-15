@@ -78,7 +78,6 @@ class TestOptions:
         options_provider = _make_options(deployments=[{"deployment_id": "gpt"}])
         await options_provider.initialize()
         assert options_provider.options == []
-        assert options_provider.default_option_id is None
 
     @pytest.mark.parametrize(
         "error",

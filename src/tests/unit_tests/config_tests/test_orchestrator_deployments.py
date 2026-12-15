@@ -43,7 +43,7 @@ class TestValidList:
 
 
 class TestLegacyDeployment:
-    def test_is_normalized_to_default_single_entry(self, caplog, monkeypatch):
+    def test_is_normalized_to_default_single_entry(self, caplog):
         application._warn_legacy_deployment.cache_clear()
         with caplog.at_level(logging.WARNING):
             config = OrchestratorConfig.model_validate(
@@ -55,7 +55,7 @@ class TestLegacyDeployment:
         assert config.deployment is None
         assert "deprecated" in caplog.text
 
-    def test_deprecation_is_warned_once_per_process(self, caplog, monkeypatch):
+    def test_deprecation_is_warned_once_per_process(self, caplog):
         application._warn_legacy_deployment.cache_clear()
         with caplog.at_level(logging.WARNING):
             for _ in range(3):

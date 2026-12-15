@@ -113,6 +113,7 @@ class _RequestContextSetup:
             await request.request_dial_application_properties()
         )
         log_customised_catch_all_strategies(context.application_config)
+        # Only a completion request can carry a pick; a configuration request runs on the default.
         pick = _consume_orchestrator_model_pick(request) if isinstance(request, Request) else None
         context.orchestrator_deployment = _resolve_orchestrator_deployment(
             context.application_config, pick

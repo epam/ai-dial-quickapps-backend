@@ -104,7 +104,7 @@ def with_default_schema() -> dict:
 class TestSchemaReflectsEnvDefault:
     def test_neither_field_is_required_in_schema(self, baseline_schema):
         orchestrator = baseline_schema["properties"]["orchestrator"]
-        assert "default" not in orchestrator["properties"]["deployments"].get("default", {})
+        assert "default" not in orchestrator["properties"]["deployments"]
         assert "deployment" not in orchestrator.get("required", [])
         assert "deployments" not in orchestrator.get("required", [])
 
