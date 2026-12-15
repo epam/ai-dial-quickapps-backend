@@ -79,10 +79,13 @@ The canonical shape, condensed from the GPT-5 variant in `openai.json`:
       "applicationTypeSchemaId": "https://mydial.epam.com/custom_application_schemas/quickapps2",
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "name": "gpt-5-2025-08-07",
-            "parameters": { "seed": 820288 }
-          },
+          "deployments": [
+            {
+              "deployment_id": "gpt-5-2025-08-07",
+              "default": true,
+              "parameters": { "seed": 820288 }
+            }
+          ],
           "system_prompt": { "type": "predefined", "template": "gpt_prompt" }
         },
         "contexts": [],

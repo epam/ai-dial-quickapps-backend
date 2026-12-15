@@ -50,7 +50,7 @@ their own DI wiring; e.g. `ExternalFetchModule` in `shared/external_fetch/` and 
 (the shared agent-home path resolver) in `shared/home_path/`, `FileTransferModule` (the `file:` argument
 transformer and `FileLoaderService`) in `shared/file_transfer/`, `DeploymentClientModule` (the unpinned
 `DEPLOYMENT_AZURE_CLIENT` provider) in `shared/deployment_client/`, and `UserAccessModule` (the per-user tool
-access filter) in `shared/user_access/`), and `skills/` exposes `skills_module`
+access filter and the shared `DeploymentAccess` check) in `shared/user_access/`), and `skills/` exposes `skills_module`
 (the skills registry plus one module per skill source).
 
 → Deep dive: [`docs/agent.md`](docs/agent.md) | [`docs/skills.md`](docs/skills.md) | [`docs/file_transfer.md`](docs/file_transfer.md) | [`docs/error_handling.md`](docs/error_handling.md)

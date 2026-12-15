@@ -449,7 +449,7 @@ Every strategy also accepts `top_k` (default `10`, maximum tools returned) and `
 ```json
 {
   "orchestrator": {
-    "deployment": { "name": "gpt-4o" },
+    "deployments": [{ "deployment_id": "gpt-4o", "default": true }],
     "tool_discovery": {
       "enabled": true,
       "service_model": "gpt-4o-mini",

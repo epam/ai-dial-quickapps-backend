@@ -112,7 +112,7 @@ class TestSchemaReflectsEnvDefault:
         deployments = with_default_schema["properties"]["orchestrator"]["properties"]["deployments"]
         assert deployments["default"] == [{"deployment_id": _SAMPLE_DEPLOYMENT, "default": True}]
 
-    def test_env_set_does_not_mutate_dial_deployment_config_def(
+    def test_env_set_does_not_mutate_orchestrator_deployment_config_def(
         self, baseline_schema, with_default_schema
     ):
         # The shared $def must stay identical — only the referencing slot gains a default.

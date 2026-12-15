@@ -112,8 +112,9 @@ class OrchestratorDeploymentConfig(DialDeploymentConfig):
 
 # The orchestrator entry the request runs on: the user's pick from `custom_fields.configuration`
 # (validated against the manifest list), else the manifest default. Every reader of the
-# orchestrator deployment or its parameters goes through it. Declared here, not in `common/`,
-# because `common` must not import `config` (that would be an import cycle).
+# orchestrator deployment or its parameters goes through it. Declared here, not in `common/`:
+# `config.application` imports from `common`, so a type in `common/_di_types.py` that needs
+# `OrchestratorDeploymentConfig` would close an import cycle.
 ORCHESTRATOR_DEPLOYMENT = Annotated[OrchestratorDeploymentConfig, "ORCHESTRATOR_DEPLOYMENT"]
 
 
@@ -219,6 +220,8 @@ class OrchestratorConfig(BaseModel):
                     "(or the deprecated 'orchestrator.deployment')"
                 )
             self.deployments = [OrchestratorDeploymentConfig(deployment_id=env_id, default=True)]
+        if len(self.deployments) == 1:
+            self.deployments[0].default = True
         self._validate_deployments()
         return self
 
@@ -226,8 +229,6 @@ class OrchestratorConfig(BaseModel):
         deployments = self.deployments
         if not deployments:
             raise ValueError("Empty deployments list: 'orchestrator.deployments' needs an entry")
-        if len(deployments) == 1:
-            deployments[0].default = True
         defaults = [d.deployment_id for d in deployments if d.default]
         if not defaults:
             raise ValueError(

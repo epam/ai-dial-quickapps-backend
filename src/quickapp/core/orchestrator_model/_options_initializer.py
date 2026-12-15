@@ -11,10 +11,12 @@ from pydantic import BaseModel, ConfigDict
 from quickapp.common.base_initializer import ConfigurationInitializer
 from quickapp.common.exceptions import OrchestratorInitializationException
 from quickapp.common.localized_string import resolve_localized
-from quickapp.config.application import ApplicationConfig, OrchestratorDeploymentConfig
-from quickapp.core.agent.orchestrator_deployment_cache_service import (
-    OrchestratorDeploymentCacheService,
+from quickapp.config.application import (
+    ApplicationConfig,
+    OrchestratorConfig,
+    OrchestratorDeploymentConfig,
 )
+from quickapp.core.agent import OrchestratorDeploymentCacheService
 from quickapp.dial_core_services.tool_config_service import ToolConfigCoreService
 from quickapp.shared.user_access import DeploymentAccess
 
@@ -51,7 +53,7 @@ class _OrchestratorModelOptionsInitializer(ConfigurationInitializer):
         tool_config_service: ToolConfigCoreService,
         deployment_cache: OrchestratorDeploymentCacheService,
     ) -> None:
-        self.__config = app_config.orchestrator
+        self.__config: OrchestratorConfig = app_config.orchestrator
         self.__access: DeploymentAccess = access
         self.__tool_config_service: ToolConfigCoreService = tool_config_service
         self.__deployment_cache: OrchestratorDeploymentCacheService = deployment_cache

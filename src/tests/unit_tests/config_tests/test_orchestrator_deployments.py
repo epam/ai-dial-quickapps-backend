@@ -3,9 +3,9 @@ import logging
 import pytest
 from pydantic import ValidationError
 
-import quickapp.common  # noqa: F401  # isort: skip -- must load before config.application
-from quickapp.config import application  # isort: skip
-from quickapp.config.application import OrchestratorConfig  # isort: skip
+import quickapp.common  # noqa: F401  # must load before config.application
+from quickapp.config import application
+from quickapp.config.application import OrchestratorConfig
 
 
 def _entry(deployment_id: str, **extra) -> dict:

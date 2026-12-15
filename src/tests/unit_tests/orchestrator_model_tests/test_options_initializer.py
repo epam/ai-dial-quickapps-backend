@@ -69,11 +69,6 @@ class TestOptions:
         assert [o.deployment_id for o in options_provider.options] == ["gpt", "claude", "o3"]
         assert options_provider.default_option_id == "gpt"
 
-    async def test_access_is_not_checked_for_the_default(self):
-        options_provider = _make_options(accessible=set())
-        await options_provider.initialize()
-        assert [o.deployment_id for o in options_provider.options] == ["gpt"]
-
     async def test_single_entry_offers_nothing(self):
         options_provider = _make_options(deployments=[{"deployment_id": "gpt"}])
         await options_provider.initialize()

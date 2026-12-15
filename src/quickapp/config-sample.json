@@ -3,7 +3,7 @@
     "propagate_stages": true,
     "deployments": [
       {
-        "name": "gpt-4o-2024-08-06",
+        "deployment_id": "gpt-4o-2024-08-06",
         "parameters": {
           "temperature": 1.1,
           "seed": 820288,
