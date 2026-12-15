@@ -194,7 +194,8 @@ request did during an incident without raising verbosity or exposing conversatio
 | `Request received` (deployment, message/attachment counts) | `_QuickAppCompletion` |
 | `Request initialized` (tool counts per type, skills, contexts) | `_QuickAppCompletion` |
 | `Client channel question requested` / `resolved` (method, targets, per-target outcome, duration) | `ClientChannelService` |
-| `Resource consent required` / `Resource consent repeat sent` (application, repeat status) | `ConsentAwareHttpClient` |
+| `Response recovery requested` (handler, status, decision) / `Response recovery repeat sent` (handler, repeat status) | `RecoveringHttpClient` |
+| `Resource consent required` (application) | `ResourceConsentRecovery` |
 | `Model call completed` (iteration, deployment, duration, finish, requested tools, token usage) | `Orchestrator` |
 | `Tool call completed` (tool, tool_call_id, duration, outcome) | `StagedBaseTool` |
 | `Fallback applied` (tool_call_id, strategy) | `FallbackProcessor` |

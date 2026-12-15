@@ -373,7 +373,7 @@ Structured events with ids, statuses and outcomes only; the 403 body that the cl
 | Event | Owner |
 |---|---|
 | `Client channel question requested` / `resolved` (method, targets, outcomes, duration) | `ClientChannelService` |
-| `Response recovery requested` (handler, status) / `Response recovery repeat sent` (handler, status of the repeat) | `RecoveringHttpClient` |
+| `Response recovery requested` (handler, status, decision) / `Response recovery repeat sent` (handler, status of the repeat) | `RecoveringHttpClient` |
 | `Resource consent required` (application) | `ResourceConsentRecovery` |
 
 A body that cannot be repeated is a `WARNING` from `RecoveringHttpClient`.
