@@ -9,15 +9,19 @@ from injector import Binder, Injector, Module, ProviderOf
 
 from quickapp.common import ToolCallResult
 from quickapp.common.state_holder import StateHolder
-from quickapp.config.application import ApplicationConfig, OrchestratorConfig
-from quickapp.config.dial_deployment import DialDeploymentConfig, DialDeploymentParameters
+from quickapp.config.application import (
+    ApplicationConfig,
+    OrchestratorConfig,
+    OrchestratorDeploymentConfig,
+)
+from quickapp.config.dial_deployment import DialDeploymentParameters
 from quickapp.config.prompt import CustomSystemPromptConfig
 from quickapp.config.tools.base import AttachmentConfig
 from quickapp.config.toolsets.toolset import ToolSet
 from quickapp.core.agent.lazy_loaded_tools_holder import LazyLoadedToolsHolder
 from quickapp.dial_core_services.deployment_names_service import DeploymentNamesCoreService
 from quickapp.dial_core_services.dial_prompt_loader import DialPromptLoader
-from quickapp.shared.user_access import ToolAccessFilter
+from quickapp.shared.user_access import DeploymentAccess, ToolAccessFilter
 from quickapp.skills import ResolvedSkill, SkillFileReader
 from quickapp.skills.skill_metadata import SkillMetadata
 
@@ -82,10 +86,13 @@ def create_request_body(message_content: str) -> dict[str, str]:
 def create_app_configuration(toolsets: list[ToolSet]) -> ApplicationConfig:
     return ApplicationConfig(
         orchestrator=OrchestratorConfig(
-            deployment=DialDeploymentConfig(
-                deployment_id="gpt-4o-mini-2024-07-18",
-                parameters=DialDeploymentParameters(),
-            ),
+            deployments=[
+                OrchestratorDeploymentConfig(
+                    deployment_id="gpt-4o-mini-2024-07-18",
+                    default=True,
+                    parameters=DialDeploymentParameters(),
+                )
+            ],
             system_prompt=CustomSystemPromptConfig(
                 type="custom", content="test", variables={"test": "test"}
             ),
@@ -124,7 +131,9 @@ def make_access_filter(
     """Real `ToolAccessFilter`; inert unless ``app_config`` enables ``features.tool_access_filter``."""
     return ToolAccessFilter(
         app_config=app_config or create_app_configuration([]),
-        deployment_names_service=deployment_names_service or make_deployment_names_service([]),
+        deployment_access=DeploymentAccess(
+            deployment_names_service or make_deployment_names_service([])
+        ),
     )
 
 

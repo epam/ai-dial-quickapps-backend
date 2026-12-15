@@ -1,8 +1,11 @@
 {
   "orchestrator": {
-    "deployment": {
-      "deployment_id": "error-injection-model"
-    },
+    "deployments": [
+      {
+        "deployment_id": "error-injection-model",
+        "default": true
+      }
+    ],
     "system_prompt": {
       "type": "custom",
       "variables": {},

@@ -22,7 +22,7 @@ from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.presentation_settings import PresentationSettings
 from quickapp.common.project_context import PROJECT_CONTEXT
 from quickapp.common.tool_timeout_utils import build_async_dial_timeout
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConfig
 from quickapp.config.predefined_content_provider import (
     PredefinedContentProvider,
     PredefinedSettings,
@@ -115,6 +115,12 @@ class AppModule(Module):
     @provider
     def __provide_timezone_header_value(self, context: _RequestContext) -> TIMEZONE_HEADER_VALUE:
         return context.timezone_header_value
+
+    @provider
+    def __provide_orchestrator_deployment(
+        self, context: _RequestContext
+    ) -> ORCHESTRATOR_DEPLOYMENT:
+        return context.orchestrator_deployment
 
     @provider
     def __provide_stage(self, choice: Choice) -> Stage:

@@ -6,13 +6,16 @@
       "applicationTypeSchemaId": "https://mydial.epam.com/custom_application_schemas/quickapps2",
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "deployment_id": "gpt-4o-2024-11-20",
-            "parameters": {
-              "temperature": 1.0,
-              "seed": 820288
+          "deployments": [
+            {
+              "deployment_id": "gpt-4o-2024-11-20",
+              "parameters": {
+                "temperature": 1.0,
+                "seed": 820288
+              },
+              "default": true
             }
-          },
+          ],
           "system_prompt": {
             "type": "predefined",
             "template": "gpt_prompt"
@@ -50,12 +53,15 @@
       "applicationTypeSchemaId": "https://mydial.epam.com/custom_application_schemas/quickapps2",
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "deployment_id": "gpt-5-2025-08-07",
-            "parameters": {
-              "seed": 820288
+          "deployments": [
+            {
+              "deployment_id": "gpt-5-2025-08-07",
+              "parameters": {
+                "seed": 820288
+              },
+              "default": true
             }
-          },
+          ],
           "system_prompt": {
             "type": "predefined",
             "template": "gpt_prompt"
@@ -93,9 +99,12 @@
       "applicationTypeSchemaId": "https://mydial.epam.com/custom_application_schemas/quickapps2",
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "deployment_id": "gpt-5.2-2025-12-11"
-          },
+          "deployments": [
+            {
+              "deployment_id": "gpt-5.2-2025-12-11",
+              "default": true
+            }
+          ],
           "system_prompt": {
             "type": "predefined",
             "template": "gpt_prompt"
