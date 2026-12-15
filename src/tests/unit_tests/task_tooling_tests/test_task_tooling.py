@@ -128,6 +128,7 @@ async def _enter_parent_scope(injector: Injector, config: ApplicationConfig) -> 
     context.bearer = None
     context.forwarded_headers = {}
     context.application_config = config
+    context.orchestrator_deployment = config.orchestrator.default_deployment
     context.messages = [Message(role=Role.USER, content="do the thing")]
     return context
 

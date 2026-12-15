@@ -39,6 +39,8 @@ class TaskCaller(BaseModel):
     forwarded_headers: ForwardedHeaders = None
     accept_language: ACCEPT_LANGUAGE = None
     timezone_header_value: TIMEZONE_HEADER_VALUE = None
+    # The task runs on the model the parent request picked, not the manifest default.
+    orchestrator_model: str
 
 
 class TaskResult(BaseModel):
@@ -129,7 +131,7 @@ class TaskRunner:
         manifest = compile_task_manifest(
             self.__parent_config, self.__config, explicit_tools=allowlist.names is not None
         )
-        self.__log_start(manifest, allowlist)
+        self.__log_start(manifest, allowlist, self.__caller.orchestrator_model)
 
         # The task writes to a Choice like any request; its chunks are rendered into
         # the delegating agent's tool stage instead of being sent to a user.
@@ -149,11 +151,11 @@ class TaskRunner:
             )
 
     @staticmethod
-    def __log_start(manifest: ApplicationConfig, allowlist: ToolAllowlist) -> None:
+    def __log_start(manifest: ApplicationConfig, allowlist: ToolAllowlist, deployment: str) -> None:
         logger.info(
             format_event(
                 "Running task",
-                deployment=manifest.orchestrator.deployment.deployment_id,
+                deployment=deployment,
                 tools=(
                     INHERIT_TOOLS
                     if allowlist.names is None
@@ -182,6 +184,7 @@ class TaskRunner:
             choice=choice,
             tool_allowlist=allowlist,
             is_task=True,
+            orchestrator_model=self.__caller.orchestrator_model,
         )
 
     async def __run_child(self, inputs: CompletionInputs) -> RunStats:

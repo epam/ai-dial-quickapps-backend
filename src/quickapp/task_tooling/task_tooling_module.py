@@ -12,7 +12,7 @@ from quickapp.common import (
     StagedBaseTool,
 )
 from quickapp.common.preview import preview_module
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConfig
 from quickapp.config.run_task import RunTaskConfig
 from quickapp.task_tooling._run_task_settings import RunTaskSettings
 from quickapp.task_tooling._run_task_tool import RunTaskTool
@@ -51,6 +51,7 @@ class TaskToolingModule(Module):
         forwarded_headers: ForwardedHeaders,
         accept_language: ACCEPT_LANGUAGE,
         timezone_header_value: TIMEZONE_HEADER_VALUE,
+        orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT,
     ) -> TaskCaller:
         return TaskCaller(
             api_key=api_key,
@@ -58,6 +59,7 @@ class TaskToolingModule(Module):
             forwarded_headers=forwarded_headers,
             accept_language=accept_language,
             timezone_header_value=timezone_header_value,
+            orchestrator_model=orchestrator_deployment.deployment_id,
         )
 
     @multiprovider
