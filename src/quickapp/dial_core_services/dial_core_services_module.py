@@ -5,10 +5,10 @@ from injector import Binder, Module, provider, singleton
 
 from quickapp.common.abstract.folder_listing_provider import FolderListingProvider
 from quickapp.common.project_context import PROJECT_CONTEXT
+from quickapp.dial_core_services._client_channel_settings import ClientChannelSettings
 from quickapp.dial_core_services._folder_listing_provider import DialFolderListingProvider
-from quickapp.dial_core_services._interactive_login_service import InteractiveLoginService
-from quickapp.dial_core_services._interactive_login_settings import InteractiveLoginSettings
 from quickapp.dial_core_services.attachment_service import AttachmentService
+from quickapp.dial_core_services.client_channel_service import ClientChannelService
 from quickapp.dial_core_services.deployment_names_service import DeploymentNamesCoreService
 from quickapp.dial_core_services.dial_file_promoter import DialFilePromoter
 from quickapp.dial_core_services.dial_file_service import DialFileService
@@ -34,8 +34,8 @@ class DialCoreServicesModule(Module):
         binder.bind(DialFileService, DialFileService, scope=request_scope)
         binder.bind(DialFilePromoter, DialFilePromoter, scope=request_scope)
         binder.bind(DialPromptLoader, DialPromptLoader, scope=request_scope)
-        binder.bind(InteractiveLoginSettings, InteractiveLoginSettings, scope=singleton)
-        binder.bind(InteractiveLoginService, InteractiveLoginService, scope=request_scope)
+        binder.bind(ClientChannelSettings, ClientChannelSettings, scope=singleton)
+        binder.bind(ClientChannelService, ClientChannelService, scope=request_scope)
         binder.bind(
             FolderListingProvider,  # type: ignore[type-abstract]
             to=DialFolderListingProvider,
