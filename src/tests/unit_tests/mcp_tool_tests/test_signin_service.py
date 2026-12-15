@@ -14,7 +14,6 @@ def _client_channel() -> MagicMock:
             key: ClientChannelResult.SUCCESS for key in params_by_key
         }
     )
-    client_channel.ask_one = AsyncMock(return_value=ClientChannelResult.DENIED)
     return client_channel
 
 
@@ -58,5 +57,5 @@ async def test_external_service_signin_asks_with_the_url():
 
     result = await _SigninService(client_channel).request_external_service_signin(url)
 
-    client_channel.ask_one.assert_awaited_once_with("external-service/signin", url, {"url": url})
-    assert result == ClientChannelResult.DENIED
+    client_channel.ask.assert_awaited_once_with("external-service/signin", {url: {"url": url}})
+    assert result == ClientChannelResult.SUCCESS

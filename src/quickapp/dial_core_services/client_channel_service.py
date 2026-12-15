@@ -44,11 +44,6 @@ class ClientChannelService:
         self.__client_channel_id = client_channel_id
         self.__settings = settings
 
-    async def ask_one(self, method: str, key: str, params: dict[str, str]) -> ClientChannelResult:
-        """Ask one question; see ``ask``."""
-        results = await self.ask(method, {key: params})
-        return results[key]
-
     async def ask(
         self, method: str, params_by_key: dict[str, dict[str, str]]
     ) -> dict[str, ClientChannelResult]:

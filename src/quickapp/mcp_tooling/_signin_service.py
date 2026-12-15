@@ -32,4 +32,5 @@ class _SigninService:
 
     async def request_external_service_signin(self, url: str) -> ClientChannelResult:
         """Ask the user to sign in to an external service through its sign-in URL."""
-        return await self.__client_channel.ask_one(_EXTERNAL_SERVICE_SIGNIN, url, {"url": url})
+        results = await self.__client_channel.ask(_EXTERNAL_SERVICE_SIGNIN, {url: {"url": url}})
+        return results[url]

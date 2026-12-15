@@ -42,10 +42,6 @@ async def _ask(service: ClientChannelService, keys: list[str]) -> dict[str, Clie
     return await service.ask(_METHOD, {key: {"target": key} for key in keys})
 
 
-async def _ask_one(service: ClientChannelService, key: str) -> ClientChannelResult:
-    return await service.ask_one(_METHOD, key, {"target": key})
-
-
 class _FakeSSEEvent:
     def __init__(self, data: str | None = None):
         self.data = data
@@ -255,28 +251,7 @@ async def test_single_result_not_list():
 
 
 @pytest.mark.asyncio
-async def test_ask_one_no_channel_returns_no_channel():
-    service = _make_service(client_channel_id=None)
-    result = await _ask_one(service, "applications/my-app/external_services/x")
-    assert result == ClientChannelResult.NO_CHANNEL
-
-
-@pytest.mark.asyncio
-async def test_ask_one_success():
-    url = "applications/my-app/external_services/salesforce"
-    data = json.dumps([{"jsonrpc": "2.0", "result": "success", "id": "1"}])
-    event_source = _FakeEventSource([_FakeSSEEvent(data)])
-    service = _make_service()
-
-    sse_patch, client_patch = _patch_sse(event_source)
-    with sse_patch, client_patch:
-        result = await _ask_one(service, url)
-
-    assert result == ClientChannelResult.SUCCESS
-
-
-@pytest.mark.asyncio
-async def test_ask_one_sends_expected_rpc_body():
+async def test_sends_expected_rpc_body():
     url = "applications/my-app/external_services/salesforce"
     data = json.dumps([{"jsonrpc": "2.0", "result": "success", "id": "1"}])
     event_source = _FakeEventSource([_FakeSSEEvent(data)])
@@ -284,7 +259,7 @@ async def test_ask_one_sends_expected_rpc_body():
 
     sse_patch, client_patch = _patch_sse(event_source)
     with sse_patch as mock_sse, client_patch:
-        await _ask_one(service, url)
+        await _ask(service, [url])
 
     _, kwargs = mock_sse.call_args
     assert kwargs["json"] == [
@@ -298,57 +273,14 @@ async def test_ask_one_sends_expected_rpc_body():
 
 
 @pytest.mark.asyncio
-async def test_ask_one_denied():
-    url = "applications/my-app/external_services/salesforce"
-    data = json.dumps([{"jsonrpc": "2.0", "result": "denied", "id": "1"}])
-    event_source = _FakeEventSource([_FakeSSEEvent(data)])
-    service = _make_service()
-
-    sse_patch, client_patch = _patch_sse(event_source)
-    with sse_patch, client_patch:
-        result = await _ask_one(service, url)
-
-    assert result == ClientChannelResult.DENIED
-
-
-@pytest.mark.asyncio
-async def test_ask_one_timeout():
-    service = _make_service(timeout=0.01)
-
-    async def slow_interact(*args, **kwargs):
-        import asyncio
-
-        await asyncio.sleep(10)
-
-    with patch.object(service, "_do_interact", side_effect=slow_interact):
-        result = await _ask_one(service, "applications/my-app/x")
-
-    assert result == ClientChannelResult.TIMEOUT
-
-
-@pytest.mark.asyncio
-async def test_ask_one_http_error_returns_error():
-    event_source = _FakeEventSource([], status_code=404)
-    service = _make_service()
-
-    sse_patch, client_patch = _patch_sse(event_source)
-    with sse_patch, client_patch:
-        result = await _ask_one(service, "applications/my-app/x")
-
-    assert result == ClientChannelResult.ERROR
-
-
-@pytest.mark.asyncio
 async def test_background_execution_never_asks_the_user_even_with_a_channel():
     service = _make_service(client_channel_id="test-channel")
     sse_patch, client_patch = _patch_sse(_FakeEventSource([]))
 
     with sse_patch as sse, client_patch, background_execution():
-        batch = await _ask(service, ["toolset/a"])
-        external = await _ask_one(service, "applications/a/external/x")
+        result = await _ask(service, ["toolset/a"])
 
-    assert batch == {"toolset/a": ClientChannelResult.NO_CHANNEL}
-    assert external == ClientChannelResult.NO_CHANNEL
+    assert result == {"toolset/a": ClientChannelResult.NO_CHANNEL}
     sse.assert_not_called()
 
 
@@ -368,8 +300,8 @@ async def test_sequential_calls_use_new_ids():
         ),
         patch("quickapp.dial_core_services.client_channel_service.httpx.AsyncClient"),
     ):
-        await _ask_one(service, "external_services/a")
-        await _ask_one(service, "external_services/b")
+        await _ask(service, ["external_services/a"])
+        await _ask(service, ["external_services/b"])
         await _ask(service, ["toolset/a"])
 
     assert len(set(sent_ids)) == 3, f"RPC ids repeat across calls: {sent_ids}"
