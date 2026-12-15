@@ -15,8 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
-  security-events: write
+  contents: write # version commit, tag, GitHub release
+  packages: write # image push
+  security-events: write # Trivy SARIF upload
 
 jobs:
   release:
@@ -27,5 +28,6 @@ jobs:
       poetry-version: "2.3.2"
       trivy-severity: "CRITICAL,HIGH,MEDIUM,LOW"
       trivy-severity-for-sarif: "CRITICAL,HIGH,MEDIUM,LOW"
+      platforms: "linux/amd64,linux/arm64"
       dockerhub-enabled: true
     secrets: inherit
