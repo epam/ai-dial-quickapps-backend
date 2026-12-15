@@ -35,43 +35,11 @@ services:
       retries: 40
 
   themes:
-    image: epam/ai-dial-chat-themes:0.10.0
+    image: epam/ai-dial-chat-themes:development
     ports:
       - "3011:3000"
 
-  chat:
-    ports:
-      - "3010:3000"
-    image: epam/ai-dial-chat:development-0.x
-    depends_on:
-      themes:
-        condition: service_started
-      core:
-        condition: service_started
-      keycloak:
-        condition: service_healthy
-    environment:
-      NEXTAUTH_SECRET: "secret"
-      # Without this, NextAuth infers the callback host from its internal port (3000) instead
-      # of the published one (3010), sending Keycloak an unregistered redirect_uri.
-      NEXTAUTH_URL: "http://localhost:3010"
-      THEMES_CONFIG_HOST: "http://themes:8080"
-      DIAL_API_HOST: "http://core:8080"
-      DIAL_API_KEY: "dial_api_key"
-      ENABLED_FEATURES: "voice-input,conversations-section,prompts-section,top-settings,top-clear-conversation,top-chat-info,top-chat-model-settings,empty-chat-settings,header,footer,request-api-key,report-an-issue,likes,conversations-sharing,prompts-sharing,input-files,attachments-manager,conversations-publishing,prompts-publishing,custom-logo,input-links,custom-applications,message-templates,marketplace,code-apps,applications-sharing,marketplace-table-view,edit-last-assistant-message,edit-all-assistant-message,toolsets,dislike-comment,code-interpreter,live-chat-interaction"
-      AUTH_DEBUG_ENABLED: "true"
-      PROXY_LANGUAGE_HEADER: "accept-language"
-      # dev users: admin-dev/admin-dev, user-dev/user-dev
-      AUTH_KEYCLOAK_CLIENT_ID: "dial-local"
-      AUTH_KEYCLOAK_SECRET: "dial-local-dev-secret"
-      AUTH_KEYCLOAK_HOST: "https://keycloak.localtest.me:8443/realms/dial-dev"
-      AUTH_KEYCLOAK_ADMIN_ROLE_NAMES: "admin"
-      AUTH_KEYCLOAK_DIAL_ROLES_FIELD: "realm_access.roles"
-      NODE_EXTRA_CA_CERTS: "/certs/ca.crt"
-    volumes:
-      - ./docker_compose_files/keycloak/certs/ca.crt:/certs/ca.crt:ro
-
-  # New NestJS-based chat-api/SPA build, run alongside legacy `chat` above (see PR #519).
+  # DIAL Chat (NestJS chat-api + SPA). Dev users: admin-dev/admin-dev, user-dev/user-dev.
   chat-new:
     image: epam/ai-dial-chat:development
     ports:
@@ -105,6 +73,8 @@ services:
       ALLOWED_IFRAME_ORIGINS: "http://localhost:4600"
       SKILL_USAGE_ENABLED: "true"
       PROJECTS_ENABLED: "true"
+      # Client channel: interactive MCP sign-in questions from Quick Apps (X-DIAL-CLIENT-CHANNEL-ID).
+      LIVE_CHAT_INTERACTION_ENABLED: "true"
     volumes:
       - ./docker_compose_files/keycloak/certs/ca.crt:/certs/ca.crt:ro
 
@@ -293,7 +263,7 @@ services:
       NEXTAUTH_URL: "http://localhost:3020"
       DIAL_CORE_API_URL: "http://core:8080"
       THEMES_CONFIG_URL: "http://themes:8080"
-      DIAL_LINK: "http://localhost:3010"
+      DIAL_LINK: "http://localhost:3012"
       DEPLOYMENTS_ENABLED: "true"
       MCP_REGISTRY_ENABLED: "false"
       NIM_ENABLED: "false"
