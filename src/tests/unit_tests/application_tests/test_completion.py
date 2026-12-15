@@ -169,7 +169,7 @@ def make_request_completion():
             completion_runner.AgentSkillsProvider: SimpleNamespace(get_all_skills=lambda: []),
         }
         if orchestrator is not None:
-            mapping[quick_app_completion.Orchestrator] = orchestrator
+            mapping[completion_runner.Orchestrator] = orchestrator
         if extra_mapping:
             mapping.update(extra_mapping)
 
@@ -184,7 +184,7 @@ def make_request_completion():
             error_handler=init_handler,
             perf_timer=mapping[quick_app_completion.PerformanceTimer],
             # Lazy, like ProviderOf: tests patch the mapping after building.
-            orchestrator_provider=_lazy(injector, quick_app_completion.Orchestrator),
+            orchestrator_provider=_lazy(injector, completion_runner.Orchestrator),
             config_provider=_lazy(injector, completion_runner.ApplicationConfig),
             deployment_provider=_lazy(injector, completion_runner.ORCHESTRATOR_DEPLOYMENT),
             tools_provider=_lazy(injector, list[completion_runner.StagedBaseTool]),
@@ -236,6 +236,7 @@ async def test_chat_completion_success(make_request_completion):
         iteration_count = 1
         total_tool_calls = 0
         completion_kind = "completed"
+        usage_statistics: list = []
 
         async def invoke(self):
             orchestrator_called["count"] += 1
@@ -260,6 +261,7 @@ async def test_chat_completion_orchestrator_exceed_raises_dial_error(make_reques
         iteration_count = 1
         total_tool_calls = 0
         completion_kind = "completed"
+        usage_statistics: list = []
 
         async def invoke(self):
             raise OrchestratorExceedMaxIterationsException()
@@ -286,6 +288,7 @@ async def test_chat_completion_generic_exception_raises_generic_message(make_req
         iteration_count = 1
         total_tool_calls = 0
         completion_kind = "completed"
+        usage_statistics: list = []
 
         async def invoke(self):
             raise ValueError("boom")
@@ -301,6 +304,29 @@ async def test_chat_completion_generic_exception_raises_generic_message(make_req
     assert "Something went wrong with the execution of your request" in display
     assert exc.value.status_code == 500
     assert choice.contents == []
+
+
+@pytest.mark.asyncio
+async def test_failed_request_logs_the_counts_it_reached(make_request_completion, caplog):
+    class OrchFailsLate:
+        iteration_count = 2
+        total_tool_calls = 3
+        completion_kind = "completed"
+        usage_statistics: list = []
+
+        async def invoke(self):
+            raise ValueError("boom")
+
+    request, completion, _ = make_request_completion(OrchFailsLate(), api_key="k")
+
+    with caplog.at_level("INFO", logger=quick_app_completion.__name__):
+        with pytest.raises(DialHTTPException):
+            await completion.chat_completion(request, FakeResponse(FakeChoice()))
+
+    [completed] = [r.message for r in caplog.records if r.message.startswith("Request completed")]
+    assert "outcome=failed" in completed
+    assert "iterations=2" in completed
+    assert "tool_calls=3" in completed
 
 
 @pytest.mark.asyncio
@@ -354,6 +380,7 @@ async def test_chat_completion_http_error_raises_safe_message(make_request_compl
         iteration_count = 1
         total_tool_calls = 0
         completion_kind = "completed"
+        usage_statistics: list = []
 
         async def invoke(self):
             raise HTTPError("http://internal-service/secret-endpoint failure")
@@ -389,6 +416,7 @@ async def test_chat_completion_openai_internal_server_error_raises_safe_message(
         iteration_count = 1
         total_tool_calls = 0
         completion_kind = "completed"
+        usage_statistics: list = []
 
         async def invoke(self):
             raise _openai.InternalServerError(
@@ -425,6 +453,7 @@ async def test_chat_completion_sets_context_messages_when_request_is_request(
         iteration_count = 1
         total_tool_calls = 0
         completion_kind = "completed"
+        usage_statistics: list = []
 
         async def invoke(self):
             return None
@@ -557,6 +586,7 @@ async def test_chat_completion_accepts_system_message_when_override_enabled(
         iteration_count = 1
         total_tool_calls = 0
         completion_kind = "completed"
+        usage_statistics: list = []
 
         async def invoke(self):
             pass

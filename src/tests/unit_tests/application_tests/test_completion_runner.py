@@ -65,9 +65,7 @@ class _Harness:
 async def test_run_drives_the_lifecycle_in_order():
     harness = _Harness()
 
-    orchestrator = await harness.runner.run(_inputs())
-
-    assert orchestrator is harness.orchestrator
+    assert await harness.runner.run(_inputs())
     assert harness.calls == [
         "setup_context",
         "initializers",
@@ -86,9 +84,8 @@ async def test_run_stops_at_unresolvable_config():
         side_effect=ConfigResolutionException(message="bad", template_name="t", json_path="/")
     )
 
-    orchestrator = await harness.runner.run(_inputs())
-
-    assert orchestrator is None
+    assert not await harness.runner.run(_inputs())
+    assert harness.runner.stats.iterations == 0
     # The issue is rendered; nothing downstream runs.
     assert harness.calls == ["initialization_issues"]
     assert harness.timer.get_data()[completion_runner.TIMER_PERIOD]["end_time"] is not None
@@ -98,8 +95,14 @@ async def test_run_stops_at_unresolvable_config():
 async def test_run_closes_the_timer_period_when_the_orchestrator_fails():
     harness = _Harness()
     harness.orchestrator.invoke = AsyncMock(side_effect=ValueError("boom"))
+    harness.orchestrator.iteration_count = 2
+    harness.orchestrator.total_tool_calls = 3
+    harness.orchestrator.usage_statistics = []
+    harness.orchestrator.completion_kind = "completed"
 
     with pytest.raises(ValueError):
         await harness.runner.run(_inputs())
 
     assert harness.timer.get_data()[completion_runner.TIMER_PERIOD]["end_time"] is not None
+    # The counts of a failed run stay readable.
+    assert (harness.runner.stats.iterations, harness.runner.stats.tool_calls) == (2, 3)

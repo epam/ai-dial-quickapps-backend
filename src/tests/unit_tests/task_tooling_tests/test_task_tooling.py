@@ -62,9 +62,12 @@ def _parent_config(run_task: RunTaskConfig | None = None) -> ApplicationConfig:
 
 
 class _FakeRun:
-    """What `TaskRunner` reads from a finished run."""
+    """What `CompletionRunner.stats` reads from the orchestrator."""
 
     usage_statistics: list[DeploymentUsage] = []
+    iteration_count = 1
+    total_tool_calls = 0
+    completion_kind = "completed"
 
 
 class _FakeOrchestrator(_FakeRun):
