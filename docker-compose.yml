@@ -35,7 +35,7 @@ services:
       retries: 40
 
   themes:
-    image: epam/ai-dial-chat-themes:0.10.0
+    image: epam/ai-dial-chat-themes:development
     ports:
       - "3011:3000"
 
@@ -73,6 +73,9 @@ services:
 
   # New NestJS-based chat-api/SPA build, run alongside legacy `chat` above (see PR #519).
   chat-new:
+    build:
+      context: ../ai-dial-chat
+      dockerfile: Dockerfile
     image: epam/ai-dial-chat:development
     ports:
       - "3012:5000"
@@ -105,6 +108,7 @@ services:
       ALLOWED_IFRAME_ORIGINS: "http://localhost:4600"
       SKILL_USAGE_ENABLED: "true"
       PROJECTS_ENABLED: "true"
+      LIVE_CHAT_INTERACTION_ENABLED: "true"
     volumes:
       - ./docker_compose_files/keycloak/certs/ca.crt:/certs/ca.crt:ro
 
