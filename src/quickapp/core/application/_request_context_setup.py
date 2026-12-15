@@ -11,9 +11,8 @@ from quickapp.common.project_context import extract_project_context
 from quickapp.common.tool_fallback.catch_all_scanner import log_customised_catch_all_strategies
 from quickapp.config.application import ApplicationConfig, OrchestratorDeploymentConfig
 from quickapp.config.config_template_resolver import ConfigResolver
-
-from ._messages_setup import _MessagesSetup
-from ._request_context import _RequestContext
+from quickapp.core.application._messages_setup import _MessagesSetup
+from quickapp.core.application._request_context import _RequestContext
 
 logger = logging.getLogger(__name__)
 

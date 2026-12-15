@@ -31,17 +31,16 @@ from quickapp.config.predefined_content_provider import (
     PredefinedSettings,
 )
 from quickapp.core.application._completion_runner import CompletionRunner
+from quickapp.core.application._initialization_error_handler import _InitializationErrorHandler
+from quickapp.core.application._messages_setup import _MessagesSetup
+from quickapp.core.application._otel_settings import _OtelSettings
+from quickapp.core.application._proxy_settings import ProxySettings
+from quickapp.core.application._quick_app_application import _QuickAppApplication
+from quickapp.core.application._quick_app_completion import _QuickAppCompletion
+from quickapp.core.application._request_context import _RequestContext
+from quickapp.core.application._request_context_setup import _RequestContextSetup
 from quickapp.dial_core_services.recovering_http_client import recovering_dial_http_client
 from quickapp.shared.config_resolvers.tool_timeout_resolver import ToolTimeoutResolver
-
-from ._initialization_error_handler import _InitializationErrorHandler
-from ._messages_setup import _MessagesSetup
-from ._otel_settings import _OtelSettings
-from ._proxy_settings import ProxySettings
-from ._quick_app_application import _QuickAppApplication
-from ._quick_app_completion import _QuickAppCompletion
-from ._request_context import _RequestContext
-from ._request_context_setup import _RequestContextSetup
 
 
 class AppModule(Module):
