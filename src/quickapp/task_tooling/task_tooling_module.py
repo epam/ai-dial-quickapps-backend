@@ -8,11 +8,11 @@ from quickapp.common.preview import preview_module
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.run_task import RunTaskConfig
 from quickapp.task_tooling._run_task_settings import RunTaskSettings
-from quickapp.task_tooling._run_task_tool import _RunTaskTool
+from quickapp.task_tooling._run_task_tool import RunTaskTool
 from quickapp.task_tooling._task_runner import TaskRunner
 from quickapp.task_tooling._task_semaphore import TaskSemaphore
-from quickapp.task_tooling._task_stage_wrapper import _TaskStageWrapper
-from quickapp.task_tooling._tool_catalogue import _DelegableToolNames
+from quickapp.task_tooling._task_stage_wrapper import TaskStageWrapper
+from quickapp.task_tooling._tool_catalogue import DelegableToolNames
 from quickapp.task_tooling._tool_config import RUN_TASK_TOOL_CONFIG
 
 logger = logging.getLogger(__name__)
@@ -27,8 +27,8 @@ class TaskToolingModule(Module):
         # Per request: parallel run_task calls in one turn share the cap; turns don't compete.
         binder.bind(TaskSemaphore, to=TaskSemaphore, scope=request_scope)
         binder.bind(TaskRunner, to=TaskRunner, scope=request_scope)
-        binder.bind(_DelegableToolNames, to=_DelegableToolNames, scope=request_scope)
-        binder.bind(_TaskStageWrapper, to=_TaskStageWrapper)
+        binder.bind(DelegableToolNames, to=DelegableToolNames, scope=request_scope)
+        binder.bind(TaskStageWrapper, to=TaskStageWrapper)
         logger.debug("TaskTooling module configuration completed")
 
     @provider
@@ -40,7 +40,7 @@ class TaskToolingModule(Module):
     def _provide_run_task_tools(
         self,
         config: RunTaskConfig,
-        tool_builder: AssistedBuilder[_RunTaskTool],
+        tool_builder: AssistedBuilder[RunTaskTool],
     ) -> list[StagedBaseTool]:
         if not config.enabled:
             return []

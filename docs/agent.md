@@ -518,7 +518,7 @@ intermediate tool calls never enter the delegating conversation.
 - `prompt` — the whole task, and the child's only message.
 - `tools` — `["inherit"]` (a bare `"inherit"` is accepted too) gives the child every tool the
   delegating agent sees except `internal_run_task`. Otherwise it is a list of exact tool names;
-  `_RunTaskTool` rejects unknown names with `InvalidToolCallParameterException` and lists the valid
+  `RunTaskTool` rejects unknown names with `InvalidToolCallParameterException` and lists the valid
   ones. An explicit list always also gets the readers for inherited skills, contexts and MCP resources
   (`internal_skills_read_skill`, `internal_attachments_available_context`,
   `internal_attachments_get_content`, `read_mcp_resource`) and the file readers an offloaded tool result
@@ -549,7 +549,7 @@ raises `TaskToolErrorException`, which is forwarded to the model. A `FallbackAge
 `hard_stop` tool in the task passes through `StagedBaseTool` and stops the delegating turn.
 
 **Usage.** `TaskRunner` reads the child's usage from the runner's stats (`RunStats.usage`) and
-`_RunTaskTool` returns it on `ToolCallResult.usage`: the task's model calls get a row under the tool's name.
+`RunTaskTool` returns it on `ToolCallResult.usage`: the task's model calls get a row under the tool's name.
 
 See [`docs/designs/run_task_tool.md`](designs/run_task_tool.md).
 

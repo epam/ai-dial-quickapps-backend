@@ -11,8 +11,8 @@ from quickapp.common.tool_allowlist import ToolAllowlist
 from quickapp.config.application import StageDisplayLevel
 from quickapp.config.tools.internal import InternalTool
 from quickapp.task_tooling._task_runner import TaskRunner
-from quickapp.task_tooling._task_stage_wrapper import _TaskStageWrapper
-from quickapp.task_tooling._tool_catalogue import IMPLICIT_TASK_TOOL_NAMES, _DelegableToolNames
+from quickapp.task_tooling._task_stage_wrapper import TaskStageWrapper
+from quickapp.task_tooling._tool_catalogue import IMPLICIT_TASK_TOOL_NAMES, DelegableToolNames
 from quickapp.task_tooling._tool_config import INHERIT_TOOLS, is_inherit
 
 # Keeps the unknown-tool error readable for apps with large MCP catalogues.
@@ -28,16 +28,16 @@ def _listing(names: list[str]) -> str:
 
 
 @inject
-class _RunTaskTool(StagedBaseTool):
+class RunTaskTool(StagedBaseTool):
     """``internal_run_task`` — run a self-contained task and return its final answer."""
 
     def __init__(
         self,
-        stage_wrapper_builder: AssistedBuilder[_TaskStageWrapper],
+        stage_wrapper_builder: AssistedBuilder[TaskStageWrapper],
         tool_config: InternalTool,
         perf_timer: PerformanceTimer,
         runner: TaskRunner,
-        delegable_tools: _DelegableToolNames,
+        delegable_tools: DelegableToolNames,
         stage_display_level: StageDisplayLevel = StageDisplayLevel.INFO,
         **kwargs: Any,
     ) -> None:

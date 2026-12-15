@@ -35,7 +35,7 @@ _NON_DELEGABLE_TOOL_NAMES: frozenset[str] = frozenset(
 
 
 @inject
-class _DelegableToolNames:
+class DelegableToolNames:
     """Names of the delegating agent's tools that a task may be given.
 
     Resolved lazily at call time: the run_task tool is itself one of these tools, so

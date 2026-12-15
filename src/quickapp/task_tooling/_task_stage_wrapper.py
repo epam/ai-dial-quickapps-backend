@@ -18,7 +18,7 @@ def _format_tools(tools: Any) -> str:
 
 
 @inject
-class _TaskStageWrapper(TimedStageWrapper):
+class TaskStageWrapper(TimedStageWrapper):
 
     def _get_stage_title_from_params(self, parameters: dict[str, Any]) -> str:
         name = parameters.get("name")

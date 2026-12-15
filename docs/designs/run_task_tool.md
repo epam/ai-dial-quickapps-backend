@@ -60,7 +60,7 @@ weather tools.
 
 ### Tool contract
 
-Owner: `_RunTaskTool`. `internal_run_task(name: str, prompt: str, tools: list[str])`, enabled per app by the
+Owner: `RunTaskTool`. `internal_run_task(name: str, prompt: str, tools: list[str])`, enabled per app by the
 preview field `features.run_task` (`enabled`, `max_iterations`, `timeout_seconds`). With `features.run_task`
 omitted or `null`, the tool is off; `enabled` defaults to `false`.
 
@@ -79,7 +79,7 @@ omitted or `null`, the tool is off; `enabled` defaults to `false`.
 
   `[]` therefore means "no capability tools". Names the app doesn't have are harmless: the allowlist only narrows.
 
-The valid names come from `_DelegableToolNames`, which resolves `list[StagedBaseTool]` and `list[StaticTool]`
+The valid names come from `DelegableToolNames`, which resolves `list[StagedBaseTool]` and `list[StaticTool]`
 lazily at call time: the tool is itself part of that list, so resolving it at construction would cycle. Deferred
 tools are included; model-hidden and client tools are not, and neither are `internal_run_task` and
 `internal_tool_search`.
@@ -89,7 +89,7 @@ tools are included; model-hidden and client tools are not, and neither are `inte
 ```mermaid
 sequenceDiagram
     participant Agent as Orchestrator (agent)
-    participant Tool as _RunTaskTool
+    participant Tool as RunTaskTool
     participant Runner as TaskRunner
     participant CR as CompletionRunner
     participant Child as Orchestrator (task)
@@ -320,7 +320,7 @@ and regenerated schema files.
 - `config/run_task.py` — `RunTaskConfig`; `Features.run_task` as a `PreviewField`.
 - `common/staged_base_tool.py` — `FallbackAgentStopException` passes through a tool body.
 - `task_tooling/` — `TaskToolingModule` (`@preview_module`), singleton `RunTaskSettings`, request-scoped `TaskSemaphore`,
-  `TaskRunner`, `_RunTaskTool`, `_DelegableToolNames`, `_TaskStageWrapper`, `compile_task_manifest`,
+  `TaskRunner`, `RunTaskTool`, `DelegableToolNames`, `TaskStageWrapper`, `compile_task_manifest`,
   `TaskOutputSink`, `TaskToolErrorException` (`_exceptions.py`), `TASK_SYSTEM_PROMPT` (`_task_prompt.py`).
 - `app_factory.py` — registers `TaskToolingModule`.
 - Docs: `CONFIGURATION.md`, `docs/agent.md`, `docs/README.md`; a `run_task_demo` app in
