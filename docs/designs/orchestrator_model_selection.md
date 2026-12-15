@@ -94,12 +94,12 @@ sequenceDiagram
     participant LLM as Orchestrator model
     Chat->>Core: GET app configuration schema
     Core->>QA: GET /configuration
-    QA-->>Chat: orchestrator_model (oneOf const/title, default)
+    QA-->>Chat: orchestrator_model property, oneOf with const and title, plus the default
     Note over Chat: user picks a model
-    Chat->>Core: chat/completions + custom_fields.configuration.orchestrator_model
+    Chat->>Core: chat/completions with custom_fields.configuration.orchestrator_model
     Core->>QA: same request
-    QA->>QA: request setup consumes and strips the key; resolver picks the entry
-    QA->>LLM: own request built from the picked entry (no incoming custom_fields)
+    QA->>QA: request setup strips the key, resolves the entry, rejects an unlisted pick
+    QA->>LLM: own request built from the picked entry, no incoming custom_fields
 ```
 
 ### 1. Manifest: `deployments`, with `deployment` deprecated

@@ -4,7 +4,7 @@ from collections import Counter
 from enum import Enum
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.fields import FieldInfo
 
 from quickapp.common.base_config import (
@@ -118,28 +118,68 @@ class OrchestratorDeploymentConfig(DialDeploymentConfig):
 ORCHESTRATOR_DEPLOYMENT = Annotated[OrchestratorDeploymentConfig, "ORCHESTRATOR_DEPLOYMENT"]
 
 
+def _check_deployments(
+    deployments: list[OrchestratorDeploymentConfig],
+) -> list[OrchestratorDeploymentConfig]:
+    """The list rules. A lone entry is the default whether or not it says so."""
+    if len(deployments) == 1 and not deployments[0].default:
+        return [deployments[0].model_copy(update={"default": True})]
+    defaults = [d.deployment_id for d in deployments if d.default]
+    if not defaults:
+        raise ValueError(
+            "No default deployment: mark one 'orchestrator.deployments' entry " '"default": true'
+        )
+    if len(defaults) > 1:
+        raise ValueError(
+            "More than one default deployment in 'orchestrator.deployments': "
+            + ", ".join(repr(i) for i in defaults)
+        )
+    for label, values in (
+        ("deployment id", [d.deployment_id for d in deployments]),
+        ("display name", [d.display_name for d in deployments if d.display_name]),
+    ):
+        duplicate = next((v for v, n in Counter(values).items() if n > 1), None)
+        if duplicate is not None:
+            raise ValueError(f"Duplicate {label} {duplicate!r} in 'orchestrator.deployments'")
+    return deployments
+
+
+# JSON-schema constraints on the list (`minItems` comes from `min_length`) are best effort:
+# `contains`/`maxContains` need 2019-09+, and uniqueness by property is not expressible, so
+# `_check_deployments` is the source of truth. `minContains: 0` because a single-entry list
+# may omit `default`.
+OrchestratorDeployments = Annotated[
+    list[OrchestratorDeploymentConfig],
+    Field(min_length=1),
+    AfterValidator(_check_deployments),
+]
+
+
+def _env_default_deployments() -> list[OrchestratorDeploymentConfig]:
+    """The env default as a one-entry list; empty (so it fails `min_length`) when unset."""
+    env_id = AgentSettings().default_orchestrator_deployment_id
+    return [OrchestratorDeploymentConfig(deployment_id=env_id, default=True)] if env_id else []
+
+
 def _orchestrator_deployments_field() -> FieldInfo:
     description = (
         "The orchestrator DIAL deployments the app can run on, each with its own parameters. "
         "Exactly one entry has `default: true`. When more than one is listed, the user can "
         "pick one per request."
     )
-    # JSON-schema constraints are best effort (`contains`/`maxContains` need 2019-09+, and
-    # uniqueness by property is not expressible): the model validator on `OrchestratorConfig`
-    # is the source of truth. `minContains: 0` because a single-entry list may omit `default`.
     schema_extra: dict[str, Any] = {
-        "minItems": 1,
         "contains": {"properties": {"default": {"const": True}}, "required": ["default"]},
         "minContains": 0,
         "maxContains": 1,
     }
     env_id = AgentSettings().default_orchestrator_deployment_id
     if env_id is not None:
-        # Lets DIAL Core's manifest UI pre-fill the field; not applied at validation time, where
-        # `OrchestratorConfig` falls back to the env id itself when neither field is set.
+        # Lets DIAL Core's manifest UI pre-fill the field. At validation time the same value
+        # comes from `_env_default_deployments` when `deployments` is missing.
         schema_extra["default"] = [{"deployment_id": env_id, "default": True}]
     return Field(  # type: ignore[return-value]
-        default_factory=list,
+        default_factory=_env_default_deployments,
+        validate_default=True,
         json_schema_extra=schema_extra,
         description=description,
     )
@@ -161,8 +201,9 @@ class OrchestratorConfig(BaseModel):
             "This field is deprecated and will be removed in a future major version. "
             "Please use 'deployments' instead."
         ),
+        exclude=True,
     )
-    deployments: list[OrchestratorDeploymentConfig] = _orchestrator_deployments_field()  # type: ignore[assignment]
+    deployments: OrchestratorDeployments = _orchestrator_deployments_field()  # type: ignore[assignment]
     system_prompt: AgentSystemPromptConfig = Field(  # type: ignore[assignment]
         default_factory=lambda: CustomSystemPromptConfig(content="", variables={}),
         json_schema_extra={"default": {"type": "custom", "content": "", "variables": {}}},
@@ -187,66 +228,26 @@ class OrchestratorConfig(BaseModel):
         description="Dynamic tool discovery configuration. When enabled, toolsets with deferred=true are withheld from the initial LLM payload and discovered on demand via the tool_search meta-tool.",
     )
 
-    @model_validator(mode="after")
-    def _normalize_deployments(self) -> "OrchestratorConfig":
-        """Fold the legacy `deployment` and the env default into `deployments`, then validate it.
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_deployment(cls, data: Any) -> Any:
+        """Rewrite the deprecated `deployment` into a one-entry `deployments` before validation.
 
-        After this runs `deployments` is the only source of truth and `deployment` is `None`, so
-        re-validating a dumped config stays valid.
+        Working on the raw input means the deprecated field is never read from a built model
+        (no deprecation warning of its own) and never set on it.
         """
-        # Read the deprecated field only when it was set, so it never triggers its own warning.
-        legacy = self.deployment if "deployment" in self.model_fields_set else None
-        listed = "deployments" in self.model_fields_set
-        if legacy is not None and listed:
+        if not isinstance(data, dict) or data.get("deployment") is None:
+            return data
+        if "deployments" in data:
             raise ValueError(
                 "Ambiguous orchestrator deployment: set either 'deployment' (deprecated) "
                 "or 'deployments', not both"
             )
-        if legacy is not None:
-            _warn_legacy_deployment()
-            self.deployments = [
-                OrchestratorDeploymentConfig(
-                    deployment_id=legacy.deployment_id,
-                    parameters=legacy.parameters,
-                    default=True,
-                )
-            ]
-            self.deployment = None
-        elif not listed:
-            env_id = AgentSettings().default_orchestrator_deployment_id
-            if env_id is None:
-                raise ValueError(
-                    "Orchestrator deployment is not configured: set 'orchestrator.deployments' "
-                    "(or the deprecated 'orchestrator.deployment')"
-                )
-            self.deployments = [OrchestratorDeploymentConfig(deployment_id=env_id, default=True)]
-        if len(self.deployments) == 1:
-            self.deployments[0].default = True
-        self._validate_deployments()
-        return self
-
-    def _validate_deployments(self) -> None:
-        deployments = self.deployments
-        if not deployments:
-            raise ValueError("Empty deployments list: 'orchestrator.deployments' needs an entry")
-        defaults = [d.deployment_id for d in deployments if d.default]
-        if not defaults:
-            raise ValueError(
-                "No default deployment: mark one 'orchestrator.deployments' entry "
-                '"default": true'
-            )
-        if len(defaults) > 1:
-            raise ValueError(
-                "More than one default deployment in 'orchestrator.deployments': "
-                + ", ".join(repr(i) for i in defaults)
-            )
-        for label, values in (
-            ("deployment id", [d.deployment_id for d in deployments]),
-            ("display name", [d.display_name for d in deployments if d.display_name]),
-        ):
-            duplicate = next((v for v, n in Counter(values).items() if n > 1), None)
-            if duplicate is not None:
-                raise ValueError(f"Duplicate {label} {duplicate!r} in 'orchestrator.deployments'")
+        _warn_legacy_deployment()
+        legacy = data["deployment"]
+        entry = legacy.model_dump() if isinstance(legacy, BaseModel) else dict(legacy)
+        rest = {k: v for k, v in data.items() if k != "deployment"}
+        return {**rest, "deployments": [{**entry, "default": True}]}
 
     @property
     def default_deployment(self) -> OrchestratorDeploymentConfig:

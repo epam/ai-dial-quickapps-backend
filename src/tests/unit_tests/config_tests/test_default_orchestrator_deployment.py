@@ -37,7 +37,7 @@ class TestAgentSettingsDefaultDeploymentId:
 class TestEnvDefaultNormalization:
     def test_env_unset_and_nothing_configured_is_rejected(self, monkeypatch):
         monkeypatch.delenv(_ENV_VAR, raising=False)
-        with pytest.raises(ValueError, match="not configured"):
+        with pytest.raises(ValueError, match="at least 1 item"):
             OrchestratorConfig()
 
     def test_env_set_feeds_single_default_entry(self, monkeypatch):

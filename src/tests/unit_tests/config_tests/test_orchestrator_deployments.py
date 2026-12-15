@@ -94,8 +94,8 @@ class TestLegacyDeployment:
             "Duplicate display name 'X'",
         ),
         ({"deployment": _entry("a"), "deployments": [_entry("a")]}, "Ambiguous"),
-        ({"deployments": []}, "Empty deployments list"),
-        ({}, "not configured"),
+        ({"deployments": []}, "at least 1 item"),
+        ({}, "at least 1 item"),
     ],
 )
 def test_invalid_manifests_are_rejected(payload, message):
