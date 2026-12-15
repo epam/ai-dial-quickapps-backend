@@ -269,9 +269,7 @@ An app opts in with:
 ```json
 {
   "orchestrator": {
-    "deployment": {
-      "name": "gpt-4o"
-    }
+    "deployments": [{ "deployment_id": "gpt-4o", "default": true }]
   },
   "features": {
     "timestamp": {}

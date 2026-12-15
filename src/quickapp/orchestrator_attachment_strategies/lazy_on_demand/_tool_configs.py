@@ -27,10 +27,12 @@ GET_CONTENT_TOOL_CONFIG = InternalTool(
                         description=(
                             "File reference using ONLY the file:url:: form, e.g. "
                             "file:url::https://example.com/readme.md, "
-                            "file:url::files/bucket/doc.pdf, or "
+                            "file:url::files/bucket/doc.pdf, "
+                            "file:url::projects/bucket/My%20Project/files/context/doc.pdf, or "
                             "file:url::reports/img.png (a path relative to the agent's "
-                            "home dir). Other forms are not valid here and will be "
-                            "rejected."
+                            "home dir). Preserve the supplied resource path verbatim: "
+                            "never change its root or prepend files/. "
+                            "Other forms are not valid here and will be rejected."
                         ),
                     )
                 },

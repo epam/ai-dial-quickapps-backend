@@ -6,13 +6,16 @@
       "applicationTypeSchemaId": "https://mydial.epam.com/custom_application_schemas/quickapps2",
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "deployment_id": "anthropic.claude-opus-4-6-v1",
-            "parameters": {
-              "temperature": 1.0,
-              "seed": 820288
+          "deployments": [
+            {
+              "deployment_id": "anthropic.claude-opus-4-6-v1",
+              "parameters": {
+                "temperature": 1.0,
+                "seed": 820288
+              },
+              "default": true
             }
-          },
+          ],
           "system_prompt": {
             "type": "predefined",
             "template": "anthropic_prompt"
@@ -46,13 +49,16 @@
       "applicationTypeSchemaId": "https://mydial.epam.com/custom_application_schemas/quickapps2",
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "deployment_id": "anthropic.claude-sonnet-4-5-20250929-v1:0",
-            "parameters": {
-              "temperature": 1.0,
-              "seed": 820288
+          "deployments": [
+            {
+              "deployment_id": "anthropic.claude-sonnet-4-5-20250929-v1:0",
+              "parameters": {
+                "temperature": 1.0,
+                "seed": 820288
+              },
+              "default": true
             }
-          },
+          ],
           "system_prompt": {
             "type": "predefined",
             "template": "anthropic_prompt"
@@ -85,13 +91,16 @@
       "applicationTypeSchemaId": "https://mydial.epam.com/custom_application_schemas/quickapps2",
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "deployment_id": "claude-sonnet-4@20250514",
-            "parameters": {
-              "temperature": 1.0,
-              "seed": 820288
+          "deployments": [
+            {
+              "deployment_id": "claude-sonnet-4@20250514",
+              "parameters": {
+                "temperature": 1.0,
+                "seed": 820288
+              },
+              "default": true
             }
-          },
+          ],
           "system_prompt": {
             "type": "predefined",
             "template": "anthropic_prompt"
@@ -124,13 +133,16 @@
       "applicationTypeSchemaId": "https://mydial.epam.com/custom_application_schemas/quickapps2",
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "deployment_id": "us.anthropic.claude-3-7-sonnet-20250219-v1",
-            "parameters": {
-              "temperature": 1.0,
-              "seed": 820288
+          "deployments": [
+            {
+              "deployment_id": "us.anthropic.claude-3-7-sonnet-20250219-v1",
+              "parameters": {
+                "temperature": 1.0,
+                "seed": 820288
+              },
+              "default": true
             }
-          },
+          ],
           "system_prompt": {
             "type": "predefined",
             "template": "anthropic_prompt"

@@ -32,7 +32,7 @@ from quickapp.common.request_async_close_registry import RequestAsyncCloseRegist
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.common.state_holder import StateHolder
 from quickapp.config.agent_settings import AgentSettings
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT
 from quickapp.config.tool_result_limit import ToolResultLimitSettings
 from quickapp.config.tools.base import (
     BaseOpenAITool,
@@ -84,7 +84,7 @@ DEFAULT_QUERY_PARAM = ConfigurableSchemaSimpleType(
 
 DEFAULT_ATTACHMENT_URLS_PARAM = ConfigurableSchemaArray(
     type=JsonTypeEnum.array,
-    description="A list of full URLs for each attachment related to the tool call. Each item is a reference, never inline content: a DIAL file path (files/bucket/foo.pdf) or an external `https://` URL. Inline forms (`file:data::`, `file:base64::`, `file:text::`, a literal `data:` URI) are not accepted and will be rejected. *Always provide a list*, even if there is only one attachment. Do not provide a single string; use a list with one element instead. If there are no attachments, provide an empty list.",
+    description="A list of full URLs for each attachment related to the tool call. Each item is a reference, never inline content: a DIAL file or resource path or an external `https://` URL. Personal file storage uses `files/bucket/foo.pdf`; composite resources include `projects/bucket/My%20Project/files/context/foo.pdf` and `skills/bucket/my-skill/files/reference.md`. These are examples, not a naming rule for all resources. Preserve the supplied resource path verbatim when adding `file:url::`; never change its root or prepend `files/`. Support for a resource type depends on the tool and receiving deployment. Inline forms (`file:data::`, `file:base64::`, `file:text::`, a literal `data:` URI) are not accepted and will be rejected. *Always provide a list*, even if there is only one attachment. Do not provide a single string; use a list with one element instead. If there are no attachments, provide an empty list.",
     items=JsonSchemaSimpleType(type=JsonTypeEnum.string),
     display=ParameterDisplayConfig(stage=FormattedParameterConfig(name="**Files:** ")),
 )
@@ -183,7 +183,7 @@ class AgentModule(Module):
         self,
         dial_settings: DialSettings,
         api_key: DIAL_API_KEY,
-        config: ApplicationConfig,
+        orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT,
         forwarded_headers: ForwardedHeaders,
         bearer: DIAL_BEARER,
     ) -> ORCHESTRATOR_AZURE_CLIENT:
@@ -195,7 +195,7 @@ class AgentModule(Module):
         azure_client = AsyncAzureOpenAI(
             azure_endpoint=dial_settings.url,
             api_key=api_key.get_secret_value(),
-            azure_deployment=config.orchestrator.deployment.deployment_id,
+            azure_deployment=orchestrator_deployment.deployment_id,
             api_version=dial_settings.api_version,
             default_headers=headers,
         )

@@ -25,8 +25,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
-# Deployment name this app registers under. Point a QuickApp's
-# ``orchestrator.deployment.deployment_id`` at this (via a DIAL Core model that proxies
+# Deployment name this app registers under. Point a QuickApp's default
+# ``orchestrator.deployments`` entry at this (via a DIAL Core model that proxies
 # to this server) to test the error resolver.
 DEPLOYMENT_NAME = "error-injection-model"
 
