@@ -32,10 +32,9 @@
 - The Core calls are spread over many components (file storages, `ProjectFilesClient`, the prompt loader, the skills
   client, the attachment resolver, the toolset reader, the project preflight). They share one HTTP client but have
   separate error handling, and `aidial-client` keeps `error.code` on `DialException` but drops `error.applications`.
-- "Refusal → question to the user → repeat once" is not new: MCP sign-in already does it (`_MCPTool`), but with no
-  coordination. Parallel calls of one toolset that all get a 401 each ask the user, and a refusal is asked again by
-  the next call. A consent-only implementation would be the second copy of this pattern, and every further kind of
-  recoverable Core refusal would be the next one.
+- "Refusal → question to the user → repeat once" is a pattern, not a consent detail: MCP sign-in already follows it,
+  and further kinds of recoverable Core refusal are likely. A consent-only implementation would have to be copied for
+  each of them.
 
 ## Design Goals
 
@@ -50,8 +49,8 @@
   connection, no new timeout setting.
 - **Extensible:** a new kind of recoverable Core refusal is one class plus one binding. The HTTP client, `AppModule`
   and the transport do not change.
-- **One coordination for every question:** "one question per key per request, shared waiting, remembered outcome"
-  is written once and used by consent and by MCP sign-in alike.
+- **Generic coordination:** "one question per key per request, shared waiting, remembered outcome" is written once,
+  not inside the consent code, so other questions can reuse it.
 
 ---
 
@@ -128,18 +127,6 @@ passed on.
 `applications[0]` is used.) If the repeat after `SUCCESS` is refused again, even naming another application, that
 refusal goes to the caller: one repeat per call (D6).
 
-### UC-8: Parallel MCP tool calls need a sign-in
-
-**Trigger:** The model calls three tools of one `DialMCPToolSet` in parallel; all three get a 401 (or the same
-external-service sign-in challenge).
-
-**Behavior:** The first call asks `toolset/signin`; the other two join the same question. Each call repeats once on
-`SUCCESS` and fails as today otherwise.
-
-**Outcome:** One sign-in question instead of three. A refusal or a timeout is remembered for the request, so a later
-call of the same toolset fails at once instead of asking again (today it asks again and, on a timeout, waits another
-`DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`).
-
 ---
 
 ## Proposed Design
@@ -160,7 +147,7 @@ Three generic layers, plus one small class per kind of question:
 └──────────────────────────────────────────────────────────────────────────┘
   Questions:
    • ResourceConsentRecovery (403 resource_consent_required) — dial_core_services     PR 2
-   • _SigninService (toolset/signin, external-service/signin) — mcp_tooling     PR 1, ask_once in PR 3
+   • _SigninService (toolset/signin, external-service/signin) — mcp_tooling           PR 1
 ```
 
 The consent case end to end:
@@ -203,9 +190,8 @@ sequenceDiagram
 | D5 | The refusal is intercepted in the app's Core HTTP client (an `httpx.AsyncClient` subclass), and that client is generic: it runs a list of `ResponseRecovery` handlers and knows no specific refusal. Consent is the first handler. | One place covers every call that goes through `AsyncDial` and sees the raw body, so the `applications` field that `aidial-client` drops is available. A per-component wrapper (`FileStorage`, the loaders, the preflight, …) would need a list that grows with Core. A consent-only client would need changing for every new kind of refusal; with the handler list, a new kind is a new class. Also rejected: a hook inside `aidial-client` (it has only a per-call `on_http_error`), httpx event hooks (a response hook cannot repeat the request) and a transport wrapper (an environment proxy mount would bypass a custom transport). |
 | D6 | At most one repeat per call in total, whichever handler asked for it. A question is asked at most once per key per request; every outcome is remembered for the request, `ERROR` included. | Matches Core's contract (the key already carries the new consent; a repeat is allowed at once) and the `interactive_login.md` rule "retry count 1". One repeat in total rules out loops between handlers. Remembering every outcome prevents a question loop against a refusing user, a second wait after a timeout, and a round trip per call against a Chat that answers with an error. |
 | D7 | `InteractiveLoginService`, `InteractiveLoginSettings` and `LoginResult` are renamed to `ClientChannelService`, `ClientChannelSettings` and `ClientChannelResult`, and the service is split into the transport and `_SigninService` (D1), in a separate preparatory PR. | The service asks the user any question over the client channel, so "interactive login" misdescribes it. A separate refactoring PR keeps the feature diff readable. See [Rename and split](#rename-and-split). |
-| D8 | The per-request coordination is one generic, request-scoped `ClientChannelQuestions.ask_once(key, ask)`, keyed by `(method, id)`. | The same guarantees (one question, shared waiting, cancellation of one caller does not cancel the question, outcome remembered) are needed by consent and by MCP sign-in. Keying by method keeps different kinds of question with the same id apart. |
-| D9 | MCP sign-in from a tool call (`request_signin`, `request_external_service_signin`) goes through `ask_once`. The initializer's batch (`request_signin_batch`) stays a direct `ask`. | Fixes UC-8. The initializer runs once per request before the agent loop, so there is nothing to deduplicate, and a toolset whose sign-in failed at initialization is not loaded at all. |
-| D10 | Handlers run in their binding order, and the first decision other than `NOT_MINE` wins. No priorities. | Handlers recognise different refusals (different status or code), so their order does not matter today. A priority field can come with the first real conflict. |
+| D8 | The per-request coordination is one generic, request-scoped `ClientChannelQuestions.ask_once(key, ask)`, keyed by `(method, id)`. | The guarantees (one question, shared waiting, cancellation of one caller does not cancel the question, outcome remembered) are not specific to consent: MCP sign-in needs the same ones ([#833](https://github.com/epam/ai-dial-quickapps-backend/issues/833)). Keying by method keeps different kinds of question with the same id apart. |
+| D9 | Handlers run in their binding order, and the first decision other than `NOT_MINE` wins. No priorities. | Handlers recognise different refusals (different status or code), so their order does not matter today. A priority field can come with the first real conflict. |
 
 ### Rename and split
 
@@ -260,9 +246,9 @@ sequenceDiagram
 - **What:** A request-scoped service with one method:
   `ask_once(key: tuple[str, str], ask: Callable[[], Awaitable[ClientChannelResult]]) -> ClientChannelResult`. The
   key is `(method, id)`, for example `("resource/consent", "applications/b/app")` or
-  `("toolset/signin", "toolsets/public/ts1")`.
+  `("toolset/signin", "toolsets/public/ts1")` (the latter is #833).
 - **Owner:** `dial_core_services/client_channel_questions.py`, bound in `DialCoreServicesModule` with
-  `request_scope`. Public: `mcp_tooling` uses it.
+  `request_scope`. Public, so other packages can reuse it.
 - **Semantics:**
   - Keeps one `asyncio.Task[ClientChannelResult]` per key for the request. The first `ask_once` for a key starts the
     task with `ask()`; every call, the first included, awaits it through `asyncio.shield`. So the question belongs to
@@ -294,7 +280,7 @@ sequenceDiagram
 - **Owner:** `dial_core_services/response_recovery.py`.
 - **Semantics:** `recover` gets a response whose body is already read and must not consume or close it. It decides
   only; the repeat is the client's job. A handler that asks the user goes through `ClientChannelQuestions.ask_once`.
-  Handlers are bound as a request-scoped `list[ResponseRecovery]` multiprovider; the order is the binding order (D10).
+  Handlers are bound as a request-scoped `list[ResponseRecovery]` multiprovider; the order is the binding order (D9).
 
 ### Where the repeat is applied — `RecoveringHttpClient`
 
@@ -306,7 +292,7 @@ sequenceDiagram
   `AsyncHTTPClient(..., internal_http_client=RecoveringHttpClient(recoveries, timeout=timeout))`.
 - **Semantics:** `send` runs the request, then:
   - the status is in no handler's `statuses` → return the response untouched, with no extra reads;
-  - otherwise read the body (a small JSON error) and ask the handlers in order; all `NOT_MINE` → return the response
+  - otherwise read the body (a small JSON error) and ask the handlers in order (D9); all `NOT_MINE` → return the response
     (its body is read, so the callers' error handling is unchanged);
   - `GIVE_UP` → return the response;
   - `REPEAT` → send the same request once more with the same headers and key, close the first response, and return
@@ -334,15 +320,6 @@ sequenceDiagram
   `ask_once(("resource/consent", app), lambda: …ask("resource/consent", {app: {"application": app}}))`; `SUCCESS` →
   `REPEAT`, any other outcome → `GIVE_UP`.
 
-### MCP sign-in on the coordination layer
-
-- **What:** `_SigninService.request_signin(toolset_id)` goes through
-  `ask_once(("toolset/signin", toolset_id), …)` and `request_external_service_signin(scope)` through
-  `ask_once(("external-service/signin", scope), …)`. `request_signin_batch` stays a direct `ask` (D9).
-- **Owner:** `mcp_tooling/_signin_service.py`. `_MCPTool` and `_MCPToolInitializer` do not change.
-- **Semantics:** UC-8. This is a behaviour change (fewer questions; a refusal or a timeout is remembered for the
-  request), so it ships as its own `fix:` PR (see [Delivery](#delivery)).
-
 ### Adding a new recoverable refusal
 
 1. A class implementing `ResponseRecovery` with its `statuses` and a `recover` that recognises its refusal from the
@@ -363,7 +340,7 @@ refusal with the code (which needs the star to be set). The order matters instea
 3. QuickApps ships PR 2, after Chat.
 4. Only then do clients start writing the star into new applications.
 
-PR 1 and PR 3 do not depend on Core or Chat.
+PR 1 does not depend on Core or Chat.
 
 ### Logging
 
@@ -407,9 +384,8 @@ decided), the same places can show it.
 - **Calls that do not go through `AsyncDial`.** MCP sessions and toolset calls, the REST tool and the interact request
   itself use their own clients; a toolset call always answers a plain 403.
 - **A recovery interface shared by HTTP and MCP.** The MCP refusals come from a different protocol (a 401 from a
-  session, a challenge in a tool result's `_meta`) that the HTTP client never sees. What they share is the
-  coordination layer, which is enough for UC-8.
-- **Deduplicating the MCP initializer's batch** (D9).
+  session, a challenge in a tool result's `_meta`) that the HTTP client never sees. What they can share is the
+  coordination layer (see [Follow-ups](#follow-ups)).
 - **Asking when an administrator's approval would help.** Core answers the code only when the user's consent would
   fix the refusal; an approval by an administrator is not something the app can ask for.
 
@@ -456,8 +432,6 @@ The question on the wire (QuickApps → Core, and what Chat receives with the ap
   declined consent reaches the caller as a `DialException` with `code == "resource_consent_required"`.
 - **`ResourceConsentRecovery`:** a plain 403 → `NOT_MINE`; the code → `ask_once` with the key
   `("resource/consent", app)` and the right params; `SUCCESS` → `REPEAT`, any other outcome → `GIVE_UP`.
-- **PR 3:** parallel `request_signin` calls for one toolset → one `ask`; a refusal → the next call does not ask; the
-  same for an external-service sign-in; `request_signin_batch` is not deduplicated.
 - **On a stand** with Core #2468 and Chat: the cases of the Core test plan (A → B, several ids in `applications`),
   and that a v1 `copy`/`move` answers a plain 403.
 
@@ -477,18 +451,14 @@ None. Without the code from Core and without a channel the behaviour is identica
 - The rename: `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS` keeps working, so no deployment has to change its environment.
   It is deprecated, and a `WARNING` at startup says so; removing it is a later, announced change. The Python names are
   internal (the modules are not part of a published API), so renaming them needs no compatibility layer.
-- PR 3: users see fewer MCP sign-in questions (one per toolset per request), and a refused or unanswered sign-in is
-  not asked again in the same request.
 
 ## Delivery
 
-1. **PR 1 — rename and transport split** (`refactor:`, #825). No behaviour change apart from the deprecation
+1. **PR 1 — rename and transport split** (#825). No behaviour change apart from the deprecation
    warning; independent of Core and Chat.
 2. **PR 2 — consent** (`feat:`). `ClientChannelQuestions`, `ResponseRecovery` + `RecoveringHttpClient`,
    `consent_required_application`, `ResourceConsentRecovery`, the wiring in `AppModule`, and the docs. Built on PR 1;
    merged after Core #2468 and in step with Chat (see [Rollout](#rollout)).
-3. **PR 3 — MCP sign-in on the coordination layer** (`fix:`). `_SigninService` uses `ask_once` for single questions.
-   Built on PR 2 (it needs `ClientChannelQuestions`); independent of Core and Chat.
 
 ## Documentation
 
@@ -500,7 +470,6 @@ None. Without the code from Core and without a channel the behaviour is identica
     a new recoverable refusal (the `ResponseRecovery` extension point), and `#### Known issues` (an older Chat leaves
     the question unanswered until the timeout; a tool whose per-call timeout is below the channel timeout is cancelled
     mid-question; a one-shot request body is not repeated); the new log events in the logging table.
-  - PR 3: "at most one sign-in question per toolset per request; a refusal is remembered".
 - `docs/README.md` — the "Interactive login (MCP)" row follows the rename (PR 1); a row for consent (PR 2).
 - `docs/designs/interactive_login.md` — a one-line note under the title: the service is now `ClientChannelService`,
   and a link to this design (PR 1).
@@ -518,6 +487,13 @@ None. Without the code from Core and without a channel the behaviour is identica
 - **Tool timeouts:** a tool with a per-call timeout below `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS` is cancelled
   mid-question (same exposure as MCP sign-in). The question itself goes on for the other callers. The default tool
   timeout is 300 s, so the default setup is safe.
+
+## Follow-ups
+
+- **MCP sign-in on the coordination layer** — [#833](https://github.com/epam/ai-dial-quickapps-backend/issues/833).
+  Parallel MCP tool calls of one toolset each ask the user to sign in, and a refused sign-in is asked again by the next
+  call. `_SigninService` can go through `ClientChannelQuestions.ask_once` (D8). Not part of this design: it changes MCP
+  behaviour and does not depend on consent.
 
 ## Summary of Changes
 
@@ -540,6 +516,3 @@ None. Without the code from Core and without a channel the behaviour is identica
 | `core/application/app_module.py` | `__provide_async_dial` builds `AsyncDial` with `RecoveringHttpClient` and the bound handlers |
 | `dial_files_tooling/_base_file_tool.py`, `project/_project_access_preflight.py` | optional: the wording for a declined consent |
 | `CONFIGURATION.md`, `docs/agent.md`, `docs/README.md` | the timeout description, the behaviour and the extension point, the capability-map row |
-| **PR 3 — MCP sign-in on the coordination layer** | |
-| `mcp_tooling/_signin_service.py` | `request_signin` and `request_external_service_signin` through `ask_once` |
-| `docs/agent.md` | the "Interactive login" text: one question per toolset per request |
