@@ -4,13 +4,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from quickapp.task_tooling._exceptions import TaskToolErrorException
-from quickapp.task_tooling._task_stage_wrapper import _TaskStageWrapper
+from quickapp.task_tooling._task_stage_wrapper import TaskStageWrapper
 from quickapp.task_tooling._tool_config import RUN_TASK_TOOL_CONFIG
 
 
-def _wrapper() -> tuple[_TaskStageWrapper, MagicMock]:
+def _wrapper() -> tuple[TaskStageWrapper, MagicMock]:
     stage = MagicMock()
-    return _TaskStageWrapper(stage=stage, tool_config=RUN_TASK_TOOL_CONFIG), stage
+    return TaskStageWrapper(stage=stage, tool_config=RUN_TASK_TOOL_CONFIG), stage
 
 
 def _names(stage: MagicMock) -> str:

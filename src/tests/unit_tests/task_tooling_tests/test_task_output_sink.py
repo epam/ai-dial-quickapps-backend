@@ -11,12 +11,12 @@ from aidial_sdk.chat_completion import Choice, Status
 
 from quickapp.common import ToolCallResult
 from quickapp.task_tooling._task_output_sink import TaskOutputSink
-from quickapp.task_tooling._task_stage_wrapper import _TaskStageWrapper
+from quickapp.task_tooling._task_stage_wrapper import TaskStageWrapper
 
 
-def _wrapper() -> tuple[_TaskStageWrapper, MagicMock]:
+def _wrapper() -> tuple[TaskStageWrapper, MagicMock]:
     stage = MagicMock()
-    return _TaskStageWrapper(stage=stage), stage
+    return TaskStageWrapper(stage=stage), stage
 
 
 def _rendered(stage: MagicMock) -> str:
