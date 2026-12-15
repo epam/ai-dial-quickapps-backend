@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from injector import inject
 
 from quickapp.common.base_initializer import StartupInitializer
+from quickapp.common.initialization_issue import InitializationIssue
 
 from ._controller import _Controller
 
@@ -17,7 +18,8 @@ class _Initializer(StartupInitializer):
         self.app = app
         self.controller = controller
 
-    async def initialize(self) -> None:
+    async def initialize(self) -> list[InitializationIssue]:
         logger.debug("Initializing Configuration Support API")
         self.controller.register_routes(self.app)
         logger.debug("Configuration Support API initialized")
+        return []

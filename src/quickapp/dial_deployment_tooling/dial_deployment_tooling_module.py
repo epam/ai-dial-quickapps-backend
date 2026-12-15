@@ -13,7 +13,6 @@ from quickapp.common.deferred_tool_types import (
     DeferredToolsetSummary,
 )
 from quickapp.common.deployment_tool_cache import DialDeploymentToolCacheService
-from quickapp.common.exceptions import InitializationException
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.toolsets.deployment import DeploymentToolSet
 from quickapp.dial_deployment_tooling._annotation_anchor_prompt_provider import (
@@ -64,12 +63,6 @@ class DialDeploymentToolingModule(Module):
         self, initializer_provider: ProviderOf[_DeploymentToolInitializer]
     ) -> list[CompletionInitializer]:
         return [initializer_provider.get()]
-
-    @multiprovider
-    def __provide_initialization_exceptions(
-        self, context: _DeploymentToolingContext
-    ) -> list[InitializationException]:
-        return context.exceptions
 
     @multiprovider
     def _provide_deferred_tool_names(

@@ -207,8 +207,8 @@ flowchart LR
 
 - `PROJECT.md` is loaded by the prompt provider (`_ProjectInstructions`, once per request, through
   `ProjectFileStorage.read_instructions`), not the preflight. Over the file-loading size limit or a Core error → an
-  `error`-level `ProjectInstructionsException` in the **Initialization issues** stage (rendered after the system prompt
-  is built) and a WARNING log; the turn continues without the instructions.
+  `error`-level initialization issue in the **Initialization issues** stage (rendered after the system prompt is
+  built) and a WARNING log; the turn continues without the instructions.
 
 ### User outputs into `artifacts/` (PR3)
 

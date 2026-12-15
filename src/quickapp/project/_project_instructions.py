@@ -5,7 +5,8 @@ import yaml
 from aidial_client import DialException, ResourceNotFoundError
 from injector import inject
 
-from quickapp.common.exceptions import InitializationException, ProjectInstructionsException
+from quickapp.common.base_initializer import CompletionInitializer
+from quickapp.common.initialization_issue import InitializationIssue, InitializationIssueLevel
 from quickapp.common.project_context import PROJECT_CONTEXT
 from quickapp.dial_core_services.exceptions import FileTooLargeError
 from quickapp.dial_core_services.storage.project_file_storage import ProjectFileStorage
@@ -19,25 +20,24 @@ _FRONTMATTER_RE = re.compile(
 
 
 @inject
-class _ProjectInstructions:
+class _ProjectInstructions(CompletionInitializer):
     """The request project's ``PROJECT.md`` body, loaded once per request.
 
-    Loaded by the prompt provider while the system prompt is built, before the
-    Initialization issues stage renders, so a failure reaches the user as a warning there.
-    A missing file is no instructions, not an issue. Read through
-    ``ProjectFileStorage.read_instructions``: the agent can't read ``PROJECT.md``, and the
-    file stays out of the per-request bytes cache that file arguments read from.
+    Loaded as an initializer (after the access preflight), so a failure reaches the user
+    in the Initialization issues stage. A missing file is no instructions, not an issue.
+    Read through ``ProjectFileStorage.read_instructions``: the agent can't read ``PROJECT.md``,
+    and the file stays out of the per-request bytes cache that file arguments read from.
     """
 
     def __init__(self, project: PROJECT_CONTEXT, project_storage: ProjectFileStorage) -> None:
         self.__project: PROJECT_CONTEXT = project
         self.__project_storage = project_storage
         self.__body: str | None = None
-        self.__exceptions: list[InitializationException] = []
+        self.__issues: list[InitializationIssue] = []
 
-    @property
-    def exceptions(self) -> list[InitializationException]:
-        return self.__exceptions
+    async def initialize(self) -> list[InitializationIssue]:
+        await self.body()
+        return list(self.__issues)
 
     async def body(self) -> str:
         """The body without frontmatter, stripped; ``""`` outside a project, for a missing
@@ -56,7 +56,13 @@ class _ProjectInstructions:
         except (FileTooLargeError, DialException) as e:
             reason = _describe_read_error(e)
             logger.warning("Skipping the project instructions: PROJECT.md not loaded (%s)", reason)
-            self.__exceptions.append(ProjectInstructionsException(reason))
+            self.__issues.append(
+                InitializationIssue(
+                    level=InitializationIssueLevel.ERROR,
+                    message=f"PROJECT.md could not be loaded ({reason}); this answer doesn't "
+                    "follow the project instructions.",
+                )
+            )
             return ""
         return strip_frontmatter(data.decode("utf-8", errors="replace")).strip()
 

@@ -5,15 +5,12 @@ from injector import inject
 
 from quickapp.common import REQUEST_MESSAGES
 from quickapp.common.base_initializer import CompletionInitializer
-from quickapp.common.exceptions import (
-    SkillCatastrophicInitializationException,
-    SkillInitializationException,
-)
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.config.skill import DialSkillConfig
 from quickapp.skills.invocation._invoked_skills_context import _InvokedSkillsContext
 from quickapp.skills.invocation._settings import SkillInvocationSettings
 from quickapp.skills.invocation._skill_reference import collect_picks, skill_name_from_url
-from quickapp.skills.skill_resolver import DialSkillResourceResolver
+from quickapp.skills.skill_resolver import DialSkillResourceResolver, SkillIssue
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +41,11 @@ class _SkillInvocationInitializer(CompletionInitializer):
         self._context = context
         self._settings = settings
 
-    async def initialize(self) -> None:
+    async def initialize(self) -> list[InitializationIssue]:
+        await self.__initialize()
+        return self._context.issues
+
+    async def __initialize(self) -> None:
         collected = collect_picks(self._messages, self._settings.max_skills_per_message)
         picks_by_ordinal = collected.by_ordinal
         last_ordinal = sum(1 for message in self._messages if message.role == Role.USER) - 1
@@ -75,15 +76,13 @@ class _SkillInvocationInitializer(CompletionInitializer):
             output = await self._resolver.resolve([DialSkillConfig(url=url) for url in urls])
         except Exception as exc:
             logger.exception("User skill resolution failed")
-            self._context.append_exception(
-                SkillCatastrophicInitializationException(
-                    reason=f"Failed to resolve user skills: {exc}"
-                )
+            self._context.append_issue(
+                InitializationIssue.skill_catastrophic(f"Failed to resolve user skills: {exc}")
             )
             return
 
         self._context.set_resolved_skills(output.resolved)
-        self.__report(output.exceptions, current_urls)
+        self.__report(output.issues, current_urls)
 
     def __report_overflow(
         self, overflow_by_ordinal: dict[int, list[str]], last_ordinal: int
@@ -98,18 +97,14 @@ class _SkillInvocationInitializer(CompletionInitializer):
         if not overflow:
             return
         names = ", ".join(skill_name_from_url(url) for url in overflow)
-        self._context.append_exception(
-            SkillInitializationException(
-                reason=(
-                    f"At most {self._settings.max_skills_per_message} skills can be"
-                    f" invoked per message; these were ignored: {names}"
-                ),
+        self._context.append_issue(
+            InitializationIssue.skill(
+                f"At most {self._settings.max_skills_per_message} skills can be"
+                f" invoked per message; these were ignored: {names}"
             )
         )
 
-    def __report(
-        self, exceptions: list[SkillInitializationException], current_urls: list[str]
-    ) -> None:
+    def __report(self, issues: list[SkillIssue], current_urls: list[str]) -> None:
         """Surface only what went wrong with this turn's picks.
 
         Every pick is resolved again on every turn, so reporting all of them would
@@ -117,11 +112,11 @@ class _SkillInvocationInitializer(CompletionInitializer):
         about a failed pick from its error result.
         """
         current = set(current_urls)
-        for exception in exceptions:
-            if exception.url is None or exception.url in current:
-                self._context.append_exception(exception)
+        for issue in issues:
+            if issue.url is None or issue.url in current:
+                self._context.append_issue(issue.to_issue())
             else:
                 logger.debug(
                     "Skipping a skill picked on an earlier turn that could not be loaded: %s",
-                    skill_name_from_url(exception.url),
+                    skill_name_from_url(issue.url),
                 )

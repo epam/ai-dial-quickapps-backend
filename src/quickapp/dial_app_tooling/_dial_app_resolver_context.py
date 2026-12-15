@@ -1,4 +1,5 @@
-from quickapp.common.exceptions import InitializationException, ToolInitializationException
+from quickapp.common.exceptions import ToolInitializationException
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.config.tools.deployment import DialDeploymentTool
 from quickapp.config.toolsets.mcp import MCPToolSet
 
@@ -9,7 +10,7 @@ class _DialAppResolverContext:
     def __init__(self):
         self._resolved_mcp_toolsets: list[MCPToolSet] = []
         self._resolved_deployment_tools: list[DialDeploymentTool] = []
-        self._exceptions: list[InitializationException] = []
+        self._issues: list[InitializationIssue] = []
 
     @property
     def resolved_mcp_toolsets(self) -> list[MCPToolSet]:
@@ -20,8 +21,8 @@ class _DialAppResolverContext:
         return self._resolved_deployment_tools
 
     @property
-    def exceptions(self) -> list[InitializationException]:
-        return self._exceptions
+    def issues(self) -> list[InitializationIssue]:
+        return list(self._issues)
 
     def append_mcp_toolset(self, toolset: MCPToolSet) -> None:
         self._resolved_mcp_toolsets.append(toolset)
@@ -30,4 +31,4 @@ class _DialAppResolverContext:
         self._resolved_deployment_tools.append(tool)
 
     def append_exception(self, exception: ToolInitializationException) -> None:
-        self._exceptions.append(exception)
+        self._issues.append(exception.to_issue())

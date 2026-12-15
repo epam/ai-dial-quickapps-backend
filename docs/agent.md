@@ -103,8 +103,8 @@ skills) are visible to transformers:
   this step, messages are fully expanded and ready for the orchestrator.
 - **Interactive login (MCP)**: When a `DialMCPToolSet` returns HTTP 401 during initialization,
   `_MCPToolInitializer` collects all unauthorized toolsets and sends a single batched sign-in request
-  to DIAL Core via `InteractiveLoginService`. Toolsets that succeed are retried; failures are recorded
-  as `ToolInitializationException`. The same mechanism applies during tool execution: `_MCPTool` catches
+  to DIAL Core via `InteractiveLoginService`. Toolsets that succeed are retried; failures are reported
+  as tool initialization issues. The same mechanism applies during tool execution: `_MCPTool` catches
   401 from `_MCPToolsetClient`, requests sign-in, and retries the call once. The
   `X-DIAL-CLIENT-CHANNEL-ID` request header enables this flow; without it, 401 errors fall through to
   the standard error path. Wall-clock wait for the user: env `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS`
@@ -112,16 +112,26 @@ skills) are visible to transformers:
 
 ### 6. Error Handling
 
-Tool-initialization failures and skill-loading failures (invalid DIAL prompt frontmatter, fetch errors,
-duplicate names, predefined-vs-external name collisions, or a whole-subsystem resolver failure) share a
-common `InitializationException` hierarchy and flow through a single `list[InitializationException]`
-multiprovider. `_InitializationErrorHandler` renders one `"Initialization issues"` stage with per-feature
-sections (`#### Tool initialization`, `#### Skill loading`). Each exception carries one `level`
-(`warning` / `error` / `critical`): a class default that an instance may override (only skills do, e.g.
-`warning` when a DIAL skill's bundled files can't be listed). Tool-init failures, orchestrator failures and
-whole-subsystem skill failures are `critical`; per-URL skill, hook, offload and project-instruction issues
-are `error`. The stage closes `FAILED` if any issue is `critical`, otherwise `COMPLETED`. `level` only
-drives display: whether the turn stops is decided by raising vs. recording the exception.
+Every `BaseInitializer.initialize()` returns a `list[InitializationIssue]`; `invoke_initializers`
+runs them in `order` and appends their issues to the list the caller passes in. `_QuickAppCompletion`
+runs two phases into one list: `completion` initializers before the request messages are set, and
+`post_messages` initializers after (`_AgentHooksValidator`, which needs the full tool list, and the
+tool list depends on the messages). Producers that record issues as they resolve are initializers too
+(`_PredefinedToolingContext`, `_ProjectInstructions`, `_SkillsRegistryInitializer`, plus `IssueCheck`
+for config-only checks such as offload and web egress).
+
+An `InitializationIssue` is plain data: `level` (`warning` / `error` / `critical`), a log-safe
+`subject`, a plain-text `message` that names its source (e.g. `Hook tool …`), and optional
+`details`. Wording lives in its named constructors. `_InitializationErrorHandler` renders one
+`"Initialization issues"` stage: a flat list in initializer order. The stage closes `FAILED` if any
+shown issue is `critical`, otherwise `COMPLETED`. `level` only drives display.
+
+Whether the turn stops is decided by raising, not by level:
+
+- `BlockingInitializationError` (`ConfigResolutionException`, `OrchestratorSystemPromptException`):
+  the collected issues are rendered and the turn ends.
+- Any other exception: the stage is skipped, so the error keeps its status code (e.g. the project
+  preflight's 404/403), and takes the generic error path.
 
 Which issues the stage shows is set by `features.initialization_issues.level` (default:
 `DEFAULT_INITIALIZATION_ISSUES_LEVEL`). Issues below the threshold are logged instead; with none left,

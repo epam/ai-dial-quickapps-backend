@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aidial_client import DialException, ResourceNotFoundError
 
-from quickapp.common.exceptions import InitializationIssueLevel, ProjectInstructionsException
+from quickapp.common.initialization_issue import InitializationIssueLevel
 from quickapp.common.project_context import ProjectContext
 from quickapp.dial_core_services.exceptions import FileTooLargeError
 from quickapp.dial_core_services.storage.project_file_storage import ProjectFileStorage
@@ -51,13 +51,15 @@ class TestProjectInstructions:
         assert await instructions.body() == "Body"
         assert await instructions.body() == "Body"
         service.read_instructions.assert_awaited_once_with()
-        assert instructions.exceptions == []
+        assert await instructions.initialize() == []
 
     @pytest.mark.asyncio
     async def test_no_project_reads_nothing(self):
         service = _service()
+        instructions = _instructions(service, project=None)
 
-        assert await _instructions(service, project=None).body() == ""
+        assert await instructions.initialize() == []
+        assert await instructions.body() == ""
         service.read_instructions.assert_not_awaited()
 
     @pytest.mark.asyncio
@@ -65,7 +67,7 @@ class TestProjectInstructions:
         instructions = _instructions(_service(None))
 
         assert await instructions.body() == ""
-        assert instructions.exceptions == []
+        assert await instructions.initialize() == []
 
     @pytest.mark.parametrize(
         "error, reason",
@@ -81,12 +83,11 @@ class TestProjectInstructions:
         instructions = _instructions(service)
 
         with caplog.at_level("WARNING"):
-            assert await instructions.body() == ""
+            [issue] = await instructions.initialize()
 
-        [issue] = instructions.exceptions
-        assert isinstance(issue, ProjectInstructionsException)
+        assert await instructions.body() == ""
         assert issue.level == InitializationIssueLevel.ERROR
-        assert reason in str(issue)
+        assert reason in issue.message
         assert any(r.levelname == "WARNING" and reason in r.getMessage() for r in caplog.records)
         assert "secret body" not in caplog.text
 

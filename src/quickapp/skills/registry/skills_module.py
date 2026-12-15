@@ -6,12 +6,13 @@ from injector import AssistedBuilder, Binder, Module, multiprovider, singleton
 from quickapp.common import StagedBaseTool
 from quickapp.common.abstract.base_prompt_provider import PromptPartProvider
 from quickapp.common.abstract.base_transformer import MessagesTransformer
-from quickapp.common.exceptions import InitializationException
+from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.skills.registry._inject_file_transfer_instruction_transformer import (
     _InjectFileTransferInstructionTransformer,
 )
 from quickapp.skills.registry._skill_reader_tool import _SkillReaderTool
 from quickapp.skills.registry._skills_registry import SkillsRegistry
+from quickapp.skills.registry._skills_registry_initializer import _SkillsRegistryInitializer
 from quickapp.skills.registry._tool_configs import SKILL_READER_TOOL_CONFIG, SKILL_READER_TOOL_NAME
 from quickapp.skills.registry.agent_skills_provider import AgentSkillsProvider
 from quickapp.skills.skills_provider import SkillsProvider
@@ -24,6 +25,7 @@ class SkillsModule(Module):
     def configure(self, binder: Binder) -> None:
         binder.bind(AgentSkillsProvider, to=AgentSkillsProvider, scope=singleton)
         binder.bind(SkillsRegistry, to=SkillsRegistry, scope=request_scope)
+        binder.bind(_SkillsRegistryInitializer, to=_SkillsRegistryInitializer, scope=request_scope)
         binder.bind(_SkillReaderTool, to=_SkillReaderTool, scope=request_scope)
         binder.bind(
             _InjectFileTransferInstructionTransformer,
@@ -59,10 +61,10 @@ class SkillsModule(Module):
         return [provider]
 
     @multiprovider
-    def _provide_initialization_exceptions(
-        self, registry: SkillsRegistry
-    ) -> list[InitializationException]:
-        return registry.collision_exceptions
+    def _provide_completion_initializers(
+        self, initializer: _SkillsRegistryInitializer
+    ) -> list[CompletionInitializer]:
+        return [initializer]
 
     @multiprovider
     def _provide_message_transformers(

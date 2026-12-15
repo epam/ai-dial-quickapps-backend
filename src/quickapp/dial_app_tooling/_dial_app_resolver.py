@@ -10,6 +10,7 @@ from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.common.deployment_tool_cache import DialDeploymentToolCacheService
 from quickapp.common.dial_settings import DialSettings
 from quickapp.common.exceptions import ToolInitializationException
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.common.localized_string import resolve_localized
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.toolsets.authorization import MCPApiKeyAuthorization
@@ -53,8 +54,9 @@ class _DialAppResolver(CompletionInitializer):
         # Errors are intentionally un-cached so a sibling toolset in the same group can retry.
         self.__metadata_memo: dict[str, Deployment | Application] = {}
 
-    async def initialize(self) -> None:
+    async def initialize(self) -> list[InitializationIssue]:
         await self.resolve()
+        return self.__context.issues
 
     async def resolve(self) -> None:
         # CacheService.get is not concurrency-safe, so members sharing a deployment_id

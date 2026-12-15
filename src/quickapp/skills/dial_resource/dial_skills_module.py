@@ -4,7 +4,6 @@ from fastapi_injector import request_scope
 from injector import Binder, Module, ProviderOf, multiprovider, singleton
 
 from quickapp.common.base_initializer import CompletionInitializer
-from quickapp.common.exceptions import InitializationException
 from quickapp.skills.dial_resource._dial_skill_initializer import _DialSkillInitializer
 from quickapp.skills.dial_resource._dial_skill_reader import DialSkillReader
 from quickapp.skills.dial_resource._dial_skill_resolver import DialSkillResolver
@@ -39,12 +38,6 @@ class DialSkillsModule(Module):
         self, initializer_provider: ProviderOf[_DialSkillInitializer]
     ) -> list[CompletionInitializer]:
         return [initializer_provider.get()]
-
-    @multiprovider
-    def __provide_initialization_exceptions(
-        self, context: _DialSkillsContext
-    ) -> list[InitializationException]:
-        return context.exceptions
 
     @multiprovider
     def __provide_skill_providers(self, context: _DialSkillsContext) -> list[SkillsProvider]:

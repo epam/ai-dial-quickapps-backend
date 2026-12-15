@@ -6,6 +6,7 @@ from injector import inject
 
 from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.common.deployment_parameter_support import unsupported_parameters
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.config.application import ApplicationConfig
 from quickapp.core.agent._orchestrator_static_tools_context import _OrchestratorStaticToolsContext
 from quickapp.core.agent.orchestrator_capabilities import OrchestratorCapabilities
@@ -34,7 +35,7 @@ class _OrchestratorDeploymentInitializer(CompletionInitializer):
         self._capabilities: OrchestratorCapabilities | None = None
         self._static_tools_context: _OrchestratorStaticToolsContext = static_tools_context
 
-    async def initialize(self) -> None:
+    async def initialize(self) -> list[InitializationIssue]:
         deployment = self.__app_config.orchestrator.deployment.deployment_id
         model = await self.__orchestrator_deployment_cache.fetch_metadata(
             self.__tool_config_service.get_deployment_metadata,
@@ -45,6 +46,7 @@ class _OrchestratorDeploymentInitializer(CompletionInitializer):
         self._static_tools_context.extend_static_tools(
             ToolConfigCoreService.parse_static_tools_from_info(model)
         )
+        return []
 
     def _validate_parameters(self) -> None:
         """Log each configured parameter the deployment does not support.

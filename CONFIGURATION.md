@@ -753,8 +753,8 @@ agent home via `save_path`. Egress uses the same two-tier policy as
 
 If `web_fetch.enabled` is `true` while external URL fetching is disabled (admin
 `EXTERNAL_URL_FETCH_ENABLED=false`, or this app set `features.external_url_fetch.enabled=false`),
-initialization fails with a hard `ToolInitializationException` — fix the egress policy or remove
-`features.web_fetch`.
+the "Initialization issues" stage reports a critical issue and the web fetch tool isn't available —
+fix the egress policy or remove `features.web_fetch`.
 
 | Field              | Required | Type    | Description                                                                 | Default Value |
 |--------------------|----------|---------|-----------------------------------------------------------------------------|---------------|

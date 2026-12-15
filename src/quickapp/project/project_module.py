@@ -3,7 +3,6 @@ from injector import Binder, Module, ProviderOf, multiprovider, singleton
 
 from quickapp.common.abstract.base_prompt_provider import PromptPartProvider
 from quickapp.common.base_initializer import CompletionInitializer
-from quickapp.common.exceptions import InitializationException
 from quickapp.common.preview import preview_module
 from quickapp.project._project_access_preflight import _ProjectAccessPreflight
 from quickapp.project._project_instructions import _ProjectInstructions
@@ -13,8 +12,8 @@ from quickapp.project._settings import ProjectSettings
 
 @preview_module
 class ProjectModule(Module):
-    """Project chats (``x-project-id``): the access preflight and the project prompt section
-    (which loads ``PROJECT.md``).
+    """Project chats (``x-project-id``): the access preflight, the ``PROJECT.md`` load and the
+    project prompt section.
 
     ``PROJECT_CONTEXT`` itself is provided by ``AppModule``; both parts are no-ops when it
     is ``None``. Registered in ``app_factory`` right after ``core_module`` and
@@ -29,19 +28,14 @@ class ProjectModule(Module):
 
     @multiprovider
     def _provide_initializers(
-        self, preflight: ProviderOf[_ProjectAccessPreflight]
+        self,
+        preflight: ProviderOf[_ProjectAccessPreflight],
+        instructions: ProviderOf[_ProjectInstructions],
     ) -> list[CompletionInitializer]:
-        return [preflight.get()]
+        return [preflight.get(), instructions.get()]
 
     @multiprovider
     def _provide_prompt_parts(
         self, prompt_provider: ProviderOf[_ProjectPromptProvider]
     ) -> list[PromptPartProvider]:
         return [prompt_provider.get()]
-
-    @multiprovider
-    def _provide_initialization_exceptions(
-        self, instructions: ProviderOf[_ProjectInstructions]
-    ) -> list[InitializationException]:
-        # Resolved by _InitializationErrorHandler after the initializers have run.
-        return instructions.get().exceptions

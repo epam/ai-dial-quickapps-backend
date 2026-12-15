@@ -8,11 +8,12 @@ from fastapi_injector import Injected, request_scope
 from injector import Binder, Module, ProviderOf
 from starlette.testclient import TestClient
 
-from quickapp.common.exceptions import InitializationException
+from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.skills.dial_prompt import _DialPromptSkillsContext
 from quickapp.skills.dial_prompt.dial_prompt_skills_module import DialPromptSkillsModule
 from quickapp.skills.dial_resource.dial_skills_module import DialSkillsModule
 from quickapp.skills.registry._skills_registry import SkillsRegistry
+from quickapp.skills.registry._skills_registry_initializer import _SkillsRegistryInitializer
 from quickapp.skills.registry.skills_module import SkillsModule
 from quickapp.skills.skill_metadata import SkillMetadata
 from quickapp.skills.skills_provider import ResolvedSkill, SkillsProvider
@@ -52,11 +53,9 @@ def _make_client(modules: list[Module]) -> TestClient:
     @app.get("/collision-reaches-aggregate")
     async def collision_reaches_aggregate(
         providers: list[SkillsProvider] = Injected(list[SkillsProvider]),
-        registry: SkillsRegistry = Injected(SkillsRegistry),
         context: _DialPromptSkillsContext = Injected(_DialPromptSkillsContext),
-        # Resolved lazily, exactly as _InitializationErrorHandler takes it.
-        exceptions_provider: ProviderOf[list[InitializationException]] = Injected(
-            ProviderOf[list[InitializationException]]
+        initializers: ProviderOf[list[CompletionInitializer]] = Injected(
+            ProviderOf[list[CompletionInitializer]]
         ),
     ) -> list[str]:
         predefined_name = providers[0].resolved_skills[0].metadata.name
@@ -69,14 +68,11 @@ def _make_client(modules: list[Module]) -> TestClient:
                 )
             ]
         )
-        # The merge runs during setup_messages...
-        await registry.get_prompt_part()
-        # ...and only afterwards does the handler resolve the aggregate.
-        return [
-            exc.reason
-            for exc in exceptions_provider.get()
-            if "already provided by" in getattr(exc, "reason", "")
+        [registry_initializer] = [
+            i for i in initializers.get() if isinstance(i, _SkillsRegistryInitializer)
         ]
+        issues = await registry_initializer.initialize()
+        return [i.message for i in issues if "already provided by" in i.message]
 
     return TestClient(app)
 
@@ -112,11 +108,9 @@ class TestSkillSourcesWiring:
         assert read_response.status_code == 200
         assert read_response.json() == {"error": "FileNotFoundError"}
 
-    def test_registry_collisions_reach_the_aggregated_initialization_exceptions(self):
-        """The registry owns collision exceptions rather than pushing them back
-        into each provider, which only works because the aggregated
-        ``list[InitializationException]`` is resolved lazily — after the merge.
-        """
+    def test_registry_collisions_are_reported_by_the_registry_initializer(self):
+        """The registry owns collision issues rather than pushing them back into each
+        provider; its completion initializer runs the merge and returns them."""
         client = _make_client([SkillsModule(), DialPromptSkillsModule()])
 
         response = client.get("/collision-reaches-aggregate")

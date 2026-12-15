@@ -2,7 +2,7 @@ from injector import inject
 from pydantic import BaseModel, ConfigDict
 
 from quickapp.common.abstract.base_prompt_provider import PromptPartProvider
-from quickapp.common.exceptions import InitializationException, SkillInitializationException
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.skills.exceptions import SkillFileNotFoundError, SkillFilesNotSupportedError
 from quickapp.skills.registry._xml import generate_skills_xml
 from quickapp.skills.skill_file_url import build_skill_file_url, normalize_skill_file_path
@@ -27,20 +27,19 @@ class SkillsRegistry(PromptPartProvider):
     it. Reading a bundled file is the lazy exception, via ``read_skill_file``.
 
     Precedence is fixed by ``SkillsProvider.order`` (lower wins), not by DI
-    module registration order. A name collision is recorded on
-    ``collision_exceptions``, which ``SkillsModule`` contributes to the
-    aggregated "Initialization issues" stage.
+    module registration order. Name collisions are returned by
+    ``collision_issues()``, which ``_SkillsRegistryInitializer`` reports.
     """
 
     def __init__(self, providers: list[SkillsProvider]) -> None:
         self._providers = sorted(providers, key=lambda p: p.order)
-        self._collisions: list[InitializationException] = []
+        self._collisions: list[InitializationIssue] = []
         self._merged: _MergedSkills | None = None
 
-    @property
-    def collision_exceptions(self) -> list[InitializationException]:
-        """Name collisions found during the merge, reported as initialization issues."""
-        return self._collisions
+    def collision_issues(self) -> list[InitializationIssue]:
+        """Runs the merge and returns its name collisions."""
+        self._get_merged()
+        return list(self._collisions)
 
     def _get_merged(self) -> _MergedSkills:
         if self._merged is not None:
@@ -56,12 +55,10 @@ class SkillsRegistry(PromptPartProvider):
                 winner = taken.get(name)
                 if winner is not None:
                     self._collisions.append(
-                        SkillInitializationException(
+                        InitializationIssue.skill(
+                            f"Skill '{name}' is already provided by"
+                            f" {winner.display_name}; this definition is ignored.",
                             url=skill.url,
-                            reason=(
-                                f"Skill '{name}' is already provided by"
-                                f" {winner.display_name}; this definition is ignored."
-                            ),
                         )
                     )
                     continue

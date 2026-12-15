@@ -4,7 +4,6 @@ from fastapi_injector import request_scope
 from injector import Binder, Module, ProviderOf, multiprovider
 
 from quickapp.common.base_initializer import CompletionInitializer
-from quickapp.common.exceptions import InitializationException
 from quickapp.config.tools.deployment import DialDeploymentTool
 from quickapp.config.toolsets.dial_mcp import DialMCPToolSet
 from quickapp.config.toolsets.mcp import MCPToolSet
@@ -26,12 +25,6 @@ class DialAppToolingModule(Module):
         self, initializer_provider: ProviderOf[_DialAppResolver]
     ) -> list[CompletionInitializer]:
         return [initializer_provider.get()]
-
-    @multiprovider
-    def __provide_initialization_exceptions(
-        self, context: _DialAppResolverContext
-    ) -> list[InitializationException]:
-        return context.exceptions
 
     @multiprovider
     def __provide_resolved_mcp_toolsets(

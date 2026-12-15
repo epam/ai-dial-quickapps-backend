@@ -1,7 +1,8 @@
 from injector import inject
 
 from quickapp.common.base_initializer import CompletionInitializer
-from quickapp.common.exceptions import InitializationException, OrchestratorSystemPromptException
+from quickapp.common.exceptions import OrchestratorSystemPromptException
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.prompt import DialSystemPromptConfig
 from quickapp.dial_core_services.dial_prompt_loader import DialPromptLoader
@@ -19,19 +20,13 @@ class _DialSystemPromptInitializer(CompletionInitializer):
     def __init__(self, app_config: ApplicationConfig, prompt_loader: DialPromptLoader) -> None:
         self._app_config = app_config
         self._prompt_loader = prompt_loader
-        self._initialization_exceptions: list[InitializationException] = []
 
-    async def initialize(self) -> None:
+    async def initialize(self) -> list[InitializationIssue]:
         system_prompt = self._app_config.orchestrator.system_prompt
         if not isinstance(system_prompt, DialSystemPromptConfig):
-            return
+            return []
         try:
             system_prompt.content = await self._prompt_loader.load(system_prompt.path)
         except DialPromptLoadError as e:
-            exception = OrchestratorSystemPromptException(message=str(e), path=system_prompt.path)
-            self._initialization_exceptions.append(exception)
-            raise exception from e
-
-    @property
-    def initialization_exceptions(self) -> list[InitializationException]:
-        return self._initialization_exceptions
+            raise OrchestratorSystemPromptException(message=str(e), path=system_prompt.path) from e
+        return []

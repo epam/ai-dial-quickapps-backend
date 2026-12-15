@@ -5,7 +5,6 @@ from injector import Binder, Module, ProviderOf, multiprovider, singleton
 
 from quickapp.common.abstract.base_transformer import MessagesTransformer
 from quickapp.common.base_initializer import CompletionInitializer
-from quickapp.common.exceptions import InitializationException
 from quickapp.skills.invocation._invoked_skills_context import _InvokedSkillsContext
 from quickapp.skills.invocation._settings import SkillInvocationSettings
 from quickapp.skills.invocation._skill_invocation_initializer import _SkillInvocationInitializer
@@ -36,12 +35,6 @@ class SkillInvocationModule(Module):
         self, initializer_provider: ProviderOf[_SkillInvocationInitializer]
     ) -> list[CompletionInitializer]:
         return [initializer_provider.get()]
-
-    @multiprovider
-    def __provide_initialization_exceptions(
-        self, context: _InvokedSkillsContext
-    ) -> list[InitializationException]:
-        return context.exceptions
 
     @multiprovider
     def __provide_skill_providers(self, context: _InvokedSkillsContext) -> list[SkillsProvider]:

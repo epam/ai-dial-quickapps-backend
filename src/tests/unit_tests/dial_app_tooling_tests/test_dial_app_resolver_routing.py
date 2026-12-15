@@ -23,7 +23,7 @@ async def test_mcp_branch_when_features_mcp_true():
 
     assert len(context.resolved_mcp_toolsets) == 1
     assert len(context.resolved_deployment_tools) == 0
-    assert not context.exceptions
+    assert not context.issues
 
 
 @pytest.mark.asyncio
@@ -126,4 +126,4 @@ async def test_inaccessible_deployment_is_skipped_without_metadata_fetch():
     tool_config_service.get_deployment_metadata.assert_not_called()
     assert context.resolved_mcp_toolsets == []
     assert context.resolved_deployment_tools == []
-    assert context.exceptions == []
+    assert context.issues == []

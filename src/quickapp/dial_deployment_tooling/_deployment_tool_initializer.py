@@ -13,6 +13,7 @@ from quickapp.common.deployment_parameter_support import (
 )
 from quickapp.common.deployment_tool_cache import DialDeploymentToolCacheService
 from quickapp.common.exceptions import ToolInitializationException
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.common.localized_string import resolve_localized
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.prompt import DialSystemPromptConfig
@@ -60,7 +61,11 @@ class _DeploymentToolInitializer(CompletionInitializer):
         self.__app_config: ApplicationConfig = app_config
         self.__access_filter: ToolAccessFilter = access_filter
 
-    async def initialize(self) -> None:
+    async def initialize(self) -> list[InitializationIssue]:
+        await self.__initialize()
+        return self.__deployment_context.issues
+
+    async def __initialize(self) -> None:
         discovery_cfg = self.__app_config.orchestrator.tool_discovery
 
         for toolset in self.__app_config.tool_sets or []:

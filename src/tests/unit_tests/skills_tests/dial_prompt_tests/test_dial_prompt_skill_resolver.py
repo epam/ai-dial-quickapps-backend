@@ -53,7 +53,7 @@ class TestDialPromptSkillResolver:
         output = await resolver.resolve(configs)
 
         assert len(output.resolved) == 1
-        assert len(output.exceptions) == 0
+        assert len(output.issues) == 0
         skill = output.resolved[0]
         assert skill.url == "prompts/bucket/my-skill"
         assert skill.metadata.name == "my-skill"
@@ -68,8 +68,8 @@ class TestDialPromptSkillResolver:
         output = await resolver.resolve([_make_config()])
 
         assert len(output.resolved) == 0
-        assert len(output.exceptions) == 1
-        assert "no content" in output.exceptions[0].reason.lower()
+        assert len(output.issues) == 1
+        assert "no content" in output.issues[0].reason.lower()
 
     @pytest.mark.asyncio
     async def test_none_content_skipped(self):
@@ -79,8 +79,8 @@ class TestDialPromptSkillResolver:
         output = await resolver.resolve([_make_config()])
 
         assert len(output.resolved) == 0
-        assert len(output.exceptions) == 1
-        assert "no content" in output.exceptions[0].reason.lower()
+        assert len(output.issues) == 1
+        assert "no content" in output.issues[0].reason.lower()
 
     @pytest.mark.asyncio
     async def test_invalid_frontmatter_skipped(self):
@@ -90,8 +90,8 @@ class TestDialPromptSkillResolver:
         output = await resolver.resolve([_make_config()])
 
         assert len(output.resolved) == 0
-        assert len(output.exceptions) == 1
-        assert "frontmatter" in output.exceptions[0].reason.lower()
+        assert len(output.issues) == 1
+        assert "frontmatter" in output.issues[0].reason.lower()
 
     @pytest.mark.asyncio
     async def test_url_deduplication(self):
@@ -106,7 +106,7 @@ class TestDialPromptSkillResolver:
         output = await resolver.resolve(configs)
 
         assert len(output.resolved) == 1
-        assert len(output.exceptions) == 0
+        assert len(output.issues) == 0
         dial_client.prompts.get.assert_awaited_once()
 
     @pytest.mark.asyncio
@@ -129,9 +129,9 @@ class TestDialPromptSkillResolver:
         assert len(output.resolved) == 1
         assert output.resolved[0].url == "prompts/bucket/skill-a"
         assert output.resolved[0].metadata.name == "my-skill"
-        assert len(output.exceptions) == 1
-        assert output.exceptions[0].url == "prompts/bucket/skill-b"
-        assert "Duplicate" in output.exceptions[0].reason
+        assert len(output.issues) == 1
+        assert output.issues[0].url == "prompts/bucket/skill-b"
+        assert "Duplicate" in output.issues[0].reason
 
     @pytest.mark.asyncio
     async def test_fetch_failure_does_not_block_others(self):
@@ -153,16 +153,16 @@ class TestDialPromptSkillResolver:
         assert len(output.resolved) == 1
         assert output.resolved[0].url == "prompts/bucket/working"
         assert output.resolved[0].metadata.name == "my-skill"
-        assert len(output.exceptions) == 1
-        assert output.exceptions[0].url == "prompts/bucket/broken"
-        assert "Network error" in output.exceptions[0].reason
+        assert len(output.issues) == 1
+        assert output.issues[0].url == "prompts/bucket/broken"
+        assert "Network error" in output.issues[0].reason
 
     @pytest.mark.asyncio
     async def test_empty_configs_returns_empty(self):
         resolver = _make_resolver()
         output = await resolver.resolve([])
         assert output.resolved == []
-        assert output.exceptions == []
+        assert output.issues == []
 
     @pytest.mark.asyncio
     async def test_bom_prefixed_content_resolves(self):
@@ -175,7 +175,7 @@ class TestDialPromptSkillResolver:
 
         assert len(output.resolved) == 1
         assert output.resolved[0].metadata.name == "my-skill"
-        assert output.exceptions == []
+        assert output.issues == []
 
     @pytest.mark.asyncio
     async def test_closing_fence_at_eof_resolves(self):
@@ -188,4 +188,4 @@ class TestDialPromptSkillResolver:
 
         assert len(output.resolved) == 1
         assert output.resolved[0].metadata.name == "my-skill"
-        assert output.exceptions == []
+        assert output.issues == []

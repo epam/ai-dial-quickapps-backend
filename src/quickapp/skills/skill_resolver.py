@@ -2,15 +2,30 @@ from abc import ABC, abstractmethod
 
 from pydantic import BaseModel, ConfigDict
 
-from quickapp.common.exceptions import SkillInitializationException
+from quickapp.common.initialization_issue import InitializationIssue, InitializationIssueLevel
 from quickapp.config.skill import DialSkillConfig
 from quickapp.skills.skills_provider import ResolvedSkill
+
+
+class SkillIssue(BaseModel):
+    """Per-URL skill-loading problem: fetch error, invalid frontmatter, duplicate name,
+    or a warning (bundled files couldn't be listed). Keeps the raw ``url`` so callers
+    can filter; ``to_issue()`` sanitizes it for display."""
+
+    model_config = ConfigDict(frozen=True)
+
+    reason: str
+    url: str | None = None
+    level: InitializationIssueLevel = InitializationIssueLevel.ERROR
+
+    def to_issue(self) -> InitializationIssue:
+        return InitializationIssue.skill(self.reason, url=self.url, level=self.level)
 
 
 class SkillResolution(BaseModel):
     """What one resolution pass produced, whatever source ran it.
 
-    ``exceptions`` carries both per-URL failures and non-fatal warnings,
+    ``issues`` carries both per-URL failures and non-fatal warnings,
     distinguished by ``level`` — resolving is best-effort, so a bad entry
     never costs the caller the good ones.
     """
@@ -18,7 +33,7 @@ class SkillResolution(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True)
 
     resolved: list[ResolvedSkill]
-    exceptions: list[SkillInitializationException]
+    issues: list[SkillIssue]
 
 
 class DialSkillResourceResolver(ABC):
@@ -35,6 +50,6 @@ class DialSkillResourceResolver(ABC):
 
         Deduplicates by URL before fetching and by skill name afterwards
         (first configured wins). Never raises for a single bad entry — it
-        lands in ``SkillResolution.exceptions`` instead.
+        lands in ``SkillResolution.issues`` instead.
         """
         ...

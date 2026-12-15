@@ -1,6 +1,6 @@
 import threading
 
-from quickapp.common.exceptions import InitializationException, SkillInitializationException
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.skills.skills_provider import ResolvedSkill, SkillsProvider
 
 
@@ -18,7 +18,7 @@ class _DialPromptSkillsContext(SkillsProvider):
 
     def __init__(self) -> None:
         self._resolved_skills: list[ResolvedSkill] = []
-        self._exceptions: list[InitializationException] = []
+        self._issues: list[InitializationIssue] = []
         self._lock = threading.Lock()
 
     @property
@@ -26,17 +26,13 @@ class _DialPromptSkillsContext(SkillsProvider):
         return self._resolved_skills
 
     @property
-    def exceptions(self) -> list[InitializationException]:
-        return self._exceptions
+    def issues(self) -> list[InitializationIssue]:
+        return list(self._issues)
 
     def extend_resolved_skills(self, skills: list[ResolvedSkill]) -> None:
         with self._lock:
             self._resolved_skills.extend(skills)
 
-    def append_exception(self, exception: SkillInitializationException) -> None:
+    def extend_issues(self, issues: list[InitializationIssue]) -> None:
         with self._lock:
-            self._exceptions.append(exception)
-
-    def extend_exceptions(self, exceptions: list[SkillInitializationException]) -> None:
-        with self._lock:
-            self._exceptions.extend(exceptions)
+            self._issues.extend(issues)

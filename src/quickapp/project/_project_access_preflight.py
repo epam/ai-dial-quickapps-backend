@@ -5,6 +5,7 @@ from aidial_sdk.exceptions import HTTPException as DialHTTPException
 from injector import inject
 
 from quickapp.common.base_initializer import CompletionInitializer
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.common.project_context import PROJECT_CONTEXT
 from quickapp.dial_core_services.project_files import ProjectFilesClient
 
@@ -38,9 +39,9 @@ class _ProjectAccessPreflight(CompletionInitializer):
         self.__project: PROJECT_CONTEXT = project
         self.__project_files: ProjectFilesClient = project_files
 
-    async def initialize(self) -> None:
+    async def initialize(self) -> list[InitializationIssue]:
         if self.__project is None:
-            return
+            return []
         try:
             await self.__project_files.project_metadata(self.__project.url)
         except ResourceNotFoundError as e:
@@ -50,6 +51,7 @@ class _ProjectAccessPreflight(CompletionInitializer):
                 raise _client_error(403, PROJECT_ACCESS_DENIED_CODE, _MSG_ACCESS_DENIED) from e
             raise
         logger.debug("Project access preflight passed")
+        return []
 
 
 def _client_error(status_code: int, code: str, message: str) -> DialHTTPException:

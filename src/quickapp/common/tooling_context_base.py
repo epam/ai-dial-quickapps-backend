@@ -4,7 +4,8 @@ from aidial_sdk.chat_completion.request import StaticTool
 
 from quickapp.common import StagedBaseTool
 
-from .exceptions import InitializationException, ToolInitializationException
+from .exceptions import ToolInitializationException
+from .initialization_issue import InitializationIssue
 from .model_hidden_tool import ModelHiddenTool
 
 
@@ -15,7 +16,7 @@ class ToolingContextBase:
         self._tools: list[StagedBaseTool] = []
         self._model_hidden_tools: list[ModelHiddenTool] = []
         self._static_tools: list[StaticTool] = []
-        self._exceptions: list[InitializationException] = []
+        self._issues: list[InitializationIssue] = []
         self._lock = threading.Lock()
 
     def append_tool(self, tool: StagedBaseTool) -> None:
@@ -47,9 +48,9 @@ class ToolingContextBase:
         return self._static_tools
 
     @property
-    def exceptions(self) -> list[InitializationException]:
-        return self._exceptions
+    def issues(self) -> list[InitializationIssue]:
+        return list(self._issues)
 
     def append_exception(self, exception: ToolInitializationException) -> None:
         with self._lock:
-            self._exceptions.append(exception)
+            self._issues.append(exception.to_issue())

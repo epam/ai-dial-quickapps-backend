@@ -287,6 +287,8 @@ so the resolver enforces ordering at the call site: `_MCPToolInitializer.initial
 top of their own `initialize()`. `resolve()` is idempotent (guarded by an internal `_resolved: bool` flag) so
 whichever downstream initializer runs first triggers resolution; subsequent calls return immediately.
 
+> **Superseded by #776:** initializers now return `InitializationIssue`s instead of recording exceptions; see [docs/agent.md §6](../agent.md#6-error-handling).
+
 **Dual registration of `_DialAppResolver`.** The resolver is registered **both** as a `CompletionInitializer`
 (via `DialAppToolingModule.__provide_initializers`) and as an injected dependency that the downstream
 initializers `await` directly. This is deliberate, not redundant:

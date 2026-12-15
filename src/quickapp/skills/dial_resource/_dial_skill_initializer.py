@@ -3,7 +3,7 @@ import logging
 from injector import ProviderOf, inject
 
 from quickapp.common.base_initializer import CompletionInitializer
-from quickapp.common.exceptions import SkillCatastrophicInitializationException
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.skill import DialSkillConfig
 from quickapp.skills.dial_resource._dial_skills_context import _DialSkillsContext
@@ -32,7 +32,11 @@ class _DialSkillInitializer(CompletionInitializer):
         self._resolver = resolver
         self._context = context
 
-    async def initialize(self) -> None:
+    async def initialize(self) -> list[InitializationIssue]:
+        await self.__initialize()
+        return self._context.issues
+
+    async def __initialize(self) -> None:
         skill_configs = self._config_provider.get().skills or []
         dial_skill_configs = [cfg for cfg in skill_configs if isinstance(cfg, DialSkillConfig)]
         if not dial_skill_configs:
@@ -42,12 +46,10 @@ class _DialSkillInitializer(CompletionInitializer):
             output = await self._resolver.resolve(dial_skill_configs)
         except Exception as exc:
             logger.exception("DIAL skill resolution failed")
-            self._context.append_exception(
-                SkillCatastrophicInitializationException(
-                    reason=f"Failed to resolve DIAL skills: {exc}"
-                )
+            self._context.extend_issues(
+                [InitializationIssue.skill_catastrophic(f"Failed to resolve DIAL skills: {exc}")]
             )
             return
 
         self._context.extend_resolved_skills(output.resolved)
-        self._context.extend_exceptions(output.exceptions)
+        self._context.extend_issues([issue.to_issue() for issue in output.issues])

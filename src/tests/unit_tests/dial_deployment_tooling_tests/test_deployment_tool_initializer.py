@@ -240,7 +240,7 @@ async def test_full_tool_snapshots_features_and_logs_unsupported_parameters(
         await initializer.initialize()
 
     assert tool.deployment._features == Features(temperature=False)
-    assert context.exceptions == []
+    assert context.issues == []
     assert [r.getMessage() for r in caplog.records if r.name == _INITIALIZER_LOGGER] == [
         "Configured temperature of tool summarizer is not supported by deployment my-app; "
         "dropping it"
@@ -256,7 +256,7 @@ async def test_full_tool_without_gated_parameters_skips_the_features_fetch():
 
     fetch.assert_not_awaited()
     assert tool.deployment._features is None
-    assert context.exceptions == []
+    assert context.issues == []
 
 
 @pytest.mark.asyncio
@@ -268,7 +268,7 @@ async def test_full_tool_keeps_parameters_when_the_features_fetch_fails():
     await initializer.initialize()
 
     assert tool.deployment._features is None
-    assert context.exceptions == []
+    assert context.issues == []
     assert len(context.tools) == 1
 
 

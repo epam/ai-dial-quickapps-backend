@@ -14,6 +14,7 @@ from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.common.deferred_tools_accumulator import is_toolset_deferred
 from quickapp.common.dial_settings import DialSettings
 from quickapp.common.exceptions import ToolInitializationException
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.common.json_schema_converter import JsonSchemaConverter
 from quickapp.common.localized_string import resolve_localized
 from quickapp.common.model_hidden_tool import ModelHiddenTool
@@ -173,7 +174,11 @@ class _MCPToolInitializer(CompletionInitializer):
             )
         )
 
-    async def initialize(self) -> None:
+    async def initialize(self) -> list[InitializationIssue]:
+        await self.__initialize()
+        return self.__mcp_context.issues
+
+    async def __initialize(self) -> None:
         toolsets = await self.__filter_accessible(self.__toolset_list_provider.get())
         if not toolsets:
             return

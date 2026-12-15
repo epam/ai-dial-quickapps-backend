@@ -1,6 +1,6 @@
 import threading
 
-from quickapp.common.exceptions import InitializationException, SkillInitializationException
+from quickapp.common.initialization_issue import InitializationIssue
 from quickapp.skills.skills_provider import ResolvedSkill, SkillsProvider
 
 _USER_SELECTED_HEADER = "Skill `{name}`, selected by the user for this conversation."
@@ -33,7 +33,7 @@ class _InvokedSkillsContext(SkillsProvider):
     def __init__(self) -> None:
         self._current_pick_urls: list[str] = []
         self._skills_by_url: dict[str, ResolvedSkill] = {}
-        self._exceptions: list[InitializationException] = []
+        self._issues: list[InitializationIssue] = []
         self._lock = threading.Lock()
 
     @property
@@ -41,8 +41,8 @@ class _InvokedSkillsContext(SkillsProvider):
         return list(self._skills_by_url.values())
 
     @property
-    def exceptions(self) -> list[InitializationException]:
-        return self._exceptions
+    def issues(self) -> list[InitializationIssue]:
+        return list(self._issues)
 
     @property
     def current_pick_urls(self) -> list[str]:
@@ -65,6 +65,6 @@ class _InvokedSkillsContext(SkillsProvider):
         """The skill resolved for *url*, or ``None`` if it failed or was over the cap."""
         return self._skills_by_url.get(url)
 
-    def append_exception(self, exception: SkillInitializationException) -> None:
+    def append_issue(self, issue: InitializationIssue) -> None:
         with self._lock:
-            self._exceptions.append(exception)
+            self._issues.append(issue)

@@ -5,11 +5,11 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aidial_sdk.chat_completion import Message, Role
 
-from quickapp.common.exceptions import InitializationIssueLevel, SkillInitializationException
+from quickapp.common.initialization_issue import InitializationIssueLevel
 from quickapp.skills.invocation._invoked_skills_context import _InvokedSkillsContext
 from quickapp.skills.invocation._settings import SkillInvocationSettings
 from quickapp.skills.invocation._skill_invocation_initializer import _SkillInvocationInitializer
-from quickapp.skills.skill_resolver import DialSkillResourceResolver, SkillResolution
+from quickapp.skills.skill_resolver import DialSkillResourceResolver, SkillIssue, SkillResolution
 from tests.unit_tests.common.common import make_resolved_skill as _skill
 
 
@@ -30,7 +30,7 @@ def _make(
     max_skills_per_message: int = 5,
 ):
     resolver = MagicMock(spec=DialSkillResourceResolver)
-    resolver.resolve = AsyncMock(return_value=output or SkillResolution(resolved=[], exceptions=[]))
+    resolver.resolve = AsyncMock(return_value=output or SkillResolution(resolved=[], issues=[]))
     context = _InvokedSkillsContext()
     settings = SkillInvocationSettings(
         SKILL_INVOCATION_MAX_SKILLS=max_skills,
@@ -40,7 +40,7 @@ def _make(
 
 
 def _reasons(context: _InvokedSkillsContext) -> list[str]:
-    return [getattr(exc, "reason", str(exc)) for exc in context.exceptions]
+    return [issue.message for issue in context.issues]
 
 
 class TestInitialize:
@@ -93,7 +93,7 @@ class TestInitialize:
     async def test_registers_what_resolved(self):
         initializer, _, context = _make(
             [_user("skills/b/a")],
-            SkillResolution(resolved=[_skill("skills/b/a", "a")], exceptions=[]),
+            SkillResolution(resolved=[_skill("skills/b/a", "a")], issues=[]),
         )
 
         await initializer.initialize()
@@ -107,8 +107,8 @@ class TestInitialize:
 
         await initializer.initialize()
 
-        assert len(context.exceptions) == 1
-        assert "Failed to resolve user skills" in context.exceptions[0].reason
+        assert len(context.issues) == 1
+        assert "Failed to resolve user skills" in context.issues[0].message
 
 
 class TestMultipleSkillsPerMessage:
@@ -133,7 +133,7 @@ class TestMultipleSkillsPerMessage:
 
         await initializer.initialize()
 
-        assert context.exceptions[0].level == InitializationIssueLevel.ERROR
+        assert context.issues[0].level == InitializationIssueLevel.ERROR
         assert _reasons(context) == [
             "At most 2 skills can be invoked per message; these were ignored: k"
         ]
@@ -157,7 +157,7 @@ class TestMultipleSkillsPerMessage:
 
         await initializer.initialize()
 
-        assert context.exceptions == []
+        assert context.issues == []
 
 
 class TestCurrentTurnNeverDropped:
@@ -198,9 +198,9 @@ class TestReporting:
             [_user("skills/b/old"), _user("skills/b/new")],
             SkillResolution(
                 resolved=[],
-                exceptions=[
-                    SkillInitializationException(url="skills/b/old", reason="stale"),
-                    SkillInitializationException(url="skills/b/new", reason="fresh"),
+                issues=[
+                    SkillIssue(url="skills/b/old", reason="stale"),
+                    SkillIssue(url="skills/b/new", reason="fresh"),
                 ],
             ),
         )
@@ -215,9 +215,9 @@ class TestReporting:
             [_user("skills/b/a", "skills/b/z")],
             SkillResolution(
                 resolved=[],
-                exceptions=[
-                    SkillInitializationException(url="skills/b/a", reason="bad a"),
-                    SkillInitializationException(url="skills/b/z", reason="bad z"),
+                issues=[
+                    SkillIssue(url="skills/b/a", reason="bad a"),
+                    SkillIssue(url="skills/b/z", reason="bad z"),
                 ],
             ),
         )
@@ -227,12 +227,10 @@ class TestReporting:
         assert set(_reasons(context)) == {"bad a", "bad z"}
 
     @pytest.mark.asyncio
-    async def test_an_exception_without_a_url_is_always_reported(self):
+    async def test_an_issue_without_a_url_is_always_reported(self):
         initializer, _, context = _make(
             [_user("skills/b/a")],
-            SkillResolution(
-                resolved=[], exceptions=[SkillInitializationException(reason="global")]
-            ),
+            SkillResolution(resolved=[], issues=[SkillIssue(reason="global")]),
         )
 
         await initializer.initialize()
