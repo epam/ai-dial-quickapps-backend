@@ -6,9 +6,8 @@ from fastapi_injector import Injected, request_scope
 from injector import Binder, Module, provider
 from starlette.testclient import TestClient
 
-from quickapp.common import ORCHESTRATOR_DEPLOYMENT
 from quickapp.common.base_initializer import CompletionInitializer
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConfig
 from quickapp.core.agent.agent_module import AgentModule
 from quickapp.dial_core_services.dial_prompt_loader import DialPromptLoader
 from quickapp.dial_core_services.tool_config_service import ToolConfigCoreService

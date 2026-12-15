@@ -9,7 +9,6 @@ from quickapp.common import (
     CLIENT_CHANNEL_ID,
     DIAL_API_KEY,
     DIAL_BEARER,
-    ORCHESTRATOR_DEPLOYMENT,
     REQUEST_MESSAGES,
     RESPONSE_FORMAT,
     TIMEZONE_HEADER_VALUE,
@@ -23,7 +22,7 @@ from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.presentation_settings import PresentationSettings
 from quickapp.common.project_context import PROJECT_CONTEXT
 from quickapp.common.tool_timeout_utils import build_async_dial_timeout
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConfig
 from quickapp.config.predefined_content_provider import (
     PredefinedContentProvider,
     PredefinedSettings,

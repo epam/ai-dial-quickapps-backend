@@ -6,13 +6,14 @@ from aidial_sdk.chat_completion.request import Message
 from aidial_sdk.exceptions import InvalidRequestError
 from injector import inject
 
-from quickapp.common import ORCHESTRATOR_DEPLOYMENT, RESPONSE_FORMAT, ForwardedHeaders
+from quickapp.common import RESPONSE_FORMAT, ForwardedHeaders
 from quickapp.common.abstract.base_transformer import PreInvocationTransformer
 from quickapp.common.deployment_parameter_support import remove_unsupported_parameters
 from quickapp.common.dial_request_fields import CUSTOM_FIELDS, EXTRA_BODY, to_custom_fields_payload
 from quickapp.common.payload_logging import log_payload, payloads_enabled, summarize_roles
 from quickapp.common.presentation_settings import PresentationSettings
 from quickapp.config.agent_settings import AgentSettings
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT
 from quickapp.core.agent._prompt_cache_breakpoints import _PromptCacheBreakpoints
 from quickapp.core.agent._tool_choice_holder import _ToolChoiceHolder
 from quickapp.core.agent.lazy_loaded_tools_holder import LazyLoadedToolsHolder

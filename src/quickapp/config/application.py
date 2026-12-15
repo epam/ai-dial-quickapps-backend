@@ -2,7 +2,7 @@ import functools
 import logging
 from collections import Counter
 from enum import Enum
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.fields import FieldInfo
@@ -108,6 +108,13 @@ class OrchestratorDeploymentConfig(DialDeploymentConfig):
             "from DIAL Core, else its id. Must be unique across entries."
         ),
     )
+
+
+# The orchestrator entry the request runs on: the user's pick from `custom_fields.configuration`
+# (validated against the manifest list), else the manifest default. Every reader of the
+# orchestrator deployment or its parameters goes through it. Declared here, not in `common/`,
+# because `common` must not import `config` (that would be an import cycle).
+ORCHESTRATOR_DEPLOYMENT = Annotated[OrchestratorDeploymentConfig, "ORCHESTRATOR_DEPLOYMENT"]
 
 
 def _orchestrator_deployments_field() -> FieldInfo:

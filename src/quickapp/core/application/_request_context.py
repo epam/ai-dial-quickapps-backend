@@ -7,14 +7,13 @@ from quickapp.common import (
     CLIENT_CHANNEL_ID,
     DIAL_API_KEY,
     DIAL_BEARER,
-    ORCHESTRATOR_DEPLOYMENT,
     TIMEZONE_HEADER_VALUE,
     TOOL_CHOICE,
     ForwardedHeaders,
 )
 from quickapp.common.messages_mixin import MessagesMixin, RequestMessagesMixin
 from quickapp.common.project_context import PROJECT_CONTEXT
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConfig
 
 # The _RequestContext class serves as a temporary storage for data extracted from a request.
 # It is filled by _QuickAppCompletion with values such as api_key, application_config, messages, and choice.

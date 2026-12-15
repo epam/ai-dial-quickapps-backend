@@ -11,7 +11,7 @@ from injector import ProviderOf, inject
 from openai import APIError, AsyncStream
 from openai.types.chat import ChatCompletionChunk
 
-from quickapp.common import EXTERNAL_TOOL_NAMES, ORCHESTRATOR_DEPLOYMENT, DeploymentUsage
+from quickapp.common import EXTERNAL_TOOL_NAMES, DeploymentUsage
 from quickapp.common.abstract.completion_hook_runner import CompletionHookRunner
 from quickapp.common.abstract.tool_execution_history_policy import ToolExecutionHistoryPolicy
 from quickapp.common.chat_completion_recovery import (
@@ -36,7 +36,7 @@ from quickapp.common.request_async_close_registry import RequestAsyncCloseRegist
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.common.state_holder import StateHolder
 from quickapp.common.url_sanitization import sanitize_url
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConfig
 from quickapp.core.agent._suppressed_attachment_registry import SuppressedAttachmentRegistry
 from quickapp.core.agent.assistant_invoker import AssistantInvoker
 from quickapp.core.agent.models import STATE_KEY_ORCHESTRATOR, TOOL_EXECUTION_HISTORY

@@ -2,8 +2,7 @@
 
 from injector import Binder, Injector, Module
 
-from quickapp.common import ORCHESTRATOR_DEPLOYMENT
-from quickapp.config.application import OrchestratorConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, OrchestratorConfig
 from quickapp.core.application import AppModule, _RequestContext
 
 

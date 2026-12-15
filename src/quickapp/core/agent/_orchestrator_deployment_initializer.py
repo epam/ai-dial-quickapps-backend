@@ -4,9 +4,9 @@ import logging
 
 from injector import inject
 
-from quickapp.common import ORCHESTRATOR_DEPLOYMENT
 from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.common.deployment_parameter_support import unsupported_parameters
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT
 from quickapp.core.agent._orchestrator_static_tools_context import _OrchestratorStaticToolsContext
 from quickapp.core.agent.orchestrator_capabilities import OrchestratorCapabilities
 from quickapp.core.agent.orchestrator_deployment_cache_service import (

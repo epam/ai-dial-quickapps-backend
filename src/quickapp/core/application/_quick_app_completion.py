@@ -7,7 +7,7 @@ from aidial_sdk.deployment.configuration import ConfigurationRequest, Configurat
 from aidial_sdk.exceptions import HTTPException as DialHTTPException
 from injector import Injector, inject
 
-from quickapp.common import ORCHESTRATOR_DEPLOYMENT, InitializerType, StagedBaseTool
+from quickapp.common import InitializerType, StagedBaseTool
 from quickapp.common.base_initializer import invoke_initializers
 from quickapp.common.error_details import new_error_reference
 from quickapp.common.exceptions import (
@@ -20,7 +20,7 @@ from quickapp.common.model_hidden_tool import ModelHiddenTool
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.presentation_settings import PresentationSettings
 from quickapp.config.agent_settings import AgentSettings
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConfig
 from quickapp.core.agent import Orchestrator
 from quickapp.skills.registry.agent_skills_provider import AgentSkillsProvider
 

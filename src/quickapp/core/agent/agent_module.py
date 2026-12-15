@@ -9,7 +9,6 @@ from quickapp.common import (
     DIAL_BEARER,
     EXTERNAL_TOOL_NAMES,
     ORCHESTRATOR_AZURE_CLIENT,
-    ORCHESTRATOR_DEPLOYMENT,
     ForwardedHeaders,
     StagedBaseTool,
 )
@@ -33,6 +32,7 @@ from quickapp.common.request_async_close_registry import RequestAsyncCloseRegist
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.common.state_holder import StateHolder
 from quickapp.config.agent_settings import AgentSettings
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT
 from quickapp.config.tool_result_limit import ToolResultLimitSettings
 from quickapp.config.tools.base import (
     BaseOpenAITool,
