@@ -311,15 +311,13 @@ and regenerated schema files.
 - `common/completion_inputs.py` — `CompletionInputs`; `_RequestContextSetup.setup_context(inputs)` takes it.
   `is_task` adds `task=true` to the `Request received` / `Request initialized` logs of a task run.
 - `common/abstract/completion_runner.py`, `core/application/_completion_runner.py` — `BaseCompletionRunner`,
-  `CompletionRunner`; the HTTP handler becomes an adapter over them.
+  `RunStats`, `CompletionRunner`; the HTTP handler becomes an adapter over them.
 - `common/base_initializer.py` — `run_initializers`, shared by startup and `CompletionRunner`.
 - `common/tool_allowlist.py` — `ToolAllowlist`, applied in `agent_module.py`, `tool_executor.py`,
   `chat_stream_sink_factory.py`; carried by the set-once `_RequestContext.tool_allowlist` and provided by
   `AppModule`.
 - `common/tool_names.py` — `INTERNAL_RUN_TASK_TOOL_NAME`.
 - `config/run_task.py` — `RunTaskConfig`; `Features.run_task` as a `PreviewField`.
-- `common/abstract/completed_run.py` — `CompletedRun`, what a caller reads from a finished run (usage);
-  `Orchestrator.usage_statistics` provides it.
 - `common/staged_base_tool.py` — `FallbackAgentStopException` passes through a tool body.
 - `task_tooling/` — `TaskToolingModule` (`@preview_module`), singleton `RunTaskSettings`, request-scoped `TaskSemaphore`,
   `TaskRunner`, `_RunTaskTool`, `_DelegableToolNames`, `_TaskStageWrapper`, `compile_task_manifest`,

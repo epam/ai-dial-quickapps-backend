@@ -548,7 +548,7 @@ gets a slot. A task that times out, exhausts `max_iterations` or ends without a 
 raises `TaskToolErrorException`, which is forwarded to the model. A `FallbackAgentStopException` from a
 `hard_stop` tool in the task passes through `StagedBaseTool` and stops the delegating turn.
 
-**Usage.** `TaskRunner` reads the child's usage from the finished run (`CompletedRun.usage_statistics`) and
+**Usage.** `TaskRunner` reads the child's usage from the runner's stats (`RunStats.usage`) and
 `_RunTaskTool` returns it on `ToolCallResult.usage`: the task's model calls get a row under the tool's name.
 
 See [`docs/designs/run_task_tool.md`](designs/run_task_tool.md).

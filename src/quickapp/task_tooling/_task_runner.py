@@ -13,8 +13,7 @@ from quickapp.common import (
     TIMEZONE_HEADER_VALUE,
     ForwardedHeaders,
 )
-from quickapp.common.abstract.completed_run import CompletedRun
-from quickapp.common.abstract.completion_runner import BaseCompletionRunner
+from quickapp.common.abstract.completion_runner import BaseCompletionRunner, RunStats
 from quickapp.common.base_stage_wrapper import BaseStageWrapper
 from quickapp.common.completion_inputs import CompletionInputs
 from quickapp.common.deployment_usage import DeploymentUsage
@@ -143,14 +142,12 @@ class TaskRunner:
         async with self.__scope_factory.create_scope():
             # The same lifecycle a user request runs — config resolution, initializers,
             # the initialization-issues check — against the compiled manifest.
-            run = await self.__run_child(self.__build_inputs(manifest, prompt, allowlist, choice))
-            if run is None:
-                raise TaskToolErrorException("The task's configuration could not be resolved.")
+            stats = await self.__run_child(self.__build_inputs(manifest, prompt, allowlist, choice))
             # Read inside the scope: the messages belong to the child request.
             return TaskResult(
                 answer=self.__final_answer(self.__messages_provider.get()),
                 attachments=sink.attachments,
-                usage=run.usage_statistics,
+                usage=stats.usage,
             )
 
     @staticmethod
@@ -189,14 +186,18 @@ class TaskRunner:
             is_task=True,
         )
 
-    async def __run_child(self, inputs: CompletionInputs) -> CompletedRun | None:
+    async def __run_child(self, inputs: CompletionInputs) -> RunStats:
+        runner = self.__runner_provider.get()
         try:
-            return await self.__runner_provider.get().run(inputs)
+            resolved = await runner.run(inputs)
         except OrchestratorExceedMaxIterationsException:
             raise TaskToolErrorException(
                 "The task ran out of its max_iterations budget before finishing. "
                 "Retry with a narrower task."
             ) from None
+        if not resolved:
+            raise TaskToolErrorException("The task's configuration could not be resolved.")
+        return runner.stats
 
     @staticmethod
     def __final_answer(context: MessagesMixin) -> str:

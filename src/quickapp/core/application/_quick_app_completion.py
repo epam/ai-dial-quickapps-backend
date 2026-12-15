@@ -7,6 +7,7 @@ from aidial_sdk.exceptions import HTTPException as DialHTTPException
 from injector import Injector, inject
 
 from quickapp.common import InitializerType
+from quickapp.common.abstract.completion_runner import RunStats
 from quickapp.common.base_initializer import invoke_initializers
 from quickapp.common.completion_inputs import CompletionInputs
 from quickapp.common.error_details import new_error_reference
@@ -15,7 +16,6 @@ from quickapp.common.lifecycle_logging import format_duration, format_event
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.presentation_settings import PresentationSettings
 from quickapp.config.agent_settings import AgentSettings
-from quickapp.core.agent import Orchestrator
 from quickapp.core.application._completion_runner import CompletionRunner
 from quickapp.core.application._proxy_settings import ProxySettings
 
@@ -75,17 +75,17 @@ class _QuickAppCompletion(ChatCompletion):
             failed = False
             outcome = "completed"
             error_reference: str | None = None
-            agent_invoker: Orchestrator | None = None
+            runner: CompletionRunner | None = None
             try:
                 inputs = await CompletionInputs.from_request(
                     request, choice, self.__proxy_settings.language_header
                 )
-                agent_invoker = await self.__injector.get(CompletionRunner).run(inputs)
-                if agent_invoker is None:
+                runner = self.__injector.get(CompletionRunner)
+                if not await runner.run(inputs):
                     failed = True
                     outcome = "failed"
                     return
-                outcome = agent_invoker.completion_kind
+                outcome = runner.stats.completion_kind
             except Exception as e:
                 # Raises a DIAL protocol error; the SDK delivers it as a non-200 response
                 # (or an SSE error chunk once the choice has opened the stream).
@@ -97,12 +97,13 @@ class _QuickAppCompletion(ChatCompletion):
                 logger.debug(
                     "Chat completion performance report:\n%s", timer_service.get_report_json()
                 )
+                stats = runner.stats if runner else RunStats()
                 logger.info(
                     format_event(
                         "Request completed",
                         outcome=outcome,
-                        iterations=agent_invoker.iteration_count if agent_invoker else 0,
-                        tool_calls=agent_invoker.total_tool_calls if agent_invoker else 0,
+                        iterations=stats.iterations,
+                        tool_calls=stats.tool_calls,
                         duration=format_duration(time.perf_counter() - request_start),
                         error_reference=error_reference,
                     )

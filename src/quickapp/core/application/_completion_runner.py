@@ -4,7 +4,7 @@ from collections import Counter
 from injector import ProviderOf, inject
 
 from quickapp.common import StagedBaseTool
-from quickapp.common.abstract.completion_runner import BaseCompletionRunner
+from quickapp.common.abstract.completion_runner import BaseCompletionRunner, RunStats
 from quickapp.common.base_initializer import CompletionInitializer, run_initializers
 from quickapp.common.completion_inputs import CompletionInputs
 from quickapp.common.exceptions import ConfigResolutionException, OrchestratorSystemPromptException
@@ -56,9 +56,23 @@ class CompletionRunner(BaseCompletionRunner):
         self.__context_setup = context_setup
         self.__error_handler = error_handler
         self.__perf_timer = perf_timer
+        # Kept so `stats` can report the counts of a run that raised.
+        self.__orchestrator: Orchestrator | None = None
 
-    async def run(self, inputs: CompletionInputs) -> Orchestrator | None:
-        """Run the orchestrator; ``None`` when the manifest could not be resolved.
+    @property
+    def stats(self) -> RunStats:
+        orchestrator = self.__orchestrator
+        if orchestrator is None:
+            return RunStats()
+        return RunStats(
+            completion_kind=orchestrator.completion_kind,
+            iterations=orchestrator.iteration_count,
+            tool_calls=orchestrator.total_tool_calls,
+            usage=orchestrator.usage_statistics,
+        )
+
+    async def run(self, inputs: CompletionInputs) -> bool:
+        """Run the orchestrator; ``False`` when the manifest could not be resolved.
 
         In that case the issue has already been rendered to the choice — there is no
         LLM to call, so the run ends without an error of its own. The run owns the
@@ -70,7 +84,7 @@ class CompletionRunner(BaseCompletionRunner):
         finally:
             self.__perf_timer.stop_period(TIMER_PERIOD)
 
-    async def __run(self, inputs: CompletionInputs) -> Orchestrator | None:
+    async def __run(self, inputs: CompletionInputs) -> bool:
         try:
             await self.__context_setup.setup_context(inputs)
             self.__log_request_received(inputs)
@@ -81,17 +95,17 @@ class CompletionRunner(BaseCompletionRunner):
             # setup_context, `dial` in its initializer); tool / toolset failures are
             # skip-and-record.
             self.__error_handler.handle_initialization_issues()
-            return None
+            return False
         self.__perf_timer.add_milestone(TIMER_PERIOD, "initializers")
         await self.__context_setup.setup_messages(inputs.messages)
         self.__perf_timer.add_milestone(TIMER_PERIOD, "messages finalized")
         self.__error_handler.handle_initialization_issues()
         self.__perf_timer.add_milestone(TIMER_PERIOD, "initialization issues")
         self.__log_request_initialized(inputs)
-        orchestrator = self.__orchestrator_provider.get()
-        await orchestrator.invoke()
+        self.__orchestrator = self.__orchestrator_provider.get()
+        await self.__orchestrator.invoke()
         self.__perf_timer.add_milestone(TIMER_PERIOD, "orchestrator_invoked")
-        return orchestrator
+        return True
 
     def __log_request_received(self, inputs: CompletionInputs) -> None:
         attachment_count = sum(
