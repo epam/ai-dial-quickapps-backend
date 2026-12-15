@@ -134,7 +134,7 @@ sequenceDiagram
     H->>C: request (per-request key)
     C-->>H: 403 resource_consent_required, applications[0]
     H->>R: ensure(applications[0])
-    R->>L: request_resource_consent(app)
+    R->>L: ask_one("resource/consent", app)
     L->>C: POST /v1/ops/client-channel/interact (resource/consent)
     C->>U: question, id = "<app>/<uuid>"
     U->>C: POST /v1/consent/{app} (user token), report success
@@ -146,28 +146,29 @@ sequenceDiagram
     H-->>T: response
 ```
 
-The design has these separable concerns: the rename, the question, recognising the refusal, the per-request
-coordination, and where the retry is applied.
+The design has these separable concerns: the rename and the transport split, the question, recognising the refusal,
+the per-request coordination, and where the retry is applied.
 
 ### Decisions
 
 | # | Decision | Why |
 |---|---|---|
-| D1 | The question reuses `ClientChannelService.__ask` (today `InteractiveLoginService`); the only new code there is the public method `request_resource_consent`. | `__ask` already handles the missing channel, background runs, the timeout, SSE parsing and the never-raise contract. A second implementation would duplicate that. |
+| D1 | `ClientChannelService` is the transport only: a public `ask(method, params_by_key)` (and `ask_one`) that knows no question types. The consent question is asked through it by the consent code itself; the sign-in questions move to `_SigninService` in `mcp_tooling`. | `ask` already handles the missing channel, background runs, the timeout, SSE parsing and the never-raise contract, so no question type reimplements it. A transport that knows no question types does not grow with each new one, and `dial_core_services` no longer knows about MCP sign-in. |
 | D2 | The method name and shape are `resource/consent` and `{"application": "<id>"}`, sent through the existing mechanism (a JSON-RPC array of one entry). | The proposal in the Core client-integration note; Core only relays. Needs Chat's agreement. |
 | D3 | The outcome type is `ClientChannelResult` (today `LoginResult`), with the same five values. | A consent answer and a sign-in answer are the same kind of outcome. "Login" in the name would be wrong for a consent question. |
 | D4 | The application id is `error.applications[0]` from Core's response body, with no fallback to the app's own id (`X-DIAL-APPLICATION-ID`). | Core names the application that made the access (in the A → B case, B). If the body cannot be read, we do not ask: Chat refuses a question whose asker it cannot confirm. Aliases are not handled in this iteration (see [Out of Scope](#out-of-scope)). |
 | D5 | The refusal is intercepted in the app's Core HTTP client (an `httpx.AsyncClient` subclass), not in each component. | All Core resources return the code, so a per-component wrapper (`FileStorage`, the prompt loader, the skills client, the attachment resolver, the preflight, …) would need a list that grows with Core. One place covers every call that goes through `AsyncDial`, and it sees the raw body, so the `applications` field that `aidial-client` drops is available without reading an exception's cause. Also rejected: a hook inside `aidial-client` (it has only a per-call `on_http_error`, no client-wide one) and a transport wrapper (an environment proxy mount would bypass a custom transport). |
 | D6 | Retry exactly once, and ask at most once per application per request, by caching the outcome for the request. | Matches Core's contract (the key already carries the new consent; a repeat is allowed at once) and the `interactive_login.md` rule "retry count 1". Prevents a question loop against a refusing user. |
-| D7 | `InteractiveLoginService`, `InteractiveLoginSettings` and `LoginResult` are renamed to `ClientChannelService`, `ClientChannelSettings` and `ClientChannelResult`, in a separate preparatory PR. | The service now asks the user any question over the client channel (sign-in, external-service sign-in, consent), so "interactive login" misdescribes it. A separate mechanical PR keeps the feature diff readable. See [Rename](#rename-interactiveloginservice--clientchannelservice). |
+| D7 | `InteractiveLoginService`, `InteractiveLoginSettings` and `LoginResult` are renamed to `ClientChannelService`, `ClientChannelSettings` and `ClientChannelResult`, and the service is split into the transport and `_SigninService` (D1), in a separate preparatory PR. | The service asks the user any question over the client channel (sign-in, external-service sign-in, consent), so "interactive login" misdescribes it. A separate refactoring PR keeps the feature diff readable. See [Rename and split](#rename-and-split-interactiveloginservice--clientchannelservice--_signinservice). |
 
-### Rename: `InteractiveLoginService` → `ClientChannelService`
+### Rename and split: `InteractiveLoginService` → `ClientChannelService` + `_SigninService`
 
 - **What:** The class asks the user a question through Core's client channel (`/v1/ops/client-channel/interact`,
   `CLIENT_CHANNEL_ID`). Sign-in was the first question, consent is the third. The names move to the term Core and the
-  rest of the code already use.
-- **Owner:** `dial_core_services`; the callers are in `mcp_tooling`.
-- **Semantics:** Names only; ships as its own PR before the feature (see [Delivery](#delivery)).
+  rest of the code already use, and the class keeps only the transport: the sign-in questions move to their only
+  caller, `mcp_tooling`.
+- **Owner:** `dial_core_services` (the transport); `mcp_tooling` (`_SigninService`).
+- **Semantics:** No behaviour change; ships as its own PR before the feature (see [Delivery](#delivery)).
 - **Change:**
 
 | Today | New | Notes |
@@ -176,33 +177,35 @@ coordination, and where the retry is applied.
 | `_login_result.py` · `LoginResult` | `client_channel_result.py` · `ClientChannelResult` | Public for the same reason. The docstring changes from "for a single toolset" to "of one question". |
 | `_interactive_login_settings.py` · `InteractiveLoginSettings` | `_client_channel_settings.py` · `ClientChannelSettings` | Used only in the package and its module; stays private. |
 | field `interactive_login_timeout_seconds` | `client_channel_timeout_seconds` | See the env variable below. |
-| `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS` | `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS` | **A public setting.** The new name is read first, the old one is still accepted as an alias (`AliasChoices`) so that no deployment breaks. A field with an alias ignores `env_prefix`, so the aliases carry the full names: `AliasChoices("dial_client_channel_timeout_seconds", "dial_interactive_login_timeout_seconds")`; the order is the precedence when both are set. The docs show the new name and mark the old one deprecated. |
-| `__login_service` attribute and `login_service` constructor parameter in `_MCPTool` and `_MCPToolInitializer` | `__client_channel_service` / `client_channel_service` | The parameter is a keyword in the unit tests, which are updated. |
+| `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS` | `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS` | **A public setting.** The old name stays as a deprecated field of its own (`interactive_login_timeout_seconds`, read through `env_prefix`), so that no deployment breaks. A validator logs a deprecation `WARNING` when it is set, and uses its value only when the new variable is not set (`model_fields_set`), so the new name wins when both are set. Same pattern as `LOG_FORMAT` and `PY_INTERPRETER_CLIENT_TIMEOUT`. The docs show the new name and mark the old one deprecated. |
+| `request_signin_batch`, `request_signin`, `request_external_service_signin` on the service | `mcp_tooling/_signin_service.py` · `_SigninService`, built on `ClientChannelService.ask` / `ask_one` | Same names, same behaviour; bound with `request_scope` in `MCPToolingModule`. The private `__ask` becomes the public `ask(method, params_by_key)`, plus `ask_one(method, key, params)` for a single question. Its keys are logged (through `sanitize_url`), so they must be identifiers, never content. |
+| `__login_service` attribute and `login_service` constructor parameter in `_MCPTool` and `_MCPToolInitializer` | `__signin_service` / `signin_service` (type `_SigninService`) | The parameter is a keyword in the unit tests, which are updated. The `login_result` / `_LOGIN_RESULT_MESSAGES` names in `mcp_tooling` stay: they are about sign-in. |
 | `dial_core_services_module.py` bindings and imports | the new names | |
 
-  The sign-in methods (`request_signin`, …) keep their names: they are about sign-in. The log texts "Interactive login
-  requested / resolved" in `__ask` become "Client channel question requested / resolved".
+  The log texts "Interactive login requested / resolved" in `ask` become "Client channel question requested /
+  resolved".
 
-  Tests: `test_interactive_login_service.py` → `test_client_channel_service.py`; the MCP tests only change imports
-  and the keyword argument. The reach is 6 production files (3 of them renamed: the service, the result, the
+  Tests: `test_interactive_login_service.py` → `test_client_channel_service.py`, with the transport cases only
+  (through `ask` / `ask_one` with an arbitrary method); a new `test_signin_service.py` checks the sign-in method
+  names and params; the MCP tests change imports and the keyword argument. The reach is 6 production files (3 of them renamed: the service, the result, the
   settings; the others are `dial_core_services_module.py`, `_mcp_tool.py`, `_mcp_tool_initializer.py`) and 10 test
   files that mention the old names. Docs: `CONFIGURATION.md`, `docs/agent.md` (including its logging table) and
   `docs/README.md` change; `interactive_login.md` gets a one-line note and keeps its old names as history.
 
-### The question — `ClientChannelService.request_resource_consent`
+### The question — `resource/consent` through `ClientChannelService.ask_one`
 
-- **What:** `request_resource_consent(application: str) -> ClientChannelResult`, modelled on
-  `request_external_service_signin`: `__ask("resource/consent", {application: {"application": application}})`.
-- **Owner:** `ClientChannelService` (`dial_core_services`).
-- **Semantics:** The same as the other two methods: never raises; `NO_CHANNEL` without a request to Core when there is
+- **What:** The consent code asks `ask_one("resource/consent", application, {"application": application})`; there
+  is no consent-specific method on the transport.
+- **Owner:** the consent code in `dial_core_services` (see [Coordination](#coordination--resourceconsentservice)).
+- **Semantics:** The same as the sign-in questions: never raises; `NO_CHANNEL` without a request to Core when there is
   no channel id or the run is a background one; one JSON-RPC entry with a fresh uuid4 as `id` (no `/`; Core adds the `<app>/` prefix on the way to Chat, QuickApps
   never sees it), the same
   `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`; `result == "success"` → `SUCCESS`, any other result → `DENIED`, an
   `error` entry → `ERROR`. The wait is covered by the existing response heartbeat. As with sign-in, the caller
   repeats its call at once after `SUCCESS`: the existing sign-in code (`_MCPTool.__call_tool_with_signin`) already
   does exactly that, and Core confirms the consent is valid immediately.
-- **Change:** One new public method. `__ask` and the parsing stay as they are. `_log_targets` passes the id through
-  `sanitize_url`, as for toolset ids.
+- **Change:** None in `ClientChannelService`. `_log_targets` passes the id through `sanitize_url`, as for toolset
+  ids.
 
 ### Recognising the refusal — `consent_required_application`
 
@@ -221,7 +224,7 @@ coordination, and where the retry is applied.
 - **Owner:** `dial_core_services`, bound in `DialCoreServicesModule` with `request_scope` like
   `ClientChannelService`.
 - **Semantics:** Keeps one `asyncio.Task[ClientChannelResult]` per application id for the request. The first
-  `ensure` for an id starts the task, which asks `ClientChannelService.request_resource_consent`; every call,
+  `ensure` for an id starts the task, which asks `ClientChannelService.ask_one("resource/consent", …)`; every call,
   the first included, awaits it through `asyncio.shield`. So the question belongs to the request, not to the call that
   happened to ask first: when one caller is cancelled (a tool timeout), only that caller leaves, and the others still
   get the answer. The outcome, including a refusal, stays for the request: no second question for the same
@@ -339,10 +342,12 @@ The question on the wire (QuickApps → Core, and what Chat receives with the ap
 
 ## Testing Strategy
 
-- The rename PR: the existing suite passes unchanged apart from names; a settings test covers the new variable, the
-  old one as a fallback, and the new one winning when both are set.
-- `ClientChannelService.request_resource_consent`: the request body (method, params, fresh id), success, denial,
-  error entry, timeout, no channel, background run — alongside the existing cases in `test_client_channel_service.py`.
+- The rename PR: the existing suite passes apart from names and the transport split; the transport cases run through
+  `ask` / `ask_one` with an arbitrary method; `test_signin_service.py` checks the sign-in method names and params; a
+  settings test covers the new variable, the old one as a fallback with a deprecation warning, and the new one winning
+  when both are set.
+- The consent question: the request body (`resource/consent`, `{"application": …}`) and the outcome mapping, through
+  the consent code's own tests.
 - `consent_required_application`: a 403 with and without the code, a non-403 with the code, a missing or malformed
   body, an empty `applications`, a non-string entry.
 - `ResourceConsentService`: one question for concurrent calls, the cached refusal, a cancelled first caller (the
@@ -366,14 +371,15 @@ None. Without the code from Core and without a channel the behaviour is identica
 - No new environment variable; the existing timeout is reused.
 - QuickApps must not run against a Chat that does not answer `resource/consent`: a refused call would wait until the
   timeout (once per app per request). See [Rollout](#rollout).
-- The rename: `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS` keeps working as an alias, so no deployment has to change its
-  environment. It is deprecated; removing it is a later, announced change. The Python names are internal (the
+- The rename: `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS` keeps working, so no deployment has to change its environment.
+  It is deprecated, and a `WARNING` at startup says so; removing it is a later, announced change. The Python names are internal (the
   modules are not part of a published API), so renaming them needs no compatibility layer.
 
 ## Delivery
 
-1. **PR 1 — rename.** Mechanical, no behaviour change; can merge now, independently of Core and Chat. Reviewers check
-   that the diff is names only. It also makes the `mcp_tooling` imports go through public modules.
+1. **PR 1 — rename and transport split.** No behaviour change (apart from the deprecation warning); can merge now,
+   independently of Core and Chat. Reviewers check that the diff is names and structure only. It also makes the
+   `mcp_tooling` imports go through public modules.
 2. **PR 2 — consent.** The question, `consent_required_application`, `ResourceConsentService`,
    `ConsentAwareHttpClient` and the docs. Built on PR 1; merged after Core #2468 and in step with Chat
    (see [Rollout](#rollout)).
@@ -401,8 +407,6 @@ None. Without the code from Core and without a channel the behaviour is identica
   for a call through an alias.
 - **`aidial-client`:** export `AsyncHTTPClient` (or a public way to give `AsyncDial` an `httpx` client) so that the
   integration does not import a private module.
-- **Rename:** the new name `ClientChannel…` is a proposal; the alternative `InteractiveChannel…` follows the existing
-  "interactive" wording but not Core's term. Decide before the rename PR.
 - **Tool timeouts:** a tool with a per-call timeout below `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS` is cancelled
   mid-question (same exposure as MCP sign-in). The default tool timeout is 300 s, so the default setup is safe.
 
@@ -410,14 +414,14 @@ None. Without the code from Core and without a channel the behaviour is identica
 
 | Component | Change |
 |---|---|
-| **PR 1 — rename** | |
-| `dial_core_services/_interactive_login_service.py` | → `client_channel_service.py`, `InteractiveLoginService` → `ClientChannelService` |
+| **PR 1 — rename and transport split** | |
+| `dial_core_services/_interactive_login_service.py` | → `client_channel_service.py`, `InteractiveLoginService` → `ClientChannelService`; transport only: public `ask` / `ask_one`, no sign-in methods |
 | `dial_core_services/_login_result.py` | → `client_channel_result.py`, `LoginResult` → `ClientChannelResult` |
-| `dial_core_services/_interactive_login_settings.py` | → `_client_channel_settings.py`, `InteractiveLoginSettings` → `ClientChannelSettings`; `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS` with the old variable as an alias |
-| `mcp_tooling/_mcp_tool.py`, `_mcp_tool_initializer.py` | imports, type names, `login_service` → `client_channel_service` |
-| `dial_core_services` tests, MCP tests | `test_interactive_login_service.py` → `test_client_channel_service.py`; imports and keyword arguments elsewhere |
+| `dial_core_services/_interactive_login_settings.py` | → `_client_channel_settings.py`, `InteractiveLoginSettings` → `ClientChannelSettings`; `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`, the old variable as a deprecated fallback with a warning |
+| `mcp_tooling/_signin_service.py` (new) | `_SigninService`: the sign-in questions on top of `ask` / `ask_one`; bound in `MCPToolingModule` |
+| `mcp_tooling/_mcp_tool.py`, `_mcp_tool_initializer.py` | `login_service` → `signin_service` (`_SigninService`) |
+| `dial_core_services` tests, MCP tests | `test_interactive_login_service.py` → `test_client_channel_service.py` (transport only); new `test_signin_service.py`; imports and keyword arguments elsewhere |
 | **PR 2 — consent** | |
-| `dial_core_services/client_channel_service.py` | `request_resource_consent(application)` |
 | `dial_core_services` (new) | `consent_required_application(response)`; `ResourceConsentService`; `ConsentAwareHttpClient` |
 | `core/application/app_module.py` | `__provide_async_dial` builds `AsyncDial` with `ConsentAwareHttpClient` |
 | `dial_core_services/dial_core_services_module.py` | binds `ResourceConsentService` |

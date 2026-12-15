@@ -31,11 +31,11 @@ from quickapp.config.toolsets.authorization import MCPApiKeyAuthorization
 from quickapp.config.toolsets.dial_mcp import DialMCPToolSet
 from quickapp.config.toolsets.mcp import MCPProtocol, MCPServerInfo, MCPToolSet
 from quickapp.dial_core_services.client_channel_result import ClientChannelResult
-from quickapp.dial_core_services.client_channel_service import ClientChannelService
 from quickapp.dial_core_services.tool_config_service import ToolConfigCoreService
 from quickapp.mcp_tooling._mcp_eager_resource import MCPEagerTextResource
 from quickapp.mcp_tooling._mcp_resource_meta import MCPResourceMeta
 from quickapp.mcp_tooling._mcp_server_capabilities import MCPServerCapabilities
+from quickapp.mcp_tooling._signin_service import _SigninService
 from quickapp.shared.user_access import ToolAccessFilter
 
 from ._di_types import DialToolsetCacheService
@@ -134,7 +134,7 @@ class _MCPToolInitializer(CompletionInitializer):
         toolset_client_builder: AssistedBuilder[_MCPToolsetClient],
         dial_mcp_cache: DialToolsetCacheService,
         tool_config_service: ToolConfigCoreService,
-        client_channel_service: ClientChannelService,
+        signin_service: _SigninService,
         accept_language: ACCEPT_LANGUAGE,
         app_config: ApplicationConfig,
         access_filter: ToolAccessFilter,
@@ -151,7 +151,7 @@ class _MCPToolInitializer(CompletionInitializer):
         self.__toolset_client_builder: AssistedBuilder[_MCPToolsetClient] = toolset_client_builder
         self.__mcp_cache: DialToolsetCacheService = dial_mcp_cache
         self.__tool_config_service: ToolConfigCoreService = tool_config_service
-        self.__client_channel_service: ClientChannelService = client_channel_service
+        self.__signin_service: _SigninService = signin_service
         self.__accept_language: ACCEPT_LANGUAGE = accept_language
         self.__app_config: ApplicationConfig = app_config
         self.__access_filter: ToolAccessFilter = access_filter
@@ -235,7 +235,7 @@ class _MCPToolInitializer(CompletionInitializer):
     async def _interactive_login_and_retry(self, unauthorized: list[DialMCPToolSet]) -> None:
         """Batch interactive login for unauthorized toolsets, then retry successful ones."""
         deployment_ids = [ts.deployment_id for ts in unauthorized]
-        signin_results = await self.__client_channel_service.request_signin_batch(deployment_ids)
+        signin_results = await self.__signin_service.request_signin_batch(deployment_ids)
 
         retry_toolsets: list[DialMCPToolSet] = []
         for ts in unauthorized:

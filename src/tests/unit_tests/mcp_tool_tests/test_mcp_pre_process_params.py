@@ -64,7 +64,7 @@ def _make_tool(
         perf_timer=perf_timer,
         file_service=file_service,
         dial_toolset_id=dial_toolset_id,
-        client_channel_service=MagicMock(),
+        signin_service=MagicMock(),
         timeout_resolver=noop_timeout_resolver(),
         dial_settings=dial_settings,
         argument_transformers=[file_transformer],

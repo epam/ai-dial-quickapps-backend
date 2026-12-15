@@ -26,7 +26,11 @@ _INTERACT_PATH = "/v1/ops/client-channel/interact"
 
 @inject
 class ClientChannelService:
-    """Asks the user questions (sign-in, external-service sign-in) via DIAL Core's client channel."""
+    """Asks the user questions through DIAL Core's client channel.
+
+    The transport only: it knows no question types. The callers own the method names and their
+    parameters (sign-in in ``mcp_tooling``, for example).
+    """
 
     def __init__(
         self,
@@ -40,34 +44,21 @@ class ClientChannelService:
         self.__client_channel_id = client_channel_id
         self.__settings = settings
 
-    async def request_signin_batch(
-        self, toolset_dial_ids: list[str]
-    ) -> dict[str, ClientChannelResult]:
-        """Request interactive sign-in for multiple toolsets in a single batch.
+    async def ask_one(self, method: str, key: str, params: dict[str, str]) -> ClientChannelResult:
+        """Ask one question; see ``ask``."""
+        results = await self.ask(method, {key: params})
+        return results[key]
 
-        Returns a dict mapping each dial_id to its ClientChannelResult.
-        This method never raises exceptions — all failures are mapped to ClientChannelResult values.
-        """
-        return await self.__ask(
-            "toolset/signin", {tid: {"toolsetId": tid} for tid in toolset_dial_ids}
-        )
-
-    async def request_signin(self, toolset_dial_id: str) -> ClientChannelResult:
-        """Request interactive sign-in for a single toolset. Convenience wrapper."""
-        results = await self.request_signin_batch([toolset_dial_id])
-        return results[toolset_dial_id]
-
-    async def request_external_service_signin(self, url: str) -> ClientChannelResult:
-        """Request interactive sign-in for an external service via its signin url."""
-        results = await self.__ask("external-service/signin", {url: {"url": url}})
-        return results[url]
-
-    async def __ask(
+    async def ask(
         self, method: str, params_by_key: dict[str, dict[str, str]]
     ) -> dict[str, ClientChannelResult]:
-        """Ask one sign-in question per key (toolset ID or external-service URL) in one batch.
+        """Ask one ``method`` question per key, all in one JSON-RPC batch.
 
-        Never raises: every failure maps to a ClientChannelResult for each key.
+        The keys name what each question is about (a toolset ID, a URL). They are logged, passed
+        through ``sanitize_url``, so they must be identifiers, never content.
+
+        Never raises: every failure maps to a ClientChannelResult for each key. Without a client
+        channel, or in a background run, every key is ``NO_CHANNEL`` and Core is not called.
         """
         keys = list(params_by_key)
         start = time.perf_counter()
@@ -185,5 +176,5 @@ class ClientChannelService:
 
 
 def _log_targets(keys: Iterable[str]) -> list[str]:
-    """Toolset IDs pass through unchanged; external-service URLs lose query and userinfo."""
+    """IDs pass through unchanged; URLs lose query and userinfo."""
     return [sanitize_url(key) for key in keys]

@@ -17,7 +17,7 @@ def _make_mcp_tool(
     dial_toolset_id: str | None = "toolsets/public/ts1",
     login_result: ClientChannelResult = ClientChannelResult.SUCCESS,
 ) -> tuple[_MCPTool, AsyncMock, AsyncMock]:
-    """Create an _MCPTool with mocked dependencies. Returns (tool, toolset_client, client_channel_service)."""
+    """Create an _MCPTool with mocked dependencies. Returns (tool, toolset_client, signin_service)."""
     tool_meta = SimpleNamespace(
         name="test_tool",
         description="test",
@@ -27,8 +27,8 @@ def _make_mcp_tool(
     tool_config.attachment.supported_types = []
 
     toolset_client = AsyncMock()
-    client_channel_service = AsyncMock()
-    client_channel_service.request_signin = AsyncMock(return_value=login_result)
+    signin_service = AsyncMock()
+    signin_service.request_signin = AsyncMock(return_value=login_result)
 
     mcp_tool = _MCPTool(
         tool=tool_meta,
@@ -40,11 +40,11 @@ def _make_mcp_tool(
         perf_timer=MagicMock(),
         file_service=MagicMock(),
         dial_toolset_id=dial_toolset_id,
-        client_channel_service=client_channel_service,
+        signin_service=signin_service,
         timeout_resolver=noop_timeout_resolver(),
         dial_settings=MagicMock(url="https://dial.example.com"),
     )
-    return mcp_tool, toolset_client, client_channel_service
+    return mcp_tool, toolset_client, signin_service
 
 
 def _ok_result():
