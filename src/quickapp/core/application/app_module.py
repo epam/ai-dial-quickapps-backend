@@ -15,6 +15,7 @@ from quickapp.common import (
     TOOL_CHOICE,
     ForwardedHeaders,
 )
+from quickapp.common.abstract.response_recovery import ResponseRecovery
 from quickapp.common.dial_settings import DialSettings
 from quickapp.common.feature_settings import FeatureSettings
 from quickapp.common.messages_mixin import MessagesMixin
@@ -22,11 +23,12 @@ from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.presentation_settings import PresentationSettings
 from quickapp.common.project_context import PROJECT_CONTEXT
 from quickapp.common.tool_timeout_utils import build_async_dial_timeout
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConfig
 from quickapp.config.predefined_content_provider import (
     PredefinedContentProvider,
     PredefinedSettings,
 )
+from quickapp.dial_core_services.recovering_http_client import recovering_dial_http_client
 from quickapp.shared.config_resolvers.tool_timeout_resolver import ToolTimeoutResolver
 
 from ._initialization_error_handler import _InitializationErrorHandler
@@ -117,6 +119,12 @@ class AppModule(Module):
         return context.timezone_header_value
 
     @provider
+    def __provide_orchestrator_deployment(
+        self, context: _RequestContext
+    ) -> ORCHESTRATOR_DEPLOYMENT:
+        return context.orchestrator_deployment
+
+    @provider
     def __provide_stage(self, choice: Choice) -> Stage:
         return choice.create_stage()
 
@@ -127,13 +135,24 @@ class AppModule(Module):
         api_key: DIAL_API_KEY,
         bearer: DIAL_BEARER,
         timeout_resolver: ToolTimeoutResolver,
+        recoveries: list[ResponseRecovery],
     ) -> AsyncDial:
+        api_key_value = api_key.get_secret_value()
+        bearer_value = bearer.get_secret_value() if bearer else None
+        timeout = build_async_dial_timeout(timeout_resolver.resolve())
         return AsyncDial(
             base_url=dial_settings.url,
-            api_key=api_key.get_secret_value(),
+            api_key=api_key_value,
             api_version=dial_settings.api_version,
-            bearer_token=bearer.get_secret_value() if bearer else None,
-            timeout=build_async_dial_timeout(timeout_resolver.resolve()),
+            bearer_token=bearer_value,
+            timeout=timeout,
+            http_client=recovering_dial_http_client(
+                base_url=dial_settings.url,
+                api_key=api_key_value,
+                bearer_token=bearer_value,
+                timeout=timeout,
+                recoveries=recoveries,
+            ),
         )
 
     @provider

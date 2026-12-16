@@ -37,6 +37,7 @@ See [Feature Lifecycle](../README.md#feature-lifecycle) in the root README.
 |------------|----------------|----------------|------------------------|
 | Orchestrator / agent loop | [CONFIGURATION — Orchestrator](../CONFIGURATION.md#orchestrator-configuration) | [agent.md](./agent.md) | — |
 | Attachment strategy (`lazy_on_demand`) | [CONFIGURATION — Attachment strategy](../CONFIGURATION.md#attachment-strategy-configuration) | [agent.md](./agent.md#orchestrator-attachment-strategies) | [pass_attachments_to_orchestrator.md](./designs/pass_attachments_to_orchestrator.md) |
+| Orchestrator model selection | [CONFIGURATION — Orchestrator deployments](../CONFIGURATION.md#orchestrator-deployments) | [agent.md](./agent.md#orchestrator-model-selection) | [orchestrator_model_selection.md](./designs/orchestrator_model_selection.md) |
 | Tool sets (REST, MCP, DIAL, internal) | [CONFIGURATION — Tool sets](../CONFIGURATION.md#tool-sets-configuration) | [agent.md](./agent.md) | — |
 | Prompt caching (tools, system prompt, history) | [CONFIGURATION — Environment Variables](../CONFIGURATION.md#environment-variables) | [agent.md](./agent.md#prompt-caching) | [prompt_cache_breakpoints.md](./designs/prompt_cache_breakpoints.md) |
 | Tool fallbacks | [CONFIGURATION — Tool Fallback](../CONFIGURATION.md#tool-fallback-configuration) | — | [fallback_strategies_refactor.md](./designs/fallback_strategies_refactor.md) |
@@ -53,7 +54,8 @@ See [Feature Lifecycle](../README.md#feature-lifecycle) in the root README.
 | Form schema propagation | [CONFIGURATION — Form schema propagation](../CONFIGURATION.md#form-schema-propagation) | — | [form_schema_propagation.md](./designs/form_schema_propagation.md) |
 | Conversation starters | [CONFIGURATION — Conversation starters](../CONFIGURATION.md#conversation-starters-configuration) | — | — |
 | MCP resources | [CONFIGURATION — MCP resources](../CONFIGURATION.md#mcp-resources-configuration) | — | [mcp_capabilities_extension.md](./designs/mcp_capabilities_extension.md) |
-| Interactive login (MCP) | [CONFIGURATION — Environment Variables](../CONFIGURATION.md#environment-variables) (`DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS`) | [agent.md](./agent.md) | [interactive_login.md](./designs/interactive_login.md) |
+| Interactive login (MCP) | [CONFIGURATION — Environment Variables](../CONFIGURATION.md#environment-variables) (`DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`) | [agent.md](./agent.md) | [interactive_login.md](./designs/interactive_login.md) |
+| Consent to the user's data | [CONFIGURATION — Environment Variables](../CONFIGURATION.md#environment-variables) (`DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`) | [agent.md](./agent.md) | [resource_consent.md](./designs/resource_consent.md) |
 | Logging | [CONFIGURATION — Environment Variables](../CONFIGURATION.md#environment-variables) / [logging.md](./logging.md) | [logging.md](./logging.md) | [log_levels_and_content_policy.md](./designs/log_levels_and_content_policy.md) |
 | Error handling | — | [error_handling.md](./error_handling.md) | [error_message_resolution.md](./designs/error_message_resolution.md) |
 | Application schema | [application-schema.md](./application-schema.md) | — | — |

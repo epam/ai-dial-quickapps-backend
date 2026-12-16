@@ -11,7 +11,7 @@ from pydantic import SecretStr
 from quickapp.common.exceptions import ToolInitializationException
 from quickapp.config.toolsets.dial_mcp import DialMCPToolSet
 from quickapp.config.toolsets.mcp import MCPProtocol, MCPServerInfo, MCPToolSet
-from quickapp.dial_core_services._login_result import LoginResult
+from quickapp.dial_core_services.client_channel_result import ClientChannelResult
 from quickapp.mcp_tooling._mcp_tool import _MCPTool
 from quickapp.mcp_tooling._mcp_tool_initializer import _MCPToolInitializer
 from quickapp.mcp_tooling._mcp_unauthorized_exception import MCPUnauthorizedException
@@ -67,7 +67,7 @@ def _build_tool_side_effect(tool, tool_config, toolset_client=None, **kwargs):
         perf_timer=Mock(),
         file_service=MagicMock(),
         dial_toolset_id=None,
-        login_service=MagicMock(),
+        signin_service=MagicMock(),
         timeout_resolver=noop_timeout_resolver(),
         dial_settings=MagicMock(url="https://dial.example.com"),
     )
@@ -87,7 +87,7 @@ def _make_toolset_info() -> ToolsetInfo:
 
 def _make_initializer(
     toolset_list,
-    login_service=None,
+    signin_service=None,
     toolset_client_builder=None,
 ):
     mcp_context = MagicMock()
@@ -102,9 +102,9 @@ def _make_initializer(
     tool_builder = MagicMock()
     tool_builder.build.side_effect = _build_tool_side_effect
 
-    if login_service is None:
-        login_service = AsyncMock()
-        login_service.request_signin_batch = AsyncMock(return_value={})
+    if signin_service is None:
+        signin_service = AsyncMock()
+        signin_service.request_signin_batch = AsyncMock(return_value={})
 
     # api_key_provider must return a SecretStr for DialMCPToolSet resolution
     api_key_provider = MagicMock()
@@ -126,12 +126,12 @@ def _make_initializer(
         toolset_client_builder=toolset_client_builder,
         dial_mcp_cache=dial_mcp_cache,
         tool_config_service=MagicMock(),
-        login_service=login_service,
+        signin_service=signin_service,
         accept_language=None,
         app_config=MagicMock(),
         access_filter=make_access_filter(),
     )
-    return initializer, mcp_context, login_service
+    return initializer, mcp_context, signin_service
 
 
 @pytest.mark.asyncio
@@ -144,12 +144,12 @@ async def test_no_401_no_login_called():
     conn_builder = MagicMock()
     conn_builder.build.return_value = conn
 
-    initializer, mcp_context, login_service = _make_initializer(
+    initializer, mcp_context, signin_service = _make_initializer(
         [ts], toolset_client_builder=conn_builder
     )
     await initializer.initialize()
 
-    login_service.request_signin_batch.assert_not_awaited()
+    signin_service.request_signin_batch.assert_not_awaited()
     mcp_context.append_exception.assert_not_called()
 
 
@@ -164,17 +164,17 @@ async def test_dial_toolset_401_triggers_batch_login():
     conn_builder = MagicMock()
     conn_builder.build.return_value = conn
 
-    login_service = AsyncMock()
-    login_service.request_signin_batch = AsyncMock(
-        return_value={"toolsets/public/ts1": LoginResult.DENIED}
+    signin_service = AsyncMock()
+    signin_service.request_signin_batch = AsyncMock(
+        return_value={"toolsets/public/ts1": ClientChannelResult.DENIED}
     )
 
     initializer, mcp_context, _ = _make_initializer(
-        [ts], login_service=login_service, toolset_client_builder=conn_builder
+        [ts], signin_service=signin_service, toolset_client_builder=conn_builder
     )
     await initializer.initialize()
 
-    login_service.request_signin_batch.assert_awaited_once_with(["toolsets/public/ts1"])
+    signin_service.request_signin_batch.assert_awaited_once_with(["toolsets/public/ts1"])
     assert mcp_context.append_exception.call_count == 1
     exc = mcp_context.append_exception.call_args[0][0]
     assert isinstance(exc, ToolInitializationException)
@@ -201,17 +201,17 @@ async def test_dial_toolset_401_success_retries():
     conn_builder = MagicMock()
     conn_builder.build.return_value = conn
 
-    login_service = AsyncMock()
-    login_service.request_signin_batch = AsyncMock(
-        return_value={"toolsets/public/ts1": LoginResult.SUCCESS}
+    signin_service = AsyncMock()
+    signin_service.request_signin_batch = AsyncMock(
+        return_value={"toolsets/public/ts1": ClientChannelResult.SUCCESS}
     )
 
     initializer, mcp_context, _ = _make_initializer(
-        [ts], login_service=login_service, toolset_client_builder=conn_builder
+        [ts], signin_service=signin_service, toolset_client_builder=conn_builder
     )
     await initializer.initialize()
 
-    login_service.request_signin_batch.assert_awaited_once()
+    signin_service.request_signin_batch.assert_awaited_once()
     # No exceptions appended — retry succeeded
     mcp_context.append_exception.assert_not_called()
 
@@ -227,13 +227,13 @@ async def test_retry_failure_appends_exception():
     conn_builder = MagicMock()
     conn_builder.build.return_value = conn
 
-    login_service = AsyncMock()
-    login_service.request_signin_batch = AsyncMock(
-        return_value={"toolsets/public/ts1": LoginResult.SUCCESS}
+    signin_service = AsyncMock()
+    signin_service.request_signin_batch = AsyncMock(
+        return_value={"toolsets/public/ts1": ClientChannelResult.SUCCESS}
     )
 
     initializer, mcp_context, _ = _make_initializer(
-        [ts], login_service=login_service, toolset_client_builder=conn_builder
+        [ts], signin_service=signin_service, toolset_client_builder=conn_builder
     )
     await initializer.initialize()
 
@@ -255,13 +255,13 @@ async def test_plain_mcp_toolset_401_not_eligible():
     conn_builder = MagicMock()
     conn_builder.build.return_value = conn
 
-    initializer, mcp_context, login_service = _make_initializer(
+    initializer, mcp_context, signin_service = _make_initializer(
         [ts], toolset_client_builder=conn_builder
     )
     await initializer.initialize()
 
     # MCPUnauthorizedException from plain MCPToolSet → logged, not sent to interactive login
-    login_service.request_signin_batch.assert_not_awaited()
+    signin_service.request_signin_batch.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -276,22 +276,24 @@ async def test_batch_multiple_toolsets():
     conn_builder = MagicMock()
     conn_builder.build.return_value = conn
 
-    login_service = AsyncMock()
-    login_service.request_signin_batch = AsyncMock(
+    signin_service = AsyncMock()
+    signin_service.request_signin_batch = AsyncMock(
         return_value={
-            "toolsets/public/ts1": LoginResult.SUCCESS,
-            "toolsets/public/ts2": LoginResult.TIMEOUT,
+            "toolsets/public/ts1": ClientChannelResult.SUCCESS,
+            "toolsets/public/ts2": ClientChannelResult.TIMEOUT,
         }
     )
 
     initializer, mcp_context, _ = _make_initializer(
-        [ts1, ts2], login_service=login_service, toolset_client_builder=conn_builder
+        [ts1, ts2],
+        signin_service=signin_service,
+        toolset_client_builder=conn_builder,
     )
     await initializer.initialize()
 
     # Single batch call with both dial_ids
-    login_service.request_signin_batch.assert_awaited_once()
-    call_args = login_service.request_signin_batch.await_args[0][0]
+    signin_service.request_signin_batch.assert_awaited_once()
+    call_args = signin_service.request_signin_batch.await_args[0][0]
     assert set(call_args) == {"toolsets/public/ts1", "toolsets/public/ts2"}
 
     # ts2 timed out → exception appended
@@ -311,13 +313,13 @@ async def test_no_channel_appends_exception():
     conn_builder = MagicMock()
     conn_builder.build.return_value = conn
 
-    login_service = AsyncMock()
-    login_service.request_signin_batch = AsyncMock(
-        return_value={"toolsets/public/ts1": LoginResult.NO_CHANNEL}
+    signin_service = AsyncMock()
+    signin_service.request_signin_batch = AsyncMock(
+        return_value={"toolsets/public/ts1": ClientChannelResult.NO_CHANNEL}
     )
 
     initializer, mcp_context, _ = _make_initializer(
-        [ts], login_service=login_service, toolset_client_builder=conn_builder
+        [ts], signin_service=signin_service, toolset_client_builder=conn_builder
     )
     await initializer.initialize()
 

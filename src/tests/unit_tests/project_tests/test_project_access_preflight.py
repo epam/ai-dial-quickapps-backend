@@ -54,7 +54,7 @@ async def test_access_passes_with_one_call_and_the_request_key(httpx_mock) -> No
         (
             403,
             "project_access_denied",
-            "An administrator must approve the app's access to projects (resource dependencies).",
+            "The app has no access to your projects. Send the request again and allow access, or ask an administrator to approve it.",
         ),
         (
             404,

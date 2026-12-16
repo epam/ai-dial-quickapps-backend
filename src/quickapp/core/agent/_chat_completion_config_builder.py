@@ -13,7 +13,7 @@ from quickapp.common.dial_request_fields import CUSTOM_FIELDS, EXTRA_BODY, to_cu
 from quickapp.common.payload_logging import log_payload, payloads_enabled, summarize_roles
 from quickapp.common.presentation_settings import PresentationSettings
 from quickapp.config.agent_settings import AgentSettings
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT
 from quickapp.core.agent._prompt_cache_breakpoints import _PromptCacheBreakpoints
 from quickapp.core.agent._tool_choice_holder import _ToolChoiceHolder
 from quickapp.core.agent.lazy_loaded_tools_holder import LazyLoadedToolsHolder
@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 class _ChatCompletionConfigBuilder:
     def __init__(
         self,
-        config: ApplicationConfig,
+        orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT,
         tools: list[OpenAiToolConfigDict],
         response_format: RESPONSE_FORMAT,
         tool_choice_holder: _ToolChoiceHolder,
@@ -39,7 +39,7 @@ class _ChatCompletionConfigBuilder:
         agent_settings: AgentSettings,
         prompt_cache_breakpoints: _PromptCacheBreakpoints,
     ) -> None:
-        self.__config: ApplicationConfig = config
+        self.__orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT = orchestrator_deployment
         self.__tools: list[OpenAiToolConfigDict] = tools
         self.__response_format = response_format
         self.__tool_choice_holder = tool_choice_holder
@@ -52,7 +52,7 @@ class _ChatCompletionConfigBuilder:
         self.__prompt_cache_breakpoints = prompt_cache_breakpoints
 
     def build(self, messages: list[Message]) -> dict[str, Any]:
-        chat_completion_config = self.__config.orchestrator.deployment.parameters.model_dump(
+        chat_completion_config = self.__orchestrator_deployment.parameters.model_dump(
             exclude_none=True
         )
         remove_unsupported_parameters(chat_completion_config, self.__capabilities.features)
@@ -63,7 +63,7 @@ class _ChatCompletionConfigBuilder:
         payload: dict[str, Any] = {
             "messages": prepared_messages,
             "stream": True,
-            "model": self.__config.orchestrator.deployment.deployment_id,
+            "model": self.__orchestrator_deployment.deployment_id,
             "tools": all_tools,
         }
 

@@ -266,7 +266,7 @@ def _make_tool(
         perf_timer=PerformanceTimer(),
         file_service=file_service,
         dial_toolset_id=None,
-        login_service=MagicMock(),
+        signin_service=MagicMock(),
         timeout_resolver=noop_timeout_resolver(),
         dial_settings=dial_settings,
         argument_transformers=[transformer] if transformer else None,

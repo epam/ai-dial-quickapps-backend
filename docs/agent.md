@@ -73,9 +73,15 @@ definitions from the predefined configuration files. Predefined references with 
 operator-supplied JSON Merge Patch (RFC 7396) applied to the loaded template body before pydantic validation; merge
 or validation failures surface as `ConfigResolutionException` and render in the *Initialization issues* stage.
 
-`orchestrator.deployment` is required by default, but operators can set `DEFAULT_ORCHESTRATOR_DEPLOYMENT_ID` to make
-that field optional: manifests omitting it fall back to the env value, and the configuration-support schema endpoint
-advertises the env value as the JSON-schema `default` so DIAL Core can pre-fill new manifests.
+`orchestrator.deployments` (or the deprecated `orchestrator.deployment`) is required by default, but operators can set
+`DEFAULT_ORCHESTRATOR_DEPLOYMENT_ID` to make it optional: manifests omitting both fall back to the env value as a single
+default entry, and the configuration-support schema endpoint advertises it as the JSON-schema `default` of
+`deployments` so DIAL Core can pre-fill new manifests.
+
+`OrchestratorConfig` normalizes the manifest at validation: a legacy `deployment` becomes a one-entry `deployments` list
+flagged `default` (with a deprecation warning), and the list is checked for exactly one default and unique ids and
+display names. Runtime code never reads `deployment`; it reads `deployments` / `default_deployment`, or, per request,
+the request-scoped `ORCHESTRATOR_DEPLOYMENT` DI type (see [Orchestrator model selection](#orchestrator-model-selection)).
 
 ### 5. Completion Initialization
 
@@ -103,12 +109,50 @@ skills) are visible to transformers:
   this step, messages are fully expanded and ready for the orchestrator.
 - **Interactive login (MCP)**: When a `DialMCPToolSet` returns HTTP 401 during initialization,
   `_MCPToolInitializer` collects all unauthorized toolsets and sends a single batched sign-in request
-  to DIAL Core via `InteractiveLoginService`. Toolsets that succeed are retried; failures are recorded
+  through `_SigninService` (`mcp_tooling`), which asks over DIAL Core's client channel via the
+  transport-only `ClientChannelService`. Toolsets that succeed are retried; failures are recorded
   as `ToolInitializationException`. The same mechanism applies during tool execution: `_MCPTool` catches
   401 from `_MCPToolsetClient`, requests sign-in, and retries the call once. The
   `X-DIAL-CLIENT-CHANNEL-ID` request header enables this flow; without it, 401 errors fall through to
-  the standard error path. Wall-clock wait for the user: env `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS`
-  (default `120`). See `docs/designs/interactive_login.md` for the full design.
+  the standard error path. Wall-clock wait for the user: env `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`
+  (default `120.0`; the deprecated `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS` is still read, with a
+  warning at startup, when the new one is unset). See `docs/designs/interactive_login.md` for the full
+  design.
+- **Consent to the user's data**: when Core refuses a call of the app's `AsyncDial` with
+  `403 resource_consent_required` (the user has not let the app use their files, projects or
+  conversations), the app asks the user through the same client channel (`resource/consent` with the
+  application id Core names in `error.applications[0]`) and, when the user allows, repeats the call once with
+  the same key. The caller (file tools, project preflight, prompt and skill loaders, attachment resolver, …)
+  does not know about it. Any other answer (refused, timeout, error, no `X-DIAL-CLIENT-CHANNEL-ID`, background
+  run) returns Core's original 403, handled as before. A plain 403 (no code) is never asked about. Same
+  timeout as sign-in. See `docs/designs/resource_consent.md`.
+
+  How it is built, in three generic layers:
+  - `RecoveringHttpClient` is the `httpx` client of the app's `AsyncDial`. For a response whose status a
+    `ResponseRecovery` handler declares, it reads the body and asks the handlers in order; the first decision
+    other than `NOT_MINE` wins. `REPEAT` sends the same request once more (at most one repeat per call),
+    `GIVE_UP` returns the original response. `ResourceConsentRecovery` is the handler for consent.
+  - `ClientChannelQuestions.ask_once((method, id), ask)` asks each question at most once per request:
+    concurrent callers share one question, a cancelled caller does not cancel it for the others, and every
+    outcome (a refusal included) is remembered for the rest of the request. A background run neither asks nor
+    leaves an outcome behind.
+  - `ClientChannelService.ask` is the client-channel transport.
+
+  **Adding a new recoverable Core refusal:** implement `ResponseRecovery` (its `statuses` and a `recover` that
+  returns `NOT_MINE` for anything that is not its case), ask the user through `ClientChannelQuestions.ask_once`
+  if needed, and add it to the `list[ResponseRecovery]` multiprovider in `DialCoreServicesModule`. The client
+  and `AppModule` do not change.
+
+#### Known issues
+
+- **An older DIAL Chat leaves the consent question unanswered** until `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`
+  (once per application per request): it skips unknown client-channel methods. Workaround: deploy a Chat that
+  answers `resource/consent` first.
+- **A tool whose per-call timeout is below `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`** is cancelled while the
+  user is still answering (the same applies to MCP sign-in). Other calls waiting for the same question
+  still get the answer. Workaround: a tool timeout above the channel timeout (the default 300 s is).
+- **A request whose body can be sent only once** (a streamed upload) is not repeated after a consent; the
+  caller gets the original 403. `aidial-client` sends bytes or multipart files, which repeat.
 
 ### 6. Error Handling
 
@@ -149,7 +193,9 @@ request did during an incident without raising verbosity or exposing conversatio
 |---|---|
 | `Request received` (deployment, message/attachment counts) | `_QuickAppCompletion` |
 | `Request initialized` (tool counts per type, skills, contexts) | `_QuickAppCompletion` |
-| `Interactive login requested` / `resolved` (toolsets, per-toolset outcome, duration) | `InteractiveLoginService` |
+| `Client channel question requested` / `resolved` (method, targets, per-target outcome, duration) | `ClientChannelService` |
+| `Response recovery requested` (handler, status, decision) / `Response recovery repeat sent` (handler, repeat status) | `RecoveringHttpClient` |
+| `Resource consent required` (application) | `ResourceConsentRecovery` |
 | `Model call completed` (iteration, deployment, duration, finish, requested tools, token usage) | `Orchestrator` |
 | `Tool call completed` (tool, tool_call_id, duration, outcome) | `StagedBaseTool` |
 | `Fallback applied` (tool_call_id, strategy) | `FallbackProcessor` |
@@ -219,6 +265,29 @@ by every hit).
 Design: [`designs/prompt_cache_breakpoints.md`](designs/prompt_cache_breakpoints.md).
 
 ---
+
+## Orchestrator model selection
+
+An app can offer several orchestrator models (`orchestrator.deployments`) and let the user pick one per request.
+
+- **Advertising.** `OrchestratorModelModule` (`core/orchestrator_model/`) contributes an `orchestrator_model` property to
+  `/configuration` (`oneOf` of `const`/`title`, `default` = the default entry) when more than one entry is offered to the
+  caller. Titles are `display_name`, else the Core display name, else the id. Non-default entries the user cannot access
+  are omitted (`DeploymentAccess`, `/v1/deployment-names`, fails open when Core cannot be queried). The default entry is
+  never filtered or substituted: a request without a pick runs on it, so if the user cannot access it Core refuses the call
+  and the regular "no permission" error is shown.
+- **Taking the pick.** `_RequestContextSetup` removes `orchestrator_model` from `custom_fields.configuration` at ingestion
+  and keeps it on the request context, so it can never be merged into a tool's `custom_fields.configuration` or forwarded to
+  a model, either of which would answer an unknown property with `400 Bad Request`. The orchestrator builds its own
+  outbound request and never copies the incoming `custom_fields`; only the parameters configured on the picked entry go out.
+- **Resolution.** `_RequestContextSetup` resolves the pick to a manifest entry right after the config is loaded, before any
+  initializer runs: no pick -> default; listed pick -> that entry; unlisted pick -> `InvalidRequestError` (raised after the response stream opened, so streaming clients get an error event). The entry
+  is stored on `_RequestContext` and exposed by `AppModule` as the `ORCHESTRATOR_DEPLOYMENT` DI type.
+  Access to a picked model is not pre-checked: Core enforces it on the orchestrator call with the user's key.
+  `_OrchestratorDeploymentInitializer`, `_ChatCompletionConfigBuilder`, `Orchestrator`, the orchestrator client provider and
+  request logging all read `ORCHESTRATOR_DEPLOYMENT`, so capability checks, unsupported-parameter dropping, cache
+  breakpoints and logs describe the model that runs. `ApplicationConfig` stays immutable and shared.
+- **Persistence.** Chat stores the value and re-sends it on every request; the backend keeps no state.
 
 ## Agent Loop (Orchestrator)
 
@@ -689,7 +758,8 @@ individually, `app_factory` splices in two package-level arrays:
 7. **Internal Tool Module**: Python interpreter and other built-in tools configured per application
 8. **Starters Module**: UI starter button configuration
 9. **Configuration Support API Module**: Configuration validation endpoints
-10. **DIAL Core Services Module**: DIAL Core integration (`InteractiveLoginService`, `InteractiveLoginSettings`,
+10. **DIAL Core Services Module**: DIAL Core integration (`ClientChannelService` — the client-channel transport
+    that asks the user a question, `ClientChannelSettings`,
     `DialFileService` for DIAL file bytes and the per-request file cache, `DialFilePromoter` for "URL → durable DIAL file" — DIAL metadata fetch for
     DIAL URLs, and bytes-then-upload via `AttachmentService` for external URLs; `DeploymentNamesCoreService` for the
     user's accessible deployment ids).
