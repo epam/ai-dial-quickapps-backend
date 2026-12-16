@@ -25,6 +25,7 @@ class NormalizedChoiceDelta(BaseModel):
     custom: NormalizedCustomContent | None = None
     tool_calls: tuple[ChoiceDeltaToolCall, ...] = Field(default_factory=tuple)
     annotations: tuple[dict[str, Any], ...] = Field(default_factory=tuple)
+    finish_reason: str | None = None
 
 
 class ChunkUsageFootprint(BaseModel):
