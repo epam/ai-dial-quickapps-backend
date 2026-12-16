@@ -216,7 +216,7 @@ class Orchestrator:
                 iteration=self.__iterations_counter,
                 deployment=self.__orchestrator_deployment_name,
                 duration=format_duration(model_call_duration),
-                finish="tool_calls" if tool_calls else "stop",
+                finish=stream_result.finish_reason,
                 tools=_tool_call_labels(tool_calls) if tool_calls else None,
                 content_length=len(stream_result.content),
                 tokens=(f"{usage.prompt_tokens}/{usage.completion_tokens}" if usage else None),
