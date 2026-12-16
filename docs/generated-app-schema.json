@@ -4500,6 +4500,13 @@
   "properties": {
     "orchestrator": {
       "not": {
+        "properties": {
+          "deployment": {
+            "not": {
+              "type": "null"
+            }
+          }
+        },
         "required": [
           "deployment",
           "deployments"
