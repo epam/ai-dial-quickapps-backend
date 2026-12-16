@@ -6,7 +6,7 @@ from injector import inject
 
 from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.common.deployment_parameter_support import unsupported_parameters
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT
 from quickapp.core.agent._orchestrator_static_tools_context import _OrchestratorStaticToolsContext
 from quickapp.core.agent.orchestrator_capabilities import OrchestratorCapabilities
 from quickapp.core.agent.orchestrator_deployment_cache_service import (
@@ -21,12 +21,12 @@ logger = logging.getLogger(__name__)
 class _OrchestratorDeploymentInitializer(CompletionInitializer):
     def __init__(
         self,
-        app_config: ApplicationConfig,
+        orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT,
         tool_config_service: ToolConfigCoreService,
         orchestrator_deployment_cache: OrchestratorDeploymentCacheService,
         static_tools_context: _OrchestratorStaticToolsContext,
     ) -> None:
-        self.__app_config: ApplicationConfig = app_config
+        self.__orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT = orchestrator_deployment
         self.__tool_config_service: ToolConfigCoreService = tool_config_service
         self.__orchestrator_deployment_cache: OrchestratorDeploymentCacheService = (
             orchestrator_deployment_cache
@@ -35,7 +35,7 @@ class _OrchestratorDeploymentInitializer(CompletionInitializer):
         self._static_tools_context: _OrchestratorStaticToolsContext = static_tools_context
 
     async def initialize(self) -> None:
-        deployment = self.__app_config.orchestrator.deployment.deployment_id
+        deployment = self.__orchestrator_deployment.deployment_id
         model = await self.__orchestrator_deployment_cache.fetch_metadata(
             self.__tool_config_service.get_deployment_metadata,
             deployment,
@@ -53,9 +53,7 @@ class _OrchestratorDeploymentInitializer(CompletionInitializer):
         log is written here so it appears once per request rather than once per iteration.
         """
         capabilities = self.capabilities
-        parameters = self.__app_config.orchestrator.deployment.parameters.model_dump(
-            exclude_none=True
-        )
+        parameters = self.__orchestrator_deployment.parameters.model_dump(exclude_none=True)
         for name in unsupported_parameters(parameters, capabilities.features):
             logger.warning(
                 "Configured %s is not supported by deployment %s; dropping it",

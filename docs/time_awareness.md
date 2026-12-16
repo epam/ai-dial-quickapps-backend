@@ -33,7 +33,7 @@ section to the application config:
 
 ```json
 {
-  "orchestrator": { "deployment": { "name": "gpt-4o" } },
+  "orchestrator": { "deployments": [{ "deployment_id": "gpt-4o", "default": true }] },
   "features": {
     "timestamp": {
       "injection_strategy": "tool_call"

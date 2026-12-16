@@ -45,7 +45,7 @@ def _make_mcp_tool(
         perf_timer=MagicMock(),
         file_service=MagicMock(),
         dial_toolset_id=None,
-        login_service=MagicMock(),
+        signin_service=MagicMock(),
         timeout_resolver=noop_timeout_resolver(),
         dial_settings=MagicMock(url="https://dial.example.com"),
         stage_display_level=StageDisplayLevel.INFO,

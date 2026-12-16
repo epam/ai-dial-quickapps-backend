@@ -79,10 +79,13 @@ The canonical shape, condensed from the GPT-5 variant in `openai.json`:
       "applicationTypeSchemaId": "https://mydial.epam.com/custom_application_schemas/quickapps2",
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "name": "gpt-5-2025-08-07",
-            "parameters": { "seed": 820288 }
-          },
+          "deployments": [
+            {
+              "deployment_id": "gpt-5-2025-08-07",
+              "default": true,
+              "parameters": { "seed": 820288 }
+            }
+          ],
           "system_prompt": { "type": "predefined", "template": "gpt_prompt" }
         },
         "contexts": [],
@@ -117,7 +120,7 @@ A ChatHub variant is a JSON entry inside the `applications` map of a DIAL applic
 
 - Choose an application key (e.g. `chat_hub_my_variant_quickapp`).
 - Set `displayName` and `description` for end users.
-- Set `orchestrator.deployment.name` to the DIAL model deployment name.
+- Set the default `orchestrator.deployments` entry's `deployment_id` to the DIAL model deployment name.
 - Set `orchestrator.system_prompt.template` to the matching predefined prompt: `gpt_prompt`,
   `anthropic_prompt`, or `gemini_prompt`.
 - Reference the same `tool_sets` (`chathub`, `py_interpreter`) — this is what makes it a

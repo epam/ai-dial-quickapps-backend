@@ -1,6 +1,7 @@
 # Design: Interactive Login into DIAL Toolset
 - **Status:** Implemented
 - **User-facing:** [docs/agent.md](../agent.md); [CONFIGURATION — Environment Variables](../../CONFIGURATION.md#environment-variables)
+- **Note:** `InteractiveLoginService` is now `ClientChannelService` (and `LoginResult` is `ClientChannelResult`); see [resource_consent.md](resource_consent.md). The names below are kept as history.
 
 ## Problem Statement
 

@@ -102,7 +102,7 @@ Use a host/port reachable from DIAL Core (e.g. a container name in docker-compos
 
 ## Wire it as a QuickApp orchestrator
 
-Point the QuickApp manifest's `orchestrator.deployment.deployment_id` at the DIAL Core
+Point the QuickApp manifest's the default entry's `deployment_id` in `orchestrator.deployments` at the DIAL Core
 model id above. A minimal, schema-valid manifest is provided in
 [`sample_quickapp_config.json`](./sample_quickapp_config.json) — it also defines a
 conversation starter per trigger phrase so a tester can one-click each scenario:
@@ -110,7 +110,7 @@ conversation starter per trigger phrase so a tester can one-click each scenario:
 ```json
 {
   "orchestrator": {
-    "deployment": { "deployment_id": "error-injection-model" },
+    "deployments": [{ "deployment_id": "error-injection-model", "default": true }],
     "system_prompt": { "type": "custom", "variables": {}, "content": "..." }
   },
   "contexts": [],

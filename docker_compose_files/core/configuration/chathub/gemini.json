@@ -6,13 +6,16 @@
       "applicationTypeSchemaId": "https://mydial.epam.com/custom_application_schemas/quickapps2",
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "deployment_id": "gemini-2.5-pro",
-            "parameters": {
-              "temperature": 1.0,
-              "seed": 820288
+          "deployments": [
+            {
+              "deployment_id": "gemini-2.5-pro",
+              "parameters": {
+                "temperature": 1.0,
+                "seed": 820288
+              },
+              "default": true
             }
-          },
+          ],
           "system_prompt": {
             "type": "predefined",
             "template": "gemini_prompt"
@@ -45,13 +48,16 @@
       "applicationTypeSchemaId": "https://mydial.epam.com/custom_application_schemas/quickapps2",
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "deployment_id": "gemini-3.1-pro-preview",
-            "parameters": {
-              "temperature": 1.0,
-              "seed": 820288
+          "deployments": [
+            {
+              "deployment_id": "gemini-3.1-pro-preview",
+              "parameters": {
+                "temperature": 1.0,
+                "seed": 820288
+              },
+              "default": true
             }
-          },
+          ],
           "system_prompt": {
             "type": "predefined",
             "template": "gemini_prompt"
