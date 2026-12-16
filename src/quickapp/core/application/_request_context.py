@@ -13,7 +13,7 @@ from quickapp.common import (
 )
 from quickapp.common.messages_mixin import MessagesMixin, RequestMessagesMixin
 from quickapp.common.project_context import PROJECT_CONTEXT
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConfig
 
 # The _RequestContext class serves as a temporary storage for data extracted from a request.
 # It is filled by _QuickAppCompletion with values such as api_key, application_config, messages, and choice.
@@ -61,6 +61,19 @@ class _RequestContext(MessagesMixin, RequestMessagesMixin):
     _accept_language: ACCEPT_LANGUAGE = None
     _timezone_header_value: TIMEZONE_HEADER_VALUE = None
     _project_context: PROJECT_CONTEXT = None
+    _orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT | None = None
+
+    @property
+    def orchestrator_deployment(self) -> ORCHESTRATOR_DEPLOYMENT:
+        if self._orchestrator_deployment is None:
+            raise RuntimeError("Orchestrator deployment is not set")
+        return self._orchestrator_deployment
+
+    @orchestrator_deployment.setter
+    def orchestrator_deployment(self, value: ORCHESTRATOR_DEPLOYMENT) -> None:
+        if self._orchestrator_deployment is not None:
+            raise RuntimeError("Orchestrator deployment is already set")
+        self._orchestrator_deployment = value
 
     @property
     def bearer(self) -> DIAL_BEARER:

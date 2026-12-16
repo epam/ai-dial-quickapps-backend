@@ -16,16 +16,16 @@ concurrency:
 
 permissions:
   contents: write
-  packages: write
   security-events: write
 
 jobs:
   release:
-    uses: epam/ai-dial-ci/.github/workflows/python_docker_release.yml@5.1.0
+    uses: epam/ai-dial-ci/.github/workflows/python_docker_release.yml@6.0.1
     with:
       promote: ${{ github.event_name == 'workflow_dispatch' && inputs.promote }}
       python-version: "3.13"
       poetry-version: "2.3.2"
       trivy-severity: "CRITICAL,HIGH,MEDIUM,LOW"
       trivy-severity-for-sarif: "CRITICAL,HIGH,MEDIUM,LOW"
+      dockerhub-enabled: true
     secrets: inherit
