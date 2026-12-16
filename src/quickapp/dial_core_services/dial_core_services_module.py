@@ -4,6 +4,7 @@ from fastapi_injector import request_scope
 from injector import Binder, Module, multiprovider, provider, singleton
 
 from quickapp.common.abstract.folder_listing_provider import FolderListingProvider
+from quickapp.common.abstract.response_recovery import ResponseRecovery
 from quickapp.common.project_context import PROJECT_CONTEXT
 from quickapp.dial_core_services._client_channel_settings import ClientChannelSettings
 from quickapp.dial_core_services._folder_listing_provider import DialFolderListingProvider
@@ -16,7 +17,6 @@ from quickapp.dial_core_services.dial_file_promoter import DialFilePromoter
 from quickapp.dial_core_services.dial_file_service import DialFileService
 from quickapp.dial_core_services.dial_prompt_loader import DialPromptLoader
 from quickapp.dial_core_services.project_files import ProjectFilesClient
-from quickapp.dial_core_services.response_recovery import ResponseRecovery
 from quickapp.dial_core_services.storage._routed_file_storage import RoutedFileStorage
 from quickapp.dial_core_services.storage._v1_file_storage import V1FileStorage
 from quickapp.dial_core_services.storage.file_storage import FileStorage

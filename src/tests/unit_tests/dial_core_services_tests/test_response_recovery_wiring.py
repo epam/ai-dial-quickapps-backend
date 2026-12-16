@@ -9,12 +9,12 @@ from injector import Binder, InstanceProvider, Module
 from pydantic import SecretStr
 from starlette.testclient import TestClient
 
+from quickapp.common.abstract.response_recovery import ResponseRecovery
 from quickapp.common.dial_settings import DialSettings
 from quickapp.core.application import AppModule, _RequestContext
 from quickapp.dial_core_services._resource_consent_recovery import ResourceConsentRecovery
 from quickapp.dial_core_services.dial_core_services_module import DialCoreServicesModule
 from quickapp.dial_core_services.recovering_http_client import RecoveringHttpClient
-from quickapp.dial_core_services.response_recovery import ResponseRecovery
 from quickapp.shared.config_resolvers.tool_timeout_resolver import ToolTimeoutResolver
 from tests.unit_tests.common.common import create_test_app
 

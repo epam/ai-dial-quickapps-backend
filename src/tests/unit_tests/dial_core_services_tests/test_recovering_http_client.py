@@ -4,12 +4,12 @@ import httpx
 import pytest
 from aidial_client import AsyncDial, DialException
 
+from quickapp.common.abstract.response_recovery import RecoveryDecision, ResponseRecovery
 from quickapp.common.tool_timeout_utils import build_async_dial_timeout
 from quickapp.dial_core_services.recovering_http_client import (
     RecoveringHttpClient,
     recovering_dial_http_client,
 )
-from quickapp.dial_core_services.response_recovery import RecoveryDecision, ResponseRecovery
 
 _URL = "http://core/v1/files/bucket/a.txt"
 _REFUSAL = {"error": {"message": "Forbidden", "code": "some_code"}}

@@ -5,8 +5,8 @@ import httpx
 from aidial_client._constants import DEFAULT_MAX_RETRIES
 from aidial_client._http_client import AsyncHTTPClient
 
+from quickapp.common.abstract.response_recovery import RecoveryDecision, ResponseRecovery
 from quickapp.common.lifecycle_logging import format_event
-from quickapp.dial_core_services.response_recovery import RecoveryDecision, ResponseRecovery
 
 logger = logging.getLogger(__name__)
 

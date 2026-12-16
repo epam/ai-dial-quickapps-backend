@@ -15,6 +15,7 @@ from quickapp.common import (
     TOOL_CHOICE,
     ForwardedHeaders,
 )
+from quickapp.common.abstract.response_recovery import ResponseRecovery
 from quickapp.common.dial_settings import DialSettings
 from quickapp.common.feature_settings import FeatureSettings
 from quickapp.common.messages_mixin import MessagesMixin
@@ -28,7 +29,6 @@ from quickapp.config.predefined_content_provider import (
     PredefinedSettings,
 )
 from quickapp.dial_core_services.recovering_http_client import recovering_dial_http_client
-from quickapp.dial_core_services.response_recovery import ResponseRecovery
 from quickapp.shared.config_resolvers.tool_timeout_resolver import ToolTimeoutResolver
 
 from ._initialization_error_handler import _InitializationErrorHandler

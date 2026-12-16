@@ -3,11 +3,11 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
+from quickapp.common.abstract.response_recovery import RecoveryDecision
 from quickapp.dial_core_services._resource_consent_recovery import ResourceConsentRecovery
 from quickapp.dial_core_services.client_channel_questions import ClientChannelQuestions
 from quickapp.dial_core_services.client_channel_result import ClientChannelResult
 from quickapp.dial_core_services.client_channel_service import ClientChannelService
-from quickapp.dial_core_services.response_recovery import RecoveryDecision
 
 _APP = "applications/bucket/app"
 

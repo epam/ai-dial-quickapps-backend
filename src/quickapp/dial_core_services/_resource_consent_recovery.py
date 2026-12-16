@@ -4,13 +4,13 @@ from http import HTTPStatus
 import httpx
 from injector import inject
 
+from quickapp.common.abstract.response_recovery import RecoveryDecision, ResponseRecovery
 from quickapp.common.lifecycle_logging import format_event
 from quickapp.common.url_sanitization import sanitize_url
 from quickapp.dial_core_services._consent_refusal import consent_required_application
 from quickapp.dial_core_services.client_channel_questions import ClientChannelQuestions
 from quickapp.dial_core_services.client_channel_result import ClientChannelResult
 from quickapp.dial_core_services.client_channel_service import ClientChannelService
-from quickapp.dial_core_services.response_recovery import RecoveryDecision, ResponseRecovery
 
 logger = logging.getLogger(__name__)
 

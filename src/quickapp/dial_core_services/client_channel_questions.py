@@ -8,6 +8,14 @@ from quickapp.dial_core_services.client_channel_result import ClientChannelResul
 class ClientChannelQuestions:
     """Asks each client-channel question at most once per request.
 
+    Why it exists: one user decision is often needed by many callers at once. When the agent runs
+    five file tools in parallel and Core refuses all of them for the same application, the user must
+    see one consent question, not five; and once they said "no" (or did not answer in time), the rest
+    of the request must not nag them again. ``ClientChannelService.ask`` only sends a question; this
+    class decides whether a question is still worth sending. It is the shared coordination layer for
+    every kind of question (consent now, MCP sign-in later), so a new question gets these guarantees
+    by passing its own key and ``ask`` instead of re-implementing them.
+
     A question is keyed by ``(method, id)``. It runs in its own task, so it belongs to the request
     rather than to the call that happened to ask first: a cancelled caller (a tool timeout) leaves
     alone, and the other callers still get the answer. Every outcome, a refusal included, stays for
