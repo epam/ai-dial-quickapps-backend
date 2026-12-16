@@ -24,7 +24,6 @@ from quickapp.shared.external_fetch.external_url_fetcher import (
     _sanitize_external_filename,
     _SsrfGuardTransport,
 )
-from quickapp.shared.external_fetch.web_content_fetcher import WebContentFetcher
 from tests.unit_tests.common.common import noop_timeout_resolver
 
 
@@ -400,11 +399,8 @@ async def test_concurrent_consumers_share_one_http_fetch() -> None:
         return _cache_response()
 
     external = _fetcher()
-    dial_settings = MagicMock()
-    dial_settings.url = "https://dial.example.com"
-    web = WebContentFetcher(external, dial_settings)
     with patch(_TRANSPORT_PATH, side_effect=lambda **kwargs: httpx.MockTransport(handler)):
-        first = asyncio.create_task(web.fetch_external(_CACHE_URL))
+        first = asyncio.create_task(external.fetch(_CACHE_URL))
         await started.wait()
         second = asyncio.create_task(external.fetch(_CACHE_URL))
         # Let the second consumer enter fetch while the HTTP response is blocked.
