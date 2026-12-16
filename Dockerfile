@@ -53,10 +53,16 @@ RUN echo '#!/bin/sh' > /docker_entrypoint.sh && \
 
 EXPOSE 5000
 
+# Keep idle connections open longer than DIAL Core's upstream client.idleTimeout (300 s by default),
+# so Core closes them first and never reuses a socket the server already closed (502 "No route").
+# uvicorn's CLI reads UVICORN_* variables; a deployment can override this with pod env.
+ENV UVICORN_TIMEOUT_KEEP_ALIVE=310
+
 USER appuser
 ENTRYPOINT ["/docker_entrypoint.sh"]
 
+# 127.0.0.1, not localhost: localhost resolves to ::1 and uvicorn listens on IPv4 only.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=6 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:5000/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:5000/health || exit 1
 
 CMD ["uvicorn", "quickapp.app:app", "--host", "0.0.0.0", "--port", "5000", "--lifespan", "on"]
