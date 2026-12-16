@@ -2,6 +2,7 @@
 - **Status:** Implemented
 - **User-facing:** [docs/agent.md](../agent.md); [CONFIGURATION — Environment Variables](../../CONFIGURATION.md#environment-variables)
 - **Note:** `InteractiveLoginService` is now `ClientChannelService` (and `LoginResult` is `ClientChannelResult`); see [resource_consent.md](resource_consent.md). The names below are kept as history.
+- **Note:** without a client channel, a 401 at initialization no longer becomes an initialization issue: the turn fails with `toolset_signin_required`; see [toolset_signin_required_error.md](toolset_signin_required_error.md).
 
 ## Problem Statement
 

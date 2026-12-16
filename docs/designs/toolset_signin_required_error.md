@@ -1,7 +1,8 @@
 # Design: Structured "toolset sign-in required" error for runs without a client channel
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Approved:** 2026-12-17
+- **User-facing:** [docs/agent.md](../agent.md); [Error Handling — Errors that carry their own fields](../error_handling.md#errors-that-carry-their-own-fields)
 - **Issue:** [I#840](https://github.com/epam/ai-dial-quickapps-backend/issues/840)
 - **Dependencies:**
   - [Interactive Login into DIAL Toolset](interactive_login.md): batch sign-in at initialization, `NO_CHANNEL`.
@@ -76,7 +77,7 @@ error now says so explicitly, where before the answer was silently degraded.
 | D2 | Only `NO_CHANNEL` fails. `DENIED`, `TIMEOUT`, `ERROR` stay *Initialization issues*. | The user was asked and chose; failing would block a turn they asked to go on with. |
 | D3 | The contract is `code: toolset_signin_required` plus `toolsets: [<DIAL toolset id>]`, with `type: permission_error`. The status is `403`. | The same shape as Core's `resource_consent_required` + `applications`. The `code` is what every consumer can read: a streamed request has already answered `200` when the initializers run, so its error chunk has no status. The `403` matters only for a non-streaming call: it is in our client-status set (kept as is, not turned into `500`), and Core does not retry it. A `401` could be read as the user's own DIAL session expiring. |
 | D4 | `toolsets` holds the full DIAL ids, the `toolsetId` that `POST /v1/ops/toolset/signin` and the `toolset/signin` question take. | The consumer can start the sign-in with them as they are, with no lookup. They are configuration identity, not content. |
-| D5 | One error lists every toolset that returned `401`. | The user signs in once, not once per retry. It costs nothing: without a channel the batch is `NO_CHANNEL` for every toolset at once (all-or-none), so the whole list is known when the batch returns. |
+| D5 | One error lists every toolset that returned `401`. | The user signs in once, not once per retry. It costs nothing: the channel is checked once, before the batch, so the whole list is known up front. |
 | D6 | Only `DialMCPToolSet`. A `401` from a directly addressed `MCPToolSet` keeps "Authentication required for toolset '…'". | There is no sign-in flow for it, so "Log in and retry" could not help. |
 | D7 | No opt-out and no per-toolset "required" flag: a sign-in toolset always fails a channel-less run. | Nobody can know beforehand whether the model will need the tool, so a "required" flag would be a guess by the app builder, and with "optional" the bug comes back for the task that does need it. A silent partial answer is the bug this design fixes; an explicit error with a fix ("sign in and run again") is better even when the tool was not needed. An opt-out can be added later if a real caller asks for it, without changing the contract. |
 
@@ -132,10 +133,12 @@ Content-Type: application/json
 ### `_MCPToolInitializer` raises the error
 
 - **Owner:** `mcp_tooling/_mcp_tool_initializer.py`, `_interactive_login_and_retry`.
-- **Change:** the channel id is request-scoped and `ClientChannelService.ask` checks it for the whole batch, so within
-  one batch the result is `NO_CHANNEL` for every toolset or for none. When the batch is `NO_CHANNEL`, the initializer raises
-  `ToolsetSigninRequiredException` with every toolset of the batch at once; there are no retries to wait for. Other
-  outcomes keep today's per-toolset handling. The `NO_CHANNEL` entry in `_LOGIN_RESULT_MESSAGES` goes away.
+- **Change:** before the sign-in batch, the initializer asks `_SigninService.can_ask()` (delegating to a new
+  `ClientChannelService.is_available()`: a channel id is present and the run is not a background one, the same
+  condition under which `ask` returns `NO_CHANNEL`). When nobody can be asked, it raises
+  `ToolsetSigninRequiredException` with every toolset that returned `401`, without sending the batch. Other outcomes
+  keep today's per-toolset handling. The `NO_CHANNEL` entry in `_LOGIN_RESULT_MESSAGES` goes away; the
+  `NO_CHANNEL` value stays as the result of `ask` for callers that do not check first (consent, run-time sign-in).
 - **Exception:** `ToolsetSigninRequiredException(DialHTTPException)` in `mcp_tooling` (its only owner, as
   `PROJECT_ACCESS_DENIED_CODE` lives with `_ProjectAccessPreflight`; re-exported from the package if the run-time path
   needs it later). Built from `(toolset_ids, labels)`, with the D3 fields and `display_message`. Like the project
@@ -194,10 +197,11 @@ Content-Type: application/json
 | Component | Change |
 |-----------|--------|
 | `mcp_tooling` | New `ToolsetSigninRequiredException` (`403`, `permission_error`, `toolset_signin_required`, `toolsets`). |
-| `mcp_tooling/_mcp_tool_initializer.py` | A `NO_CHANNEL` batch raises one error with every toolset at once; the `NO_CHANNEL` message template is removed. |
+| `dial_core_services/client_channel_service.py`, `mcp_tooling/_signin_service.py` | New `ClientChannelService.is_available()` (also used by `ask`) and `_SigninService.can_ask()`. |
+| `mcp_tooling/_mcp_tool_initializer.py` | Without a channel, raises one error with every toolset before the batch; the `NO_CHANNEL` message template is removed. |
 | `core/application/_quick_app_completion.py` | `__handle_exception` passes on `extra_fields` of an in-process aidial_sdk `HTTPException`. |
 | `docs/agent.md` (L2) | Interactive login: the no-channel case fails with `toolset_signin_required` (replaces "401 errors fall through to the standard error path"). §5 *Known issues* (not the Prompt caching one): a run against an older dial-scheduler gets a generic outcome and may be retried (see [Rollout](#rollout)). |
 | `docs/error_handling.md` | The new code among the known internal conditions. |
 | `designs/interactive_login.md` | A header `Note:` pointing here (the doc is Implemented; its body is not edited). |
 | `docs/README.md` | This doc in the L3 column of the "Interactive login" row. |
-| Tests | Initializer: a `NO_CHANNEL` batch raises with every id, `DENIED`/`TIMEOUT` still record; completion: `toolsets` is on the wire (non-streaming response and stream chunk). |
+| Tests | Initializer: without a channel it raises with every id and sends no batch, `DENIED`/`TIMEOUT` still record; completion: `toolsets` is in `json_error()`, which the SDK writes for both the non-streaming response and the stream chunk. |

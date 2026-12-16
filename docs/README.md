@@ -54,7 +54,7 @@ See [Feature Lifecycle](../README.md#feature-lifecycle) in the root README.
 | Form schema propagation | [CONFIGURATION — Form schema propagation](../CONFIGURATION.md#form-schema-propagation) | — | [form_schema_propagation.md](./designs/form_schema_propagation.md) |
 | Conversation starters | [CONFIGURATION — Conversation starters](../CONFIGURATION.md#conversation-starters-configuration) | — | — |
 | MCP resources | [CONFIGURATION — MCP resources](../CONFIGURATION.md#mcp-resources-configuration) | — | [mcp_capabilities_extension.md](./designs/mcp_capabilities_extension.md) |
-| Interactive login (MCP) | [CONFIGURATION — Environment Variables](../CONFIGURATION.md#environment-variables) (`DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`) | [agent.md](./agent.md) | [interactive_login.md](./designs/interactive_login.md) |
+| Interactive login (MCP) | [CONFIGURATION — Environment Variables](../CONFIGURATION.md#environment-variables) (`DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`) | [agent.md](./agent.md) | [interactive_login.md](./designs/interactive_login.md), [toolset_signin_required_error.md](./designs/toolset_signin_required_error.md) |
 | Consent to the user's data | [CONFIGURATION — Environment Variables](../CONFIGURATION.md#environment-variables) (`DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`) | [agent.md](./agent.md) | [resource_consent.md](./designs/resource_consent.md) |
 | Logging | [CONFIGURATION — Environment Variables](../CONFIGURATION.md#environment-variables) / [logging.md](./logging.md) | [logging.md](./logging.md) | [log_levels_and_content_policy.md](./designs/log_levels_and_content_policy.md) |
 | Error handling | — | [error_handling.md](./error_handling.md) | [error_message_resolution.md](./designs/error_message_resolution.md) |
