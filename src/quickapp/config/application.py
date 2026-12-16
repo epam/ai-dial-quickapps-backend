@@ -187,8 +187,15 @@ def _orchestrator_deployments_field() -> FieldInfo:
 
 class OrchestratorConfig(BaseModel):
     model_config = ConfigDict(
-        # `deployment` is deprecated and mutually exclusive with `deployments`.
-        json_schema_extra={"not": {"required": ["deployment", "deployments"]}}
+        # `deployment` is deprecated and mutually exclusive with `deployments`. A `null`
+        # `deployment` counts as unset (clients serialize unset fields as `null`), matching
+        # `_migrate_legacy_deployment`, so only a non-null `deployment` conflicts.
+        json_schema_extra={
+            "not": {
+                "required": ["deployment", "deployments"],
+                "properties": {"deployment": {"not": {"type": "null"}}},
+            }
+        }
     )
 
     deployment: DialDeploymentConfig | None = Field(

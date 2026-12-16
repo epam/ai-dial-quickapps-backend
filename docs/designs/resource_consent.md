@@ -277,7 +277,7 @@ sequenceDiagram
       async def recover(self, response: httpx.Response) -> RecoveryDecision: ...
   ```
 
-- **Owner:** `dial_core_services/response_recovery.py`.
+- **Owner:** `common/abstract/response_recovery.py`.
 - **Semantics:** `recover` gets a response whose body is already read and must not consume or close it. It decides
   only; the repeat is the client's job. A handler that asks the user goes through `ClientChannelQuestions.ask_once`.
   Handlers are bound as a request-scoped `list[ResponseRecovery]` multiprovider; the order is the binding order (D9).
@@ -508,7 +508,7 @@ None. Without the code from Core and without a channel the behaviour is identica
 | `dial_core_services` tests, MCP tests | `test_interactive_login_service.py` → `test_client_channel_service.py` (transport only); new `test_signin_service.py`; imports and keyword arguments elsewhere |
 | **PR 2 — consent** | |
 | `dial_core_services/client_channel_questions.py` (new) | `ClientChannelQuestions.ask_once` |
-| `dial_core_services/response_recovery.py` (new) | `RecoveryDecision`, `ResponseRecovery` |
+| `common/abstract/response_recovery.py` (new) | `RecoveryDecision`, `ResponseRecovery` |
 | `dial_core_services/recovering_http_client.py` (new) | `RecoveringHttpClient`, `recovering_dial_http_client` |
 | `dial_core_services/_consent_refusal.py` (new) | `consent_required_application` |
 | `dial_core_services/_resource_consent_recovery.py` (new) | `ResourceConsentRecovery` |

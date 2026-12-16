@@ -13,9 +13,7 @@ logger = logging.getLogger(__name__)
 PROJECT_ACCESS_DENIED_CODE = "project_access_denied"
 PROJECT_NOT_FOUND_CODE = "project_not_found"
 
-_MSG_ACCESS_DENIED = (
-    "An administrator must approve the app's access to projects (resource dependencies)."
-)
+_MSG_ACCESS_DENIED = "The app has no access to your projects. Send the request again and allow access, or ask an administrator to approve it."
 _MSG_NOT_FOUND = "The project was not found. It may have been deleted or renamed."
 
 
