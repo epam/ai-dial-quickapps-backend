@@ -81,6 +81,7 @@ def _stream_result(tool_calls=None, content="response"):
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 

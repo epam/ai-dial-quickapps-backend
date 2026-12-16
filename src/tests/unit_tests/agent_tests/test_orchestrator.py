@@ -74,6 +74,7 @@ async def test_invoke_no_tool_calls_processes_usage_and_sets_state():
         usage=SimpleNamespace(prompt_tokens=5, completion_tokens=7),
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -158,6 +159,7 @@ async def test_stream_phase_api_error_retries_after_recovery():
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -295,6 +297,7 @@ async def test_invoke_with_tool_calls_executes_tools_and_updates_state_and_messa
         usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
     assistant_result_no_tools = SimpleNamespace(
@@ -304,6 +307,7 @@ async def test_invoke_with_tool_calls_executes_tools_and_updates_state_and_messa
         usage=SimpleNamespace(prompt_tokens=2, completion_tokens=2),
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -419,6 +423,7 @@ async def test_invoke_with_stream_state_puts_only_response_state_under_orchestra
         state=stream_state,
         stages=[{"name": "Thinking", "content": "..."}],  # stages must not appear in state
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -501,6 +506,7 @@ async def test_invoke_tool_calls_returns_no_results_raises_runtime_error():
         usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -864,6 +870,7 @@ async def test_invoke_terminal_flow_strips_get_content_attachments_in_saved_hist
         usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
     assistant_result_no_tools = SimpleNamespace(
@@ -873,6 +880,7 @@ async def test_invoke_terminal_flow_strips_get_content_attachments_in_saved_hist
         usage=SimpleNamespace(prompt_tokens=2, completion_tokens=2),
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -998,6 +1006,7 @@ async def test_invoke_interrupted_flow_keeps_get_content_attachments_in_saved_hi
         usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -1092,6 +1101,7 @@ def _build_orchestrator_for_propagation(
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
     assistant_result_no_tools = SimpleNamespace(
@@ -1101,6 +1111,7 @@ def _build_orchestrator_for_propagation(
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -1367,6 +1378,7 @@ async def test_invoke_propagates_tool_form_schema_to_choice_once():
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
     assistant_result_no_tools = SimpleNamespace(
@@ -1376,6 +1388,7 @@ async def test_invoke_propagates_tool_form_schema_to_choice_once():
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -1464,6 +1477,7 @@ async def test_invoke_skips_form_schema_when_tool_has_none():
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
     assistant_result_no_tools = SimpleNamespace(
@@ -1473,6 +1487,7 @@ async def test_invoke_skips_form_schema_when_tool_has_none():
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -1555,6 +1570,7 @@ async def test_send_form_schema_propagates_to_choice_and_tool_message():
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
     assistant_result_no_tools = SimpleNamespace(
@@ -1564,6 +1580,7 @@ async def test_send_form_schema_propagates_to_choice_and_tool_message():
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
     assistant_invoker = Mock()
