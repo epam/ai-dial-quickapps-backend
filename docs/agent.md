@@ -530,7 +530,7 @@ built-in task prompt followed by the app's prompt (under "Rules from the applica
 `on_request_start` hooks (so `on_completion` fires once per user turn). Fields it doesn't touch are
 inherited. `TaskRunner` enters a fresh DI request scope inside an `asyncio.Task` and passes
 `CompletionInputs` to `CompletionRunner`, copying the caller's credentials, forwarded headers, language
-and time zone.
+and time zone. The task runs on the orchestrator model the parent request runs on.
 
 **Tool filtering.** The tool list is carried as a `ToolAllowlist` on `CompletionInputs` (never set from
 an HTTP request) and applied where tools reach the model (`AgentModule.provide_openai_tools`), where they

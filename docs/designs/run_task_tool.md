@@ -263,7 +263,8 @@ a task uses. Behavior is unchanged, except that fetching the app properties now 
 ## Out of Scope
 
 - Declared, builder-authored task types: not needed for #181's use cases; can be layered on later.
-- A per-task model override: the task uses the app's deployment until there's a need for cheaper task models.
+- A per-task model override: the task runs on the orchestrator model the parent request runs on, until there's a
+  need for cheaper task models.
 - Nested tasks (depth > 1): bounded cost and simpler reasoning about limits come first.
 - A "fork" mode that copies the conversation history into the task: it defeats the context saving that motivates
   the tool.
