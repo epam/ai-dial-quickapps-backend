@@ -10,10 +10,8 @@ from quickapp.config.dial_deployment import DialDeploymentParameters
 from quickapp.core.agent._chat_completion_config_builder import _ChatCompletionConfigBuilder
 from quickapp.core.agent._prompt_cache_breakpoints import _PromptCacheBreakpoints
 from quickapp.core.agent._tool_choice_holder import _ToolChoiceHolder
-from quickapp.core.agent.lazy_loaded_tools_holder import LazyLoadedToolsHolder
 from quickapp.core.agent.models import STATE_KEY_ORCHESTRATOR as ORCH
 from quickapp.core.agent.orchestrator_capabilities import OrchestratorCapabilities
-from tests.unit_tests.common.common import make_tools_holder
 
 
 def _make_tool_dict(name: str) -> dict:
@@ -22,7 +20,6 @@ def _make_tool_dict(name: str) -> dict:
 
 def _make_builder(
     tools: list[dict] | None = None,
-    lazy_holder: LazyLoadedToolsHolder | None = None,
     parameters: dict | None = None,
     reasoning_efforts: list[str] | None = None,
     cache: bool | None = None,
@@ -44,7 +41,6 @@ def _make_builder(
         pre_invocation_transformers=[],
         presentation_settings=MagicMock(show_usage_statistics=False),
         forwarded_headers=None,
-        lazy_loaded_tools_holder=lazy_holder or make_tools_holder(),
         capabilities=OrchestratorCapabilities(
             deployment=SimpleNamespace(  # type: ignore[arg-type]
                 id="test-model",
@@ -62,33 +58,8 @@ def _system_and_user() -> list[Message]:
     return [Message(role=Role.SYSTEM, content="prompt"), Message(role=Role.USER, content="hi")]
 
 
-def test_build_appends_lazy_tools_after_sorted_eager_tools():
-    """Eager tools are sorted by name; discovered (lazy) tools follow in discovery order."""
-    lazy_holder = make_tools_holder()
-    lazy_holder.add([_make_tool_dict("c"), _make_tool_dict("a")])
-    builder = _make_builder([_make_tool_dict("z"), _make_tool_dict("b")], lazy_holder)
-
-    payload = builder.build([Message(role=Role.USER, content="hi")])
-
-    names = [t["function"]["name"] for t in payload["tools"]]
-    assert names == ["b", "z", "c", "a"]
-
-
-def test_build_dedupes_lazy_tools_against_eager_names():
-    """A lazy tool whose name collides with an eager tool is dropped, not duplicated."""
-    lazy_holder = make_tools_holder()
-    lazy_holder.add([_make_tool_dict("shared_name"), _make_tool_dict("discovered_tool")])
-    builder = _make_builder([_make_tool_dict("shared_name")], lazy_holder)
-
-    payload = builder.build([Message(role=Role.USER, content="hi")])
-
-    names = [t["function"]["name"] for t in payload["tools"]]
-    assert names == ["shared_name", "discovered_tool"]
-
-
-def test_build_with_no_lazy_tools_returns_eager_tools_only():
-    lazy_holder = make_tools_holder()
-    builder = _make_builder([_make_tool_dict("eager_tool")], lazy_holder)
+def test_build_returns_the_configured_tools():
+    builder = _make_builder([_make_tool_dict("eager_tool")])
 
     payload = builder.build([Message(role=Role.USER, content="hi")])
 
@@ -124,19 +95,6 @@ def test_static_tools_sort_first_and_breakpoint_lands_on_last_function_tool():
     assert "custom_fields" not in payload["tools"][1]
     assert payload["tools"][2]["function"]["name"] == "b"
     assert payload["tools"][2]["custom_fields"] == {"cache_breakpoint": {}}
-
-
-def test_breakpoint_lands_on_last_discovered_tool():
-    lazy_holder = make_tools_holder()
-    lazy_holder.add([_make_tool_dict("a")])
-    builder = _make_builder([_make_tool_dict("b")], lazy_holder, cache=True)
-
-    payload = builder.build(_system_and_user())
-
-    assert payload["tools"][0]["function"]["name"] == "b"
-    assert "custom_fields" not in payload["tools"][0]
-    assert payload["tools"][1]["function"]["name"] == "a"
-    assert payload["tools"][1]["custom_fields"] == {"cache_breakpoint": {}}
 
 
 def test_promote_orchestrator_state_to_top_level():

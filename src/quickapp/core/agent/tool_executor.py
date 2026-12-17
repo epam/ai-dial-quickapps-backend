@@ -24,7 +24,6 @@ from quickapp.common.tool_names import (
     INTERNAL_TOOL_SEARCH_TOOL_NAME,
 )
 from quickapp.config.tools.tool_fallback import ContinueStrategyModel
-from quickapp.core.agent.lazy_loaded_tools_holder import LazyLoadedToolsHolder
 
 logger = logging.getLogger(__name__)
 
@@ -54,15 +53,6 @@ _HIDDEN = _Rejection(
     error="Tool '{name}' is not available to the model.",
     log_level=logging.WARNING,
     log_message="Model requested model-hidden tool(s) %s",
-)
-_UNDISCOVERED = _Rejection(
-    instructions=(
-        "The tool '{name}' is not loaded, so its arguments could not be validated. "
-        f"Call '{INTERNAL_TOOL_SEARCH_TOOL_NAME}' to load it, then retry the call."
-    ),
-    error="Tool '{name}' is deferred and not loaded.",
-    log_level=logging.WARNING,
-    log_message="Model called deferred tool(s) %s without a loaded schema",
 )
 _USE_PROXY = _Rejection(
     instructions=(
@@ -106,14 +96,9 @@ class ToolExecutor:
         perf_timer: PerformanceTimer,
         processors: list[ToolCallResultProcessor],
         deferred_tool_names: list[DeferredToolName],
-        lazy_loaded_tools_holder: LazyLoadedToolsHolder,
     ):
         self.__deferred_names: frozenset[str] = frozenset(deferred_tool_names)
-        self.__lazy_loaded_tools_holder = lazy_loaded_tools_holder
         self.__tools: dict[str, StagedBaseTool] = self.__build_tool_dict(tools)
-        # ToolDiscoveryModule registers the proxy tool exactly when proxy_execution is on, so its
-        # presence is the mode; this avoids a second reading of the config.
-        self.__proxy_enabled: bool = INTERNAL_EXECUTE_DEFERRED_TOOL_NAME in self.__tools
         self.__model_hidden_names: frozenset[str] = frozenset(
             self.__build_tool_dict(model_hidden_tools)
         )
@@ -148,9 +133,9 @@ class ToolExecutor:
 
     def __resolve(self, tc: AccumulatedToolCall) -> tuple[AccumulatedToolCall, _Rejection | None]:
         """The call to run for what the model requested, or why it must not run."""
-        if self.__proxy_enabled and tc.name == INTERNAL_EXECUTE_DEFERRED_TOOL_NAME:
+        if tc.name == INTERNAL_EXECUTE_DEFERRED_TOOL_NAME and tc.name in self.__tools:
             return self.__unwrap_proxy_call(tc)
-        if self.__proxy_enabled and tc.name in self.__deferred_names:
+        if tc.name in self.__deferred_names:
             return tc, _USE_PROXY
         return tc, self.__find_rejection(tc)
 
@@ -170,11 +155,6 @@ class ToolExecutor:
         """Why the call must not run, or None when it can."""
         if tc.name not in self.__tools:
             return _HIDDEN if tc.name in self.__model_hidden_names else _UNKNOWN
-        if tc.name in self.__deferred_names and not self.__lazy_loaded_tools_holder.contains(
-            tc.name
-        ):
-            # Its schema is not in `tools`, so the arguments were guessed.
-            return _UNDISCOVERED
         return None
 
     def __start_call(

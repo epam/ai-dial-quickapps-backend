@@ -11,7 +11,7 @@ from quickapp.common.chat_completion_stream.tool_call import AccumulatedToolCall
 from quickapp.common.tool_call_result import ToolCallResult
 from quickapp.common.tool_names import INTERNAL_EXECUTE_DEFERRED_TOOL_NAME
 from quickapp.core.agent.tool_executor import ToolExecutor
-from tests.unit_tests.common.common import make_tool_double, make_tools_holder
+from tests.unit_tests.common.common import make_tool_double
 
 _DEFERRED = "ms_list_messages"
 
@@ -56,7 +56,6 @@ def _executor(
         perf_timer=MagicMock(),
         processors=processors or [],
         deferred_tool_names=[_DEFERRED],
-        lazy_loaded_tools_holder=make_tools_holder(),
     )
     return executor, deferred, eager
 
@@ -166,12 +165,3 @@ class TestDirectCalls:
 
         deferred.arun.assert_not_awaited()
         assert results[0].is_error is True
-
-    @pytest.mark.asyncio
-    async def test_without_the_proxy_tool_the_undiscovered_guard_is_unchanged(self):
-        executor, deferred, _ = _executor(proxy=False)
-
-        results = await executor.execute([AccumulatedToolCall.of("c1", _DEFERRED, "{}")])
-
-        deferred.arun.assert_not_awaited()
-        assert "not loaded" in results[0].content

@@ -103,11 +103,6 @@ SearchStrategyConfig = Annotated[
 ]
 
 
-def proxy_execution_enabled(discovery: "ToolDiscoveryConfig | None") -> bool:
-    """Whether discovered tools run through the proxy tool. The one place that decides it."""
-    return bool(discovery and discovery.enabled and discovery.proxy_execution)
-
-
 class ToolDiscoveryConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -124,17 +119,6 @@ class ToolDiscoveryConfig(BaseModel):
         ),
     )
     min_tools_for_deferral: int = _min_tools_for_deferral_field()  # type: ignore[assignment]
-    proxy_execution: bool = Field(
-        default=False,
-        description=(
-            "Run discovered tools through the internal_execute_deferred_tool proxy tool instead of "
-            "adding their schemas to the model's tools list. internal_tool_search then returns the "
-            "full schemas in its result, and the tools list stays the same for the whole "
-            "conversation. This keeps the thinking-block signatures of Claude models valid and the "
-            "tools list below provider limits (e.g. 128), at the cost of arguments that are not "
-            "typed by the provider."
-        ),
-    )
     strategy: SearchStrategyConfig = Field(
         default_factory=PlainSearchStrategyConfig,
         description="How internal_tool_search finds tools in the deferred catalog: plain, window or hierarchy.",

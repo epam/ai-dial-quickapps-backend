@@ -14,11 +14,9 @@ from quickapp.common.deferred_tool_types import (
 )
 from quickapp.common.deployment_usage import DeploymentUsage, ModelUsage
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
-from quickapp.config.application import ApplicationConfig, StageDisplayLevel
-from quickapp.config.tool_discovery import proxy_execution_enabled
+from quickapp.config.application import StageDisplayLevel
 from quickapp.config.tools.base import OpenAiToolConfig, OpenAiToolConfigDict
 from quickapp.config.tools.internal import InternalTool
-from quickapp.core.agent.lazy_loaded_tools_holder import LazyLoadedToolsHolder
 from quickapp.tool_discovery._tool_configs import PROXY_CALL_RULE
 from quickapp.tool_discovery._tool_search_stage_wrapper import _ToolSearchStageWrapper
 from quickapp.tool_discovery._toolset_summary_format import format_toolset_summaries
@@ -39,9 +37,7 @@ class _ToolSearchTool(StagedBaseTool):
         catalog: list[DeferredToolCatalogEntry],
         definitions: list[DeferredToolDefinition],
         toolset_summaries: list[DeferredToolsetSummary],
-        lazy_holder: LazyLoadedToolsHolder,
         strategy: ToolSearchStrategy,
-        config: ApplicationConfig,
         stage_display_level: StageDisplayLevel = StageDisplayLevel.INFO,
         argument_transformers: list[ToolArgumentTransformer] | None = None,
         **kwargs: Any,
@@ -59,13 +55,12 @@ class _ToolSearchTool(StagedBaseTool):
         self.__definitions_by_name: dict[str, OpenAiToolConfigDict] = {
             definition.name: definition.definition for definition in definitions
         }
-        self.__lazy_holder = lazy_holder
         self.__strategy = strategy
-        self.__proxy_execution = proxy_execution_enabled(config.orchestrator.tool_discovery)
 
     def enrich_openai_tool_schema(self, open_ai_tool: OpenAiToolConfig) -> OpenAiToolConfig:
-        if self.__proxy_execution:
-            open_ai_tool.function.description += f"\n\nThe result lists the matching tools with their full schemas. {PROXY_CALL_RULE}"
+        open_ai_tool.function.description += (
+            f"\n\nThe result lists the matching tools with their full schemas. {PROXY_CALL_RULE}"
+        )
         summaries = self.__toolset_summaries
         if not summaries:
             return open_ai_tool
@@ -118,8 +113,6 @@ class _ToolSearchTool(StagedBaseTool):
         discovered, definitions = self.__resolve(routing.names)
         if isinstance(stage_wrapper, _ToolSearchStageWrapper):
             stage_wrapper.set_discovered(discovered)
-        if definitions and not self.__proxy_execution:
-            self.__lazy_holder.add(definitions)
 
         content, content_type = self.__render(discovered, definitions)
         result = ToolCallResult(
@@ -145,13 +138,11 @@ class _ToolSearchTool(StagedBaseTool):
     def __render(
         self, discovered: list[str], definitions: list[OpenAiToolConfigDict]
     ) -> tuple[str, str]:
-        """The tool result: names, or with `proxy_execution` the schemas the model calls from."""
+        """The tool result: the schemas the model builds its proxy calls from."""
         if not discovered:
             return "No matching tools found for the given query.", "text/plain"
-        if self.__proxy_execution:
-            schemas = [definition.get("function", definition) for definition in definitions]
-            return json.dumps(schemas, ensure_ascii=False), "application/json"
-        return json.dumps(discovered, ensure_ascii=False), "application/json"
+        schemas = [definition.get("function", definition) for definition in definitions]
+        return json.dumps(schemas, ensure_ascii=False), "application/json"
 
     def __routing_usage(self, usage: ModelUsage | None) -> list[DeploymentUsage] | None:
         if usage is None:

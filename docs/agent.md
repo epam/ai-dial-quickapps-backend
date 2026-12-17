@@ -207,7 +207,7 @@ by every hit).
   does miss, a turn with a single model call (no tool call) writes the history and never reads it back, so it
   pays 25% more on the history. Turns with 2 or more calls pay less; it breaks even when about 26–28% of turns
   make a 2nd call. Workaround: `PROMPT_CACHE_BREAKPOINTS_ENABLED=false`.
-- **One miss when the tools change:** a `tool_search` load (not with `tool_discovery.proxy_execution`, which keeps the tools list fixed), a different client tool set, or the first file
+- **One miss when the tools change:** a different client tool set, or the first file
   attachment (which turns on `available_context`, and with `lazy_on_demand` the get-content tool).
 - **One miss when only the system prompt changes:** an inbound system message with
   `ALLOW_OVERRIDE_SYSTEM_MESSAGE=true`, skills picked from a message, or an edited prompt or skill. The tools
@@ -278,7 +278,7 @@ This runs in the completion-initializer phase **before** message preprocessing a
 1. **App-configured tools** — OpenAI-function schemas from resolved `StagedBaseTool` instances (REST, deployment, MCP, internal).
 2. **Static tools** — serialized `StaticTool` dicts from `provide_static_tools`, which reads `_OrchestratorStaticToolsContext.static_tools`.
 
-`_ChatCompletionConfigBuilder` receives this merged list via DI, sorts it by name (static tools first) so the prompt-cache prefix stays stable, appends any tools loaded by `tool_search` in discovery order (tools discovered in earlier turns of the conversation stay loaded; `LazyLoadedToolsHolder` restores them from the assistant message state and writes it back), and sends the result on every orchestrator iteration as `tools` in the streaming `chat.completions.create` payload. Static tools are **not** registered in the tool executor; if the model invokes them, handling stays on the deployment side.
+`_ChatCompletionConfigBuilder` receives this merged list via DI, sorts it by name (static tools first) so the prompt-cache prefix stays stable, and sends the result (discovered tools are never added to it; the model calls them through `internal_execute_deferred_tool`) on every orchestrator iteration as `tools` in the streaming `chat.completions.create` payload. Static tools are **not** registered in the tool executor; if the model invokes them, handling stays on the deployment side.
 
 ### Deployment tools
 

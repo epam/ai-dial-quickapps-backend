@@ -390,7 +390,6 @@ call to a deferred tool that is not loaded is rejected with a hint to call `inte
 | service_model          | When `enabled` is `true` | String  | DIAL deployment used for the anonymous routing call inside `internal_tool_search`. It must support structured output (`response_format` with a JSON schema); when it rejects the request (HTTP 400), tool search finds nothing and the error is shown as a warning in the tool search stage. | -                 | -             |
 | min_tools_for_deferral | No       | Integer | Minimum number of tools in a toolset for deferral to apply. Toolsets smaller than this threshold are promoted to eager loading even when `deferred: true`. Deployment-wide default set by `MIN_TOOLS_FOR_DEFERRAL`. | -    | `10`          |
 | strategy               | No       | Object  | How `internal_tool_search` finds tools. Discriminated by `type`; see the table below. | `plain`, `window`, `hierarchy` | `{"type": "plain"}` |
-| proxy_execution        | No       | Boolean | Call discovered tools through the `internal_execute_deferred_tool` proxy tool instead of adding their schemas to the model's tools list. `internal_tool_search` then returns the full schemas, and the tools list stays the same for the whole conversation. Fixes the HTTP 400 that Claude models return when a tool is discovered after a thinking block (the thinking signature is bound to the tools list), and keeps the list below provider tool-count limits. The model fills the arguments from the returned schema, so the provider no longer type-checks them. See [Proxy execution](docs/designs/dynamic_tool_discovery.md#proxy-execution). | -                 | `false`       |
 
 Search strategies (`tool_discovery.strategy`). All routing calls use `service_model`; the model scores each pick from 0 to 1.
 
@@ -423,7 +422,7 @@ Every strategy also accepts `top_k` (default `10`, maximum tools returned) and `
 
 </details>
 
-With `proxy_execution: true`, `internal_tool_search` returns the matching tools as `{name, description, parameters}` objects instead of names, a discovered tool is **not** added to the model's tools list, and the model calls it as `internal_execute_deferred_tool({"name": "<tool>", "arguments": {...}})`. A direct call to a deferred tool is rejected with a hint to use the proxy. The tool-search result is never offloaded to a file, so its schemas always reach the model.
+`internal_tool_search` returns the matching tools as `{name, description, parameters}` objects instead of names, a discovered tool is **not** added to the model's tools list (so it stays the same for the whole conversation, which keeps the thinking-block signatures of Claude models valid and the list below provider tool-count limits), and the model calls it as `internal_execute_deferred_tool({"name": "<tool>", "arguments": {...}})`. A direct call to a deferred tool is rejected with a hint to use the proxy. The tool-search result is never offloaded to a file, so its schemas always reach the model.
 
 See [Dynamic Tool Discovery design doc](docs/designs/dynamic_tool_discovery.md) for the full behavioral reference.
 

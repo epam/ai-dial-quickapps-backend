@@ -8,11 +8,7 @@ from quickapp.common.abstract.base_prompt_provider import PromptPartProvider
 from quickapp.common.abstract.base_transformer import PreInvocationTransformer
 from quickapp.common.deferred_tool_types import DeferredToolCatalogEntry, DeferredToolsetSummary
 from quickapp.config.application import ApplicationConfig
-from quickapp.config.tool_discovery import (
-    HierarchySearchStrategyConfig,
-    WindowSearchStrategyConfig,
-    proxy_execution_enabled,
-)
+from quickapp.config.tool_discovery import HierarchySearchStrategyConfig, WindowSearchStrategyConfig
 from quickapp.tool_discovery._anonymous_agent import _AnonymousAgent
 from quickapp.tool_discovery._discovered_tools_state_stripper import _DiscoveredToolsStateStripper
 from quickapp.tool_discovery._execute_deferred_tool import _ExecuteDeferredTool
@@ -84,12 +80,13 @@ class ToolDiscoveryModule(Module):
         if not self._is_enabled(config):
             return []
 
-        tools: list[StagedBaseTool] = [tool_builder.build(tool_config=TOOL_SEARCH_TOOL_CONFIG)]
-        logger.debug("ToolDiscoveryModule: tool_search meta-tool registered")
-        if proxy_execution_enabled(config.orchestrator.tool_discovery):
-            tools.append(execute_builder.build(tool_config=EXECUTE_DEFERRED_TOOL_CONFIG))
-            logger.debug("ToolDiscoveryModule: deferred tool proxy registered")
-        return tools
+        logger.debug(
+            "ToolDiscoveryModule: tool_search meta-tool and deferred tool proxy registered"
+        )
+        return [
+            tool_builder.build(tool_config=TOOL_SEARCH_TOOL_CONFIG),
+            execute_builder.build(tool_config=EXECUTE_DEFERRED_TOOL_CONFIG),
+        ]
 
     @multiprovider
     def _provide_prompt_parts(

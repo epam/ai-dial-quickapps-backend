@@ -13,7 +13,7 @@ from quickapp.config.tools.base import (
 from quickapp.config.tools.display.tool import ToolDisplayConfig, ToolStageConfig
 from quickapp.config.tools.internal import InternalTool
 
-# Tells the model how to call a discovered tool when `tool_discovery.proxy_execution` is on.
+# Tells the model how to call a discovered tool.
 PROXY_CALL_RULE = (
     "Discovered tools are not added to your tool list. Call them only through "
     f"`{INTERNAL_EXECUTE_DEFERRED_TOOL_NAME}`, passing the tool's name and its arguments as the "

@@ -285,11 +285,11 @@ registry, connect only when the model requests a server's capabilities. Requires
 At request time, toolset initializers (MCP, REST, and internal) split their output between the
 normal `list[StagedBaseTool]` (eager tools) and a shared `DeferredToolsContext` (deferred tools).
 A single `tool_search` meta-tool is injected; when triggered it fires an isolated "anonymous agent"
-chat completion that consults only the deferred catalog, then stores the matched tools' full
-schemas in a request-scoped `LazyLoadedToolsHolder`, which `_ChatCompletionConfigBuilder` merges
-into `payload["tools"]` on the next build. No Anthropic-specific API features are required, and
-**no orchestrator changes were needed** — the mechanism is entirely local to the `tool_search`
-tool's own execution and the request-scoped holder it writes to.
+chat completion that consults only the deferred catalog, then returns the matched tools' full
+schemas in its result. The model calls a discovered tool through the fixed
+`internal_execute_deferred_tool` proxy, so `payload["tools"]` never changes (see
+[Proxy execution](#proxy-execution)). No Anthropic-specific API features are required, and
+**no orchestrator changes were needed**.
 
 > **As built:** the sections below describe the mechanism as originally proposed. Where the
 > landed implementation differs, an **As built** note calls it out. See the
@@ -423,59 +423,34 @@ choosing either pulls in the tools of both.
 Default behaviour change: with tool discovery on, apps now get at most `top_k=10` tools per search
 and picks scored below `0.5` are dropped; before there was no cap and no score filter.
 
-#### Step 4 — `_ToolSearchTool` builds OpenAI definitions
+#### Step 4 — `_ToolSearchTool` returns the schemas
 
 Rather than a separate lazy-initializer module, `_ToolSearchTool` (a `StagedBaseTool`) itself
-looks up each matched name in `DeferredToolsContext.get_definition(...)` and passes the
-corresponding `OpenAiToolConfigDict` objects to `LazyLoadedToolsHolder.add(...)`. No LLM call is
-made at this step.
+looks up each matched name in `DeferredToolsContext.get_definition(...)` and returns the matching
+`{name, description, parameters}` schemas as its result. No LLM call is made at this step.
 
-#### Step 5 — Lazy schema injection (no orchestrator involvement)
+#### Step 5 — Calling a discovered tool (no orchestrator involvement)
 
-**As built, this differs from the original proposal:** there is no orchestrator-side interception
-or `_lazy_loaded_tools` state inside `orchestrator.py`. Instead:
-1. `LazyLoadedToolsHolder` is a request-scoped holder (`core/agent/lazy_loaded_tools_holder.py`)
-   that `_ToolSearchTool` writes into directly during its own tool-call execution. It is bound by
-   `AgentModule` and restores and persists its own state (see cross-turn persistence below).
-2. On every subsequent `_ChatCompletionConfigBuilder.build()` call within the same request,
-   the builder reads `lazy_loaded_tools_holder.get_all()` and merges those definitions into
-   `payload["tools"]`, de-duplicated by function name against the eager tools.
-3. The orchestrator loop is completely unaware of tool discovery — it just re-builds the payload
-   each iteration as it always did, and the holder's contents are picked up automatically.
+**As built, this differs from the original proposal:** the original proposal injected the
+discovered schemas into `payload["tools"]` (see Option 3). Today nothing is injected: the model calls
+a discovered tool through `internal_execute_deferred_tool`, see [Proxy execution](#proxy-execution).
+The orchestrator loop is completely unaware of tool discovery.
 
-The main LLM now sees the discovered tools natively alongside `tool_search` and the eager tools,
-and calls them with proper schema-based argument generation.
-
-**Cross-turn persistence** (implemented in #755; persistence lives in `tool_discovery/`, the executor guard in `core/agent/tool_executor.py`). A tool's
-schema is only sent while it is in `tools`, so a deferred tool discovered in turn 1 would be
-called with guessed arguments in turn 2 if it were dropped. Discovered names therefore stay
-loaded for the rest of the conversation:
-- `AgentModule` binds `LazyLoadedToolsHolder`, which mirrors its names into
-  `custom_content.state["discovered_tools"]` through the request's `StateHolder` after every
-  change. The orchestrator already sends that state with the final assistant message.
-- The holder reads the key from the latest assistant message and
-  restores the schemas in discovery order on first use rather than on construction, because REST
-  and internal tools register their deferred definitions while the tool list is being built.
-  Names that are no longer deferred (config changed, toolset removed) are dropped, so a forged
-  state cannot load anything outside the configured catalog.
-- `_DiscoveredToolsStateStripper`, a `PreInvocationTransformer`, removes the key from copies of
-  the messages before every model call; the model never sees it.
-- `ToolExecutor` rejects a call to a deferred tool that is not loaded and tells the model to call
-  `internal_tool_search` first, instead of running it with unvalidated arguments. A conversation
-  started before this change has no stored names, so it gets one such rejection.
+Earlier versions injected the schemas through a `LazyLoadedToolsHolder` and kept the discovered
+names in `custom_content.state["discovered_tools"]`. Both are gone. Conversations stored by those
+versions still carry the key, so `_DiscoveredToolsStateStripper`, a `PreInvocationTransformer`,
+removes it from copies of the messages before every model call.
 
 #### Proxy execution
 
 Adding a discovered tool to `tools` mid-turn has a cost: Claude binds each thinking-block signature to
 the tools list, so a thinking block produced before the discovery is rejected with HTTP 400 on the next
 request (#829). Provider tool-count limits (e.g. 128) also cap how many tools can be loaded.
-`tool_discovery.proxy_execution: true` (default `false`) keeps the model's `tools` identical on every
-request instead:
+Tool discovery therefore keeps the model's `tools` identical on every request:
 
 - The model sees the eager tools, `internal_tool_search` and `internal_execute_deferred_tool(name, arguments)`.
 - `internal_tool_search` returns the matches as `[{name, description, parameters}]` and adds nothing to
-  `LazyLoadedToolsHolder`, which stays inert in this mode (it neither stores nor restores `discovered_tools`).
-  The search stage shows tool names only.
+  to the tools list and stores no state. The search stage shows tool names only.
 - `ToolExecutor` replaces a call to `internal_execute_deferred_tool` with the call it wraps, under the same
   tool-call id, so the wrapped tool gets its own stage, argument transformers, enrichers and result processors
   and they see its real name. The proxy tool class (`_ExecuteDeferredTool`) only declares the schema and never
@@ -513,17 +488,15 @@ Orchestrator — iteration 1
               message = "I need to query Salesforce contacts"
               format  = structured output {"matches": [{"name", "score"}]}
               → ["sf_query_contacts", "sf_list_contacts"]
-           _ToolSearchTool: names → full OpenAiToolConfigDicts, written into
-           LazyLoadedToolsHolder (request-scoped; orchestrator is not involved)
-           Result returned to main LLM: ["sf_query_contacts", "sf_list_contacts"]
+           _ToolSearchTool: names → full tool schemas (orchestrator is not involved)
+           Result returned to main LLM: [{name, description, parameters}, ...]
 
 Orchestrator — iteration 2
-  _ChatCompletionConfigBuilder reads LazyLoadedToolsHolder.get_all() and merges:
-  payload["tools"] = [tool_search, ...eager tools,
-                      sf_query_contacts ←injected,
-                      sf_list_contacts  ←injected]
+  payload["tools"] = [tool_search, internal_execute_deferred_tool, ...eager tools]   (unchanged)
   │
-  └─ Main LLM calls sf_query_contacts(filter="LastName='Smith'") natively ✓
+  └─ Main LLM calls internal_execute_deferred_tool(name="sf_query_contacts",
+                                                   arguments={"filter": "LastName='Smith'"})
+        └─ ToolExecutor unwraps it and runs sf_query_contacts under the same call id ✓
 ```
 
 #### Deferral threshold
@@ -587,23 +560,21 @@ eagerly, no discovery overhead.
 | Area | Change |
 |---|---|
 | `BaseToolSet` (`config/toolsets/base.py`) | Add `deferred: bool \| None` field (tri-state, default `None`/unset — unset behaves as deferred, see [Deferral threshold](#deferral-threshold)) |
-| `config/tool_discovery.py` | New `ToolDiscoveryConfig` (`enabled`, `service_model`, `min_tools_for_deferral`, `strategy`, `proxy_execution`), referenced by `OrchestratorConfig.tool_discovery`. `strategy` is the discriminated union `PlainSearchStrategyConfig` / `WindowSearchStrategyConfig` / `HierarchySearchStrategyConfig` (shared `top_k`, `score_threshold`) |
+| `config/tool_discovery.py` | New `ToolDiscoveryConfig` (`enabled`, `service_model`, `min_tools_for_deferral`, `strategy`), referenced by `OrchestratorConfig.tool_discovery`. `strategy` is the discriminated union `PlainSearchStrategyConfig` / `WindowSearchStrategyConfig` / `HierarchySearchStrategyConfig` (shared `top_k`, `score_threshold`) |
 | `shared/deferred_tools/` (`DeferredToolsContext`, `is_toolset_deferred`) | Request-scoped shared object aggregating `catalog`/`definitions` across all deferred toolsets in the request; `is_toolset_deferred` is the pure threshold predicate. Bound via its own `DeferredToolsModule`, spliced into `shared_module` |
 | REST, MCP, internal, `dial-deployment` toolset modules | After building each toolset's tools, evaluate `is_toolset_deferred`; register with `DeferredToolsContext` or leave in the eager `list[StagedBaseTool]` accordingly. `dial-deployment`'s initializer groups its per-tool config entries by owning `DeploymentToolSet` first, since it builds one tool per config entry rather than one call per toolset. `dial-app`-synthesized tools have no toolset owner and stay eager (always exactly one tool per `DialAppToolSet`, so deferral never applies) |
 | `tool_discovery/_anonymous_agent.py` (`_AnonymousAgent`), `_routing_prompt.py` | Fires a single isolated `chat.completions.create` call (no history, no app system prompt) through `DEPLOYMENT_AZURE_CLIENT` (provided by the shared `DeploymentClientModule`, so tool discovery does not depend on `DialDeploymentToolingModule`); an empty `choices` response fails open like any other error; takes a catalog, a user query, and `kind` / `limit` / `threshold`; returns a `RoutingResult` (names, best first, plus the call's token usage, which `_ToolSearchTool` attaches to its result for usage statistics). `_routing_prompt.py` holds the prompt builders, the `RoutingSelection` model, the strict `response_format` builder and the schema-validating parser. The call always sends `response_format`; a 400 answer is returned as `RoutingResult.warnings`, which `_ToolSearchTool` renders on its stage through `_ToolSearchStageWrapper.add_warnings` |
 | `tool_discovery/strategies/` (`ToolSearchStrategy`, `PlainStrategy`, `WindowStrategy`, `HierarchyStrategy`) | The search strategies, see [Search strategies](#search-strategies). Chosen per request by `ToolDiscoveryModule._provide_search_strategy` |
-| `tool_discovery/_tool_search_tool.py` (`_ToolSearchTool`) | Internal `tool_search` (registered name: `internal_tool_search`) tool injected via `ToolDiscoveryModule`'s own `@multiprovider` (enabled by `tool_discovery.enabled`); calls the configured `ToolSearchStrategy`, looks up matched names in `DeferredToolsContext`, writes results into `LazyLoadedToolsHolder`, returns the matched names (`["name", ...]`) to the main LLM. Its own `enrich_openai_tool_schema` override appends a dynamic list of deferred toolset names/descriptions (`DeferredToolsContext.toolset_summaries`) to the static tool description |
-| `core/agent/lazy_loaded_tools_holder.py` (`LazyLoadedToolsHolder`) | Request-scoped holder of discovered `OpenAiToolConfigDict`s — replaces the originally-proposed lazy-initializer + orchestrator-side `_lazy_loaded_tools` state |
-| `core/agent/lazy_loaded_tools_holder.py` (`LazyLoadedToolsHolder`), `tool_discovery/_discovered_tools_state_stripper.py` | Cross-turn persistence: the holder writes `state["discovered_tools"]` and restores it on first use, reading the key from the latest assistant message (bound by `AgentModule`); the stripper hides the key from the model |
-| `core/agent/tool_executor.py` | Rejects a call to a deferred tool whose schema is not loaded, pointing the model at `internal_tool_search` |
-| `tool_discovery/_execute_deferred_tool.py` (`_ExecuteDeferredTool`), `core/agent/tool_executor.py` | `proxy_execution`: the declaration-only `internal_execute_deferred_tool`; `ToolExecutor` unwraps its calls into the wrapped tool call, see [Proxy execution](#proxy-execution) |
+| `tool_discovery/_tool_search_tool.py` (`_ToolSearchTool`) | Internal `tool_search` (registered name: `internal_tool_search`) tool injected via `ToolDiscoveryModule`'s own `@multiprovider` (enabled by `tool_discovery.enabled`); calls the configured `ToolSearchStrategy`, looks up matched names in `DeferredToolsContext`, returns the matched tools' schemas to the main LLM. Its own `enrich_openai_tool_schema` override appends a dynamic list of deferred toolset names/descriptions (`DeferredToolsContext.toolset_summaries`) to the static tool description |
+| `tool_discovery/_discovered_tools_state_stripper.py` | Hides the legacy `state["discovered_tools"]` key (written by earlier versions) from the model |
+| `tool_discovery/_execute_deferred_tool.py` (`_ExecuteDeferredTool`), `core/agent/tool_executor.py` | The declaration-only `internal_execute_deferred_tool`; `ToolExecutor` unwraps its calls into the wrapped tool call, see [Proxy execution](#proxy-execution) |
 | `tool_discovery/_tool_search_hint_prompt_provider.py` (`_ToolSearchHintPromptProvider`) | System-prompt-level reminder to call `internal_tool_search` before declaring a limitation, plus the same deferred-toolset summary list (name, tool count, description — via the shared `_toolset_summary_format.format_toolset_summaries`) that `_ToolSearchTool.enrich_openai_tool_schema` appends to the tool's own description. Contributed by `ToolDiscoveryModule`'s own `_provide_prompt_parts` (same `tool_discovery.enabled` condition as the tool itself). `ToolDiscoveryModule` is registered in `app_factory.py` **before** `SkillsModule` specifically so this hint lands immediately ahead of the `<available_skills>` block in the aggregated system prompt |
-| `_chat_completion_config_builder.py` | Reads `LazyLoadedToolsHolder.get_all()` on every build and merges into `payload["tools"]`, de-duplicated against eager tool names — **`orchestrator.py` itself was not changed** |
+| `_chat_completion_config_builder.py` | Sorts the tools by name on every build; **`orchestrator.py` itself was not changed** |
 
-**Round-trip cost:** +1 turn before first native tool use (search + inject → tool call).
+**Round-trip cost:** +1 turn before first use of a discovered tool (search → proxy call).
 The anonymous agent call happens inside the `tool_search` tool execution, not as a separate
-orchestrator iteration. Subsequent calls to the same tool within a turn are free (already in
-`LazyLoadedToolsHolder`). Discovered tools stay loaded on later turns, so they are not rediscovered.
+orchestrator iteration. Later calls to the same tool need no new search while its schema is still in the
+replayed history.
 
 **Token cost of `tool_search` (anonymous agent call):**
 `catalog_tokens + query_tokens` — independent of conversation length. For 200 deferred tools
@@ -647,8 +618,7 @@ with ~20-token descriptions each, this is ~4 K tokens regardless of how long the
 | Custom search logic possible | Yes | Yes | Yes | Yes | Yes | **Yes** |
 
 ¹ Deferred tools are absent from `payload["tools"]` in main calls, so the stable prefix
-(eager tools + `tool_search`) is cacheable. Lazy-loaded tools appended after discovery break
-the cache for that iteration only.
+(eager tools + `tool_search` + the proxy) is cacheable, and a discovery never changes it.
 
 ---
 
@@ -681,9 +651,9 @@ top of Option 6 incrementally.
    `_AnonymousAgent`, no keyword-only fallback. Later extended with the configurable
    [search strategies](#search-strategies) (all still LLM routing).
 
-4. ~~**Multi-turn persistence**~~ — **Resolved in #755:** discovered tool names are stored in
-   `custom_content.state["discovered_tools"]` and restored on the next turn; see
-   [Step 5](#step-5--lazy-schema-injection-no-orchestrator-involvement).
+4. ~~**Multi-turn persistence**~~ — **Resolved:** nothing is stored. A discovered tool's schema stays in
+   the replayed history, and the model calls the tool through the proxy; see
+   [Proxy execution](#proxy-execution).
 
 5. **Always-on threshold:** Should there be a heuristic that automatically promotes a
    frequently-discovered tool to eager loading (e.g. seen in last N turns), or is that always

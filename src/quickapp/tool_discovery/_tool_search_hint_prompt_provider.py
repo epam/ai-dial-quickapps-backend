@@ -3,8 +3,6 @@ from injector import inject
 from quickapp.common.abstract.base_prompt_provider import PromptPartProvider
 from quickapp.common.deferred_tool_types import DeferredToolsetSummary
 from quickapp.common.tool_names import INTERNAL_TOOL_SEARCH_TOOL_NAME
-from quickapp.config.application import ApplicationConfig
-from quickapp.config.tool_discovery import proxy_execution_enabled
 from quickapp.tool_discovery._tool_configs import PROXY_CALL_RULE
 from quickapp.tool_discovery._toolset_summary_format import format_toolset_summaries
 
@@ -22,15 +20,9 @@ class _ToolSearchHintPromptProvider(PromptPartProvider):
     the toolsets currently withheld from the initial payload (name, tool count, description).
     """
 
-    def __init__(
-        self, toolset_summaries: list[DeferredToolsetSummary], config: ApplicationConfig
-    ) -> None:
+    def __init__(self, toolset_summaries: list[DeferredToolsetSummary]) -> None:
         self.__toolset_summaries = toolset_summaries
-        self.__hint = (
-            f"{_TOOL_SEARCH_HINT}\n{PROXY_CALL_RULE}"
-            if proxy_execution_enabled(config.orchestrator.tool_discovery)
-            else _TOOL_SEARCH_HINT
-        )
+        self.__hint = f"{_TOOL_SEARCH_HINT}\n{PROXY_CALL_RULE}"
 
     async def get_prompt_part(self) -> str:
         summaries = self.__toolset_summaries

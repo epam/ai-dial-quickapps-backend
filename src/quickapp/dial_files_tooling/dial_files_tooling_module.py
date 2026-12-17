@@ -90,7 +90,7 @@ class DialFilesToolingModule(Module):
     # on. Offloading it into a DIAL-file pointer would strip that inventory from
     # the tool result the model actually sees.
     #
-    # `internal_tool_search` likewise: with `tool_discovery.proxy_execution` its result carries
+    # `internal_tool_search` likewise: its result carries
     # the schemas the model builds its calls from, so a file pointer would leave it guessing.
     _MANDATORY_EXCLUDED_TOOLS = frozenset(
         {
