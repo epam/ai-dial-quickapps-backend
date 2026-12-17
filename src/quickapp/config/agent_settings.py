@@ -18,7 +18,7 @@ class AgentSettings(BaseSettings):
         default=None,
         description=(
             "Default DIAL deployment id used as the orchestrator model when a "
-            "QuickApp manifest omits orchestrator.deployment."
+            "QuickApp manifest sets no orchestrator.deployments."
         ),
         alias="DEFAULT_ORCHESTRATOR_DEPLOYMENT_ID",
     )

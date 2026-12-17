@@ -35,13 +35,16 @@ The project contains predefined configs of application and predefined tools
 ```json
 {
   "orchestrator": {
-    "deployment": {
-      "deployment_id": "gpt-4o-2024-05-13",
-      "parameters": {
-        "temperature": 1.0,
-        "seed": 820288
+    "deployments": [
+      {
+        "deployment_id": "gpt-4o-2024-05-13",
+        "default": true,
+        "parameters": {
+          "temperature": 1.0,
+          "seed": 820288
+        }
       }
-    },
+    ],
     "system_prompt": {
       "type": "custom",
       "variables": {},
@@ -259,7 +262,8 @@ The project contains predefined configs of application and predefined tools
 
 | Field          | Required | Type    | Description                                                                                              | Available Values | Default Value |
 |----------------|----------|---------|----------------------------------------------------------------------------------------------------------|------------------|---------------|
-| deployment     | Yes      | Object  | The DIAL deployment configuration. See [Deployment configuration](#deployment-configuration)             | -                | -             |
+| deployments    | Yes (or the deprecated `deployment`) | Array | The orchestrator models the app can run on, exactly one marked `"default": true`. See [Orchestrator deployments](#orchestrator-deployments) | - | - |
+| deployment     | No       | Object  | **Deprecated, use `deployments`.** A single orchestrator deployment. Cannot be combined with `deployments`; it is treated as a one-entry `deployments` list. See [Deployment configuration](#deployment-configuration) | - | - |
 | system_prompt  | Yes      | Object  | The configuration for the system prompt. See [System prompt configuration](#system-prompt-configuration) | -                | -             |
 | max_iterations | No       | Integer | The max count of orchestrator(agent) operations                                                            | Integer          | 15            |
 | attachment_strategy | No  | Object  | How the orchestrator receives request-scoped attachments. See [Attachment strategy](#attachment-strategy-configuration) | - | `null` |
@@ -277,13 +281,49 @@ path (USER `image/*` still passes through; other MIMEs appear as XML metadata on
 ```json
 {
   "orchestrator": {
-    "deployment": { "deployment_id": "gpt-4o" },
+    "deployments": [{ "deployment_id": "gpt-4o", "default": true }],
     "attachment_strategy": { "type": "lazy_on_demand" }
   }
 }
 ```
 
 See [docs/agent.md — Orchestrator attachment strategies](./agent.md#orchestrator-attachment-strategies).
+
+#### Orchestrator deployments
+
+`orchestrator.deployments` lists the models the app can run on. Every entry is a
+[Deployment configuration](#deployment-configuration) plus:
+
+| Field          | Required | Type    | Description                                                                                                                   | Default |
+|----------------|----------|---------|-------------------------------------------------------------------------------------------------------------------------------|---------|
+| `default`      | No\*     | Boolean | Marks the model used when a request does not pick one. Exactly one entry must be the default; a single-entry list may omit it. | `false` |
+| `display_name` | No       | String  | Label in the model picker. Falls back to the deployment's display name in DIAL Core, then its id. Unique across entries.      | `null`  |
+
+```json
+{
+  "orchestrator": {
+    "deployments": [
+      { "deployment_id": "gpt-4o", "default": true, "parameters": { "temperature": 0.2 } },
+      { "deployment_id": "claude-sonnet-5-5", "display_name": "Claude Sonnet",
+        "parameters": { "temperature": 0.7, "max_tokens": 8000 } }
+    ]
+  }
+}
+```
+
+- **Parameters are per entry.** Nothing is inherited from another entry: an entry that omits a parameter gets the
+  model's own default, and a parameter configured for one model is never sent to another.
+- **Model picker.** With more than one entry the app's `/configuration` schema advertises an `orchestrator_model`
+  property (`oneOf` of `const`/`title`, defaulting to the default entry), omitting non-default models the user cannot access. Chat
+  sends the pick as `custom_fields.configuration.orchestrator_model`. A single-entry app advertises nothing.
+- **Invalid picks are rejected** with an error naming the value when the model is not listed (streaming clients receive it as an error event). A listed model the user
+  cannot access is refused by DIAL Core on the model call. Without a pick the default is used. An app called as a tool uses its default unless the caller sets
+  `orchestrator_model` in the tool's configuration parameters.
+- **Validation at load.** The manifest is rejected for an empty list, no default, several defaults, a duplicate
+  `deployment_id` or `display_name`, or both `deployment` and `deployments` set.
+- **Migration.** Move the `deployment` object into `deployments` and add `"default": true`.
+
+See [docs/agent.md — Orchestrator model selection](./docs/agent.md#orchestrator-model-selection).
 
 #### Deployment configuration
 
@@ -409,7 +449,7 @@ Every strategy also accepts `top_k` (default `10`, maximum tools returned) and `
 ```json
 {
   "orchestrator": {
-    "deployment": { "name": "gpt-4o" },
+    "deployments": [{ "deployment_id": "gpt-4o", "default": true }],
     "tool_discovery": {
       "enabled": true,
       "service_model": "gpt-4o-mini",
@@ -1909,7 +1949,8 @@ behave the same. Use `true` only for apps that make no sense outside a project.
 | `DIAL_URL`                                 | —                                                               | Yes      | URL of the DIAL Core API                                                                                     |
 | `DIAL_API_VERSION`                         | `2025-01-01-preview`                                            | No       | API version for DIAL Core API                                                                                |
 | `APP_SCHEMA_ID`                            | `https://mydial.epam.com/custom_application_schemas/quickapps2` | No       | Full application type schema `$id` emitted in the generated app schema. When unset, the built-in default is used. |
-| `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS`   | `120.0`                                                         | No       | Wall-clock timeout (seconds) waiting for the user to complete interactive sign-in when an MCP toolset returns 401 / an external-service sign-in challenge. See [docs/agent.md](./agent.md) (Interactive login). |
+| `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`      | `120.0`                                                         | No       | Wall-clock timeout (seconds) waiting for the user's answer to a client-channel question: interactive sign-in when an MCP toolset returns 401 / an external-service sign-in challenge, and the consent to the app's access to the user's data when Core answers `403 resource_consent_required`. See [docs/agent.md](./docs/agent.md) (Interactive login, Consent to the user's data). |
+| `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS`   | —                                                               | No       | **Deprecated**, use `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`. Still read when the new variable is unset (a deprecation warning is logged at startup); the new one wins when both are set. |
 | **Background hooks**                       |                                                                 |          |                                                                                                              |
 | `BACKGROUND_HOOKS_MAX_CONCURRENT`          | `50`                                                            | No       | Maximum `execution: background` hooks running at once in one process. A hook over the limit is rejected: logged at ERROR level and shown to the user as a failed stage. See [docs/hooks.md](docs/hooks.md#background-hooks). |
 | `BACKGROUND_HOOKS_WARN_THRESHOLD`          | `40`                                                            | No       | Running background hooks above which each newly started hook is logged with a warning. Must be below `BACKGROUND_HOOKS_MAX_CONCURRENT`. |
@@ -1927,9 +1968,9 @@ behave the same. Use `true` only for apps that make no sense outside a project.
 | `LOG_PAYLOADS_MAX_LENGTH`                  | `2000`                                                          | No       | Per-field character cap applied to each payload value when `LOG_PAYLOADS=true`; longer values are truncated. Inert when `LOG_PAYLOADS=false`. |
 | **Agent**                                  |                                                                 |          |                                                                                                              |
 | `DEFAULT_AGENT_MAX_ITERATIONS`             | `15`                                                            | No       | Maximum number of orchestrator iterations per turn                                                           |
-| `DEFAULT_ORCHESTRATOR_DEPLOYMENT_ID`       | —                                                               | No       | Default DIAL deployment id used as the orchestrator model when a QuickApp manifest omits `orchestrator.deployment`. When unset, every manifest must set `orchestrator.deployment`. Also surfaces as the JSON-schema `default` for that field so DIAL Core can pre-fill new manifests. Apps can override per-app. |
-| `SHOW_USAGE_STATISTICS`                    | `false`                                                         | No       | Show a "Usage Statistics" stage (a row per model with tokens and cost, including models used by nested apps) and request usage from deployment tools |
-| `SHOW_EXECUTION_TIME_STAGE`                | `false`                                                         | No       | Show execution time stage in the UI                                                                          |
+| `DEFAULT_ORCHESTRATOR_DEPLOYMENT_ID`       | —                                                               | No       | Default DIAL deployment id used as the orchestrator model when a QuickApp manifest sets neither `orchestrator.deployments` nor the deprecated `orchestrator.deployment` (it becomes a single default entry). When unset, every manifest must set one of them. Also surfaces as the JSON-schema `default` of `orchestrator.deployments` so DIAL Core can pre-fill new manifests. Apps can override per-app. |
+| `SHOW_USAGE_STATISTICS`                    | `false`                                                         | No       | Show a "Usage Statistics" stage (a row per model with tokens and cost, including models used by nested apps) and request usage from deployment tools. **For non-production environments only.** |
+| `SHOW_EXECUTION_TIME_STAGE`                | `false`                                                         | No       | Show execution time stage in the UI. **For non-production environments only.**                               |
 | `ALLOW_OVERRIDE_SYSTEM_MESSAGE`            | `false`                                                         | No       | Security switch (deployment-wide; apps cannot opt out once enabled). When `false` (default), a request whose `system` message has text is rejected with HTTP 400 so the client knows the application uses its own configured system prompt. When `true`, the inbound system message replaces only the configured prompt; other injected parts (skills, MCP resources, etc.) are still appended. |
 | `PROMPT_CACHE_BREAKPOINTS_ENABLED`         | `true`                                                          | No       | Mark the orchestrator's system message, last message and last function tool with prompt-cache breakpoints (`custom_fields.cache_breakpoint`) when the orchestrator deployment advertises `features.cache` (Core `cacheSupported`). Caches the tool definitions, the system prompt and the conversation history on Claude deployments; no effect elsewhere. Set `false` to stop sending them. See [Prompt caching](docs/agent.md#prompt-caching). |
 | **Python Interpreter**                     |                                                                 |          |                                                                                                              |

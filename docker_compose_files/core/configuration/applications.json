@@ -9,9 +9,12 @@
       ],
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "deployment_id": "error-injection-model"
-          },
+          "deployments": [
+            {
+              "deployment_id": "error-injection-model",
+              "default": true
+            }
+          ],
           "system_prompt": {
             "type": "custom",
             "variables": {},
@@ -49,12 +52,15 @@
       "applicationTypeSchemaId": "https://mydial.epam.com/custom_application_schemas/quickapps2",
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "deployment_id": "gpt-5-2025-08-07",
-            "parameters": {
-              "temperature": 1.0
+          "deployments": [
+            {
+              "deployment_id": "gpt-5-2025-08-07",
+              "parameters": {
+                "temperature": 1.0
+              },
+              "default": true
             }
-          },
+          ],
           "system_prompt": {
             "type": "custom",
             "variables": {},
@@ -128,9 +134,12 @@
       ],
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "deployment_id": "gpt-4.1-2025-04-14"
-          },
+          "deployments": [
+            {
+              "deployment_id": "gpt-4.1-2025-04-14",
+              "default": true
+            }
+          ],
           "system_prompt": {
             "type": "custom",
             "variables": {},
@@ -179,9 +188,12 @@
       ],
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "deployment_id": "gpt-4.1-2025-04-14"
-          },
+          "deployments": [
+            {
+              "deployment_id": "gpt-4.1-2025-04-14",
+              "default": true
+            }
+          ],
           "system_prompt": {
             "type": "custom",
             "variables": {},
@@ -273,9 +285,12 @@
       ],
       "applicationProperties": {
         "orchestrator": {
-          "deployment": {
-            "deployment_id": "anthropic.claude-sonnet-4-6"
-          },
+          "deployments": [
+            {
+              "deployment_id": "anthropic.claude-sonnet-4-6",
+              "default": true
+            }
+          ],
           "system_prompt": {
             "type": "custom",
             "variables": {},

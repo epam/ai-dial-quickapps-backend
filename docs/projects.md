@@ -79,9 +79,15 @@ denied; the app has no permission for it"). It goes through the tool's fallback 
 
 | Symptom | Likely cause |
 |---|---|
-| 403 `project_access_denied`: "An administrator must approve the app's access to projects (resource dependencies)." | The app has no approved resource dependency on `projects/{current-user}/` (missing, revoked, or a shared project). An admin declares and approves it: [CONFIGURATION — Projects](../CONFIGURATION.md#projects) |
+| 403 `project_access_denied`: "The app has no access to your projects. Send the request again and allow access, or ask an administrator to approve it." | The user declined (or did not answer) the consent question, or the app has no approved resource dependency on `projects/{current-user}/` (missing, revoked, or a shared project). An admin declares and approves it: [CONFIGURATION — Projects](../CONFIGURATION.md#projects) |
 | 404 `project_not_found`: "The project was not found. It may have been deleted or renamed." | The project in `x-project-id` no longer exists under that name |
 | The agent ignores the project instructions or files | `ENABLE_PREVIEW_FEATURES` is off, or the request has no `x-project-id` header (a malformed header is ignored with a WARNING log) |
 | The agent can't find the context files | The app has no DIAL files tool that lists or reads files (`features.dial_files.enabled_tools`) |
 | Initialization issues: "PROJECT.md could not be loaded" | `PROJECT.md` is over the file-loading size limit, or Core returned an error for it (WARNING log) |
 | Something else fails only in project chats (shared projects, deployments, attachments after a rename, ...) | Check [Known issues](#known-issues) |
+
+### Testing
+
+| Suite | Runs | Covers |
+|---|---|---|
+| `src/tests/integration_tests/test_projects.py` | with the other integration tests (`make integration_test MODEL=...`): in-process, static key; skipped when Core has no v2 project API | instructions, `context/` read, a file written in chat 1 found in chat 2 under `artifacts/`, no header, an MCP file output in `artifacts/` |
