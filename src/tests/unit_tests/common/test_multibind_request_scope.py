@@ -81,7 +81,11 @@ def test_each_contributor_is_cached_separately():
 
 
 def test_plain_request_scope_on_a_multiprovider_fails():
-    """Why ``multibind_request_scope`` exists; drop it once ``request_scope`` works here."""
+    """Why ``multibind_request_scope`` exists; drop it once ``request_scope`` works here.
+
+    Pins https://github.com/matyasrichter/fastapi-injector/issues/50: once that is fixed this test
+    fails, and ``multibind_request_scope`` can be replaced with ``request_scope``.
+    """
 
     class _ItemsModule(Module):
         @multiprovider
