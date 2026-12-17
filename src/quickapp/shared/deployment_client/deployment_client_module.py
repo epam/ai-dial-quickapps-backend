@@ -4,6 +4,7 @@ from openai.lib.azure import AsyncAzureOpenAI
 from quickapp.common import DEPLOYMENT_AZURE_CLIENT, DIAL_API_KEY, DIAL_BEARER, ForwardedHeaders
 from quickapp.common.dial_settings import DialSettings
 from quickapp.common.tool_timeout_utils import build_async_dial_timeout
+from quickapp.dial_core_services.core_http_pool import CoreHttpPool
 from quickapp.shared.config_resolvers.tool_timeout_resolver import ToolTimeoutResolver
 
 
@@ -22,6 +23,7 @@ class DeploymentClientModule(Module):
         forwarded_headers: ForwardedHeaders,
         timeout_resolver: ToolTimeoutResolver,
         bearer: DIAL_BEARER,
+        core_http_pool: CoreHttpPool,
     ) -> DEPLOYMENT_AZURE_CLIENT:
         headers = dict(forwarded_headers or {})
 
@@ -34,4 +36,5 @@ class DeploymentClientModule(Module):
             api_version=dial_settings.api_version,
             default_headers=headers,
             timeout=build_async_dial_timeout(timeout_resolver.resolve()),
+            http_client=core_http_pool.openai_http_client(),
         )

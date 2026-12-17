@@ -5,6 +5,7 @@ from injector import Binder, Module, multiprovider, provider, singleton
 
 from quickapp.common.abstract.folder_listing_provider import FolderListingProvider
 from quickapp.common.abstract.response_recovery import ResponseRecovery
+from quickapp.common.base_finalizer import BaseFinalizer
 from quickapp.common.project_context import PROJECT_CONTEXT
 from quickapp.dial_core_services._client_channel_settings import ClientChannelSettings
 from quickapp.dial_core_services._folder_listing_provider import DialFolderListingProvider
@@ -12,6 +13,7 @@ from quickapp.dial_core_services._resource_consent_recovery import ResourceConse
 from quickapp.dial_core_services.attachment_service import AttachmentService
 from quickapp.dial_core_services.client_channel_questions import ClientChannelQuestions
 from quickapp.dial_core_services.client_channel_service import ClientChannelService
+from quickapp.dial_core_services.core_http_pool import CoreHttpPool, CoreHttpPoolShutdown
 from quickapp.dial_core_services.deployment_names_service import DeploymentNamesCoreService
 from quickapp.dial_core_services.dial_file_promoter import DialFilePromoter
 from quickapp.dial_core_services.dial_file_service import DialFileService
@@ -37,6 +39,7 @@ class DialCoreServicesModule(Module):
         binder.bind(DialFileService, DialFileService, scope=request_scope)
         binder.bind(DialFilePromoter, DialFilePromoter, scope=request_scope)
         binder.bind(DialPromptLoader, DialPromptLoader, scope=request_scope)
+        binder.bind(CoreHttpPool, CoreHttpPool, scope=singleton)
         binder.bind(ClientChannelSettings, ClientChannelSettings, scope=singleton)
         binder.bind(ClientChannelService, ClientChannelService, scope=request_scope)
         binder.bind(ClientChannelQuestions, ClientChannelQuestions, scope=request_scope)
@@ -53,6 +56,10 @@ class DialCoreServicesModule(Module):
     ) -> list[ResponseRecovery]:
         """The Core refusals the app's ``AsyncDial`` recovers from, in the order they are tried."""
         return [consent]
+
+    @multiprovider
+    def __provide_finalizers(self, shutdown: CoreHttpPoolShutdown) -> list[BaseFinalizer]:
+        return [shutdown]
 
     @provider
     @request_scope

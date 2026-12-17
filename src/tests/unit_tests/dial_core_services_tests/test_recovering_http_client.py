@@ -216,6 +216,7 @@ def test_dial_http_client_shares_the_tool_timeout():
         bearer_token=None,
         timeout=timeout,
         recoveries=[_Recovery(RecoveryDecision.REPEAT)],
+        transport=None,
     )
 
     dial = AsyncDial(
@@ -239,6 +240,7 @@ async def test_given_up_refusal_reaches_aidial_client_as_a_dial_exception_with_t
         bearer_token=None,
         timeout=timeout,
         recoveries=[],
+        transport=None,
     )
     # Swap in the same client class bound to a test transport.
     http_client._internal_http_client = _client(core, _Recovery(RecoveryDecision.GIVE_UP))
