@@ -66,10 +66,9 @@ EXECUTE_DEFERRED_TOOL_CONFIG = InternalTool(
         function=OpenAiToolFunction(
             name=INTERNAL_EXECUTE_DEFERRED_TOOL_NAME,
             description=(
-                f"Call a tool found by {INTERNAL_TOOL_SEARCH_TOOL_NAME}. Only tools returned by "
-                f"{INTERNAL_TOOL_SEARCH_TOOL_NAME} can be called, and only through this tool: "
-                "pass the tool's name and its arguments exactly as its returned schema defines "
-                "them. The result is the tool's own result."
+                f"Call a tool found by {INTERNAL_TOOL_SEARCH_TOOL_NAME}. Tools found that way are "
+                "called only through this tool: pass the tool's name and its arguments exactly as "
+                "its returned schema defines them. The result is the tool's own result."
             ),
             parameters=OpenAiToolFunctionParameters(
                 type=JsonTypeEnum.object,

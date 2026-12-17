@@ -1217,3 +1217,42 @@ class TestFormValueFromCurrentMessageOnly:
         tool = _build_tool_with_propagation(messages)
 
         assert tool._form_value_for_this_tool(tool.tool_config) is None
+
+
+def _make_proxied_tool_call(
+    tool_call_id: str, name: str, query: str, session_id: str | None = None
+) -> ToolCall:
+    inner: dict[str, Any] = {"query": query}
+    if session_id is not None:
+        inner["session_id"] = session_id
+    return ToolCall(
+        id=tool_call_id,
+        type="function",
+        function=FunctionCall(
+            name="internal_execute_deferred_tool",
+            arguments=json.dumps({"name": name, "arguments": inner}),
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_extract_finds_calls_made_through_the_deferred_tool_proxy():
+    """A proxied first call (anchor) and follow-up (session_id nested in the arguments) form one session."""
+    messages: list[Message] = [
+        Message(role=Role.USER, content=StrictStr("Start")),
+        _make_assistant_with_tool_calls([_make_proxied_tool_call("tc1", "my_tool", "step 1")]),
+        _make_tool_result("tc1", "answer 1"),
+        _make_assistant_with_tool_calls(
+            [
+                _make_proxied_tool_call("tc2", "my_tool", "step 2", session_id="tc1"),
+                _make_proxied_tool_call("tc3", "other_tool", "unrelated"),
+            ]
+        ),
+        _make_tool_result("tc2", "answer 2"),
+        _make_tool_result("tc3", "other"),
+    ]
+
+    tool = _build_tool(messages)
+    history = await tool._extract_tool_history("my_tool", session_id="tc1")
+
+    assert [m["content"] for m in history] == ["step 1", "answer 1", "step 2", "answer 2"]

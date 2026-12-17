@@ -123,10 +123,8 @@ class TestProxyCall:
         assert "malformed" in results[0].content
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "name", ["eager_tool", "no_such_tool", INTERNAL_EXECUTE_DEFERRED_TOOL_NAME]
-    )
-    async def test_only_deferred_tools_can_be_called_through_the_proxy(self, name):
+    @pytest.mark.parametrize("name", ["eager_tool", INTERNAL_EXECUTE_DEFERRED_TOOL_NAME])
+    async def test_a_tool_from_the_models_own_list_is_redirected_to_a_direct_call(self, name):
         executor, deferred, eager = _executor()
 
         results = await executor.execute([_proxy_call({"name": name, "arguments": {}})])
@@ -134,7 +132,44 @@ class TestProxyCall:
         deferred.arun.assert_not_awaited()
         eager.arun.assert_not_awaited()
         assert results[0].is_error is True
-        assert "cannot be called through" in results[0].content
+        assert "Call it directly" in results[0].content
+        assert "internal_tool_search" not in results[0].content
+
+    @pytest.mark.asyncio
+    async def test_a_tool_that_no_longer_exists_is_not_found_by_name(self):
+        executor, deferred, eager = _executor()
+
+        results = await executor.execute([_proxy_call({"name": "no_such_tool", "arguments": {}})])
+
+        deferred.arun.assert_not_awaited()
+        eager.arun.assert_not_awaited()
+        assert results[0].is_error is True
+        assert "may have been removed" in results[0].content
+        assert "Do not guess tool names" in results[0].content
+
+    @pytest.mark.asyncio
+    async def test_a_model_hidden_tool_is_not_available_through_the_proxy(self):
+        hidden = make_tool_double(
+            "hidden_tool", ToolCallResult(content="x", content_type="text/plain")
+        )
+        executor = ToolExecutor(
+            tools=[
+                make_tool_double(
+                    INTERNAL_EXECUTE_DEFERRED_TOOL_NAME,
+                    ToolCallResult(content="never", content_type="text/plain"),
+                )
+            ],
+            model_hidden_tools=[hidden],
+            enrichers=[],
+            perf_timer=MagicMock(),
+            processors=[],
+            deferred_tool_names=[],
+        )
+
+        results = await executor.execute([_proxy_call({"name": "hidden_tool", "arguments": {}})])
+
+        hidden.arun.assert_not_awaited()
+        assert "not available to you" in results[0].content
 
 
 class TestDirectCalls:

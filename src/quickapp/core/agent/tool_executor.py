@@ -18,6 +18,7 @@ from quickapp.common.deferred_tool_types import DeferredToolName
 from quickapp.common.model_hidden_tool import ModelHiddenTool
 from quickapp.common.payload_logging import log_payload
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
+from quickapp.common.proxy_tool_call import parse_proxy_arguments
 from quickapp.common.tool_fallback.processor import FallbackProcessor
 from quickapp.common.tool_names import (
     INTERNAL_EXECUTE_DEFERRED_TOOL_NAME,
@@ -75,13 +76,22 @@ _MALFORMED_PROXY_CALL = _Rejection(
 )
 _NOT_PROXYABLE = _Rejection(
     instructions=(
-        "'{name}' is not a tool that can be called through "
-        f"'{INTERNAL_EXECUTE_DEFERRED_TOOL_NAME}'. Call tools from your own tool list "
-        f"directly; for any other tool, find its exact name with '{INTERNAL_TOOL_SEARCH_TOOL_NAME}'."
+        "'{name}' is in your own tool list, so it cannot be called through "
+        f"'{INTERNAL_EXECUTE_DEFERRED_TOOL_NAME}'. Call it directly."
     ),
     error="Tool '{name}' cannot be called through the deferred tool proxy.",
     log_level=logging.WARNING,
-    log_message="Model asked the proxy to call non-deferred or unknown tool(s) %s",
+    log_message="Model asked the proxy to call non-deferred tool(s) %s",
+)
+_UNKNOWN_PROXY_TARGET = _Rejection(
+    instructions=(
+        "The tool '{name}' is not available; it may have been removed. Do not guess tool names. "
+        f"If you still need that capability, call '{INTERNAL_TOOL_SEARCH_TOOL_NAME}' with a "
+        "description of it; otherwise continue without it."
+    ),
+    error="Tool '{name}' is not available through the deferred tool proxy.",
+    log_level=logging.WARNING,
+    log_message="Model asked the proxy to call unavailable tool(s) %s",
 )
 
 
@@ -142,12 +152,14 @@ class ToolExecutor:
     def __unwrap_proxy_call(
         self, tc: AccumulatedToolCall
     ) -> tuple[AccumulatedToolCall, _Rejection | None]:
-        unwrapped = _unwrap_proxy_arguments(tc.arguments)
+        unwrapped = parse_proxy_arguments(tc.arguments)
         if unwrapped is None:
             return tc, _MALFORMED_PROXY_CALL
         name, arguments = unwrapped
         real = AccumulatedToolCall.of(tc.id, name, json.dumps(arguments))
-        if name not in self.__deferred_names or name not in self.__tools:
+        if name not in self.__tools:
+            return real, _HIDDEN if name in self.__model_hidden_names else _UNKNOWN_PROXY_TARGET
+        if name not in self.__deferred_names:
             return real, _NOT_PROXYABLE
         return real, None
 
@@ -202,27 +214,3 @@ class ToolExecutor:
             if name:
                 tool_dict[name] = tool
         return tool_dict
-
-
-def _unwrap_proxy_arguments(raw: str) -> tuple[str, dict[str, object]] | None:
-    """`(name, arguments)` of a `internal_execute_deferred_tool` call, None when malformed.
-
-    The arguments may arrive as an object or, as some models send nested objects, as a string
-    holding a JSON object.
-    """
-    try:
-        payload = json.loads(raw)
-    except ValueError:
-        return None
-    if not isinstance(payload, dict):
-        return None
-    name = payload.get("name")
-    arguments = payload.get("arguments", {})
-    if isinstance(arguments, str):
-        try:
-            arguments = json.loads(arguments)
-        except ValueError:
-            return None
-    if not isinstance(name, str) or not name or not isinstance(arguments, dict):
-        return None
-    return name, arguments

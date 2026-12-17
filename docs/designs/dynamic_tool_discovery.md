@@ -279,7 +279,7 @@ registry, connect only when the model requests a server's capabilities. Requires
 
 ---
 
-### Option 6 — `DeferredToolsContext` + anonymous agent search + lazy schema injection (Recommended, chosen)
+### Option 6 — `DeferredToolsContext` + anonymous agent search + proxy execution (Recommended, chosen)
 
 **Mechanism:**
 At request time, toolset initializers (MCP, REST, and internal) split their output between the
@@ -337,7 +337,7 @@ Toolsets with `deferred: false`, or that fall below the tool-count threshold, st
 meta-tool injected by `AgentModule`. Deferred tools are **absent**.
 
 ```
-payload["tools"] = [tool_search, ...eager tools from RequestContext]
+payload["tools"] = [tool_search, internal_execute_deferred_tool, ...eager tools from RequestContext]
 payload["messages"] = full conversation history
 ```
 
@@ -449,21 +449,28 @@ request (#829). Provider tool-count limits (e.g. 128) also cap how many tools ca
 Tool discovery therefore keeps the model's `tools` identical on every request:
 
 - The model sees the eager tools, `internal_tool_search` and `internal_execute_deferred_tool(name, arguments)`.
-- `internal_tool_search` returns the matches as `[{name, description, parameters}]` and adds nothing to
+- `internal_tool_search` returns the matches as `[{name, description, parameters}]`, adds nothing
   to the tools list and stores no state. The search stage shows tool names only.
 - `ToolExecutor` replaces a call to `internal_execute_deferred_tool` with the call it wraps, under the same
   tool-call id, so the wrapped tool gets its own stage, argument transformers, enrichers and result processors
   and they see its real name. The proxy tool class (`_ExecuteDeferredTool`) only declares the schema and never
   runs; it also opts out of the streaming stage (`should_suppress_info_stage`), so the only stage a proxied call
   shows is the wrapped tool's own. `arguments` may be a JSON object or a string holding one.
-- Rejected with an instruction to retry: a malformed proxy call, a proxy call naming a tool that is not deferred
-  or does not exist, and a direct call to a deferred tool (it must go through the proxy).
+- Rejected with an instruction to retry: a malformed proxy call, a proxy call naming a tool from the model's own
+  list (it must be called directly), a proxy call naming a tool that no longer exists (do not guess names; search
+  by capability or continue without it), and a direct call to a deferred tool (it must go through the proxy).
+- The history keeps the call the model made, so a proxied call is stored as `internal_execute_deferred_tool` with
+  the real call nested in its arguments. Code that looks earlier calls up by tool name (form values, resumable
+  `conversation_mode` sessions, `on_completion` hooks, the lazy-on-demand attachment policies) reads them through
+  `common/proxy_tool_call.effective_tool_call`.
 - The tool-search result is always excluded from result offload, because a file pointer would hide the schemas.
   The default 80 000-character result limit still applies; its error tells the model to narrow the query.
 
 Trade-offs: the provider no longer type-checks the arguments (the model writes them from the schema in the
 tool result), and a wrong call returns the tool's own error without the schema being sent again. On later turns the
-schema has to still be in the replayed history. A live probe with nested-object parameters passed on Claude
+schema has to still be in the replayed history. A proxy call is not checked against earlier
+`internal_tool_search` results: any configured, access-filtered deferred tool can be called by name, and a guessed
+call returns the tool's own error. A live probe with nested-object parameters passed on Claude
 Opus 4.6 / Sonnet 5.5, GPT 5.5 / 5.6 and Gemini 3 Flash / 2.5 Pro.
 
 #### Flow diagram
@@ -586,8 +593,8 @@ with ~20-token descriptions each, this is ~4 K tokens regardless of how long the
   no orchestrator logic needed to decide what to defer.
 - Anonymous agent isolates search cost from main conversation tokens; scales with catalog size,
   not conversation length.
-- Native schema injection means the main LLM calls discovered tools with proper structured
-  arguments from the iteration after discovery.
+- The tools list never changes within a conversation, so prompt caching and Claude thinking-block signatures
+  stay valid, and provider tool-count limits do not cap discovery.
 - Opt-out: `deferred: true` by default; threshold guard prevents regression for small toolsets.
   Set `deferred: false` on a toolset to keep it always-eager.
 - `AnonymousAgent` is a reusable module independent of tool discovery.
@@ -597,7 +604,7 @@ with ~20-token descriptions each, this is ~4 K tokens regardless of how long the
 **Cons:**
 - +1 orchestrator iteration before first native use of a deferred tool.
 - `AnonymousAgent` introduces a new code path for isolated completions.
-- The loaded set only grows during a conversation, so the tools block grows with it.
+- The provider does not validate the arguments of a discovered tool; the model writes them from the schema in the search result.
 - Search quality depends on service model and catalog description quality.
 
 ---
@@ -607,8 +614,8 @@ with ~20-token descriptions each, this is ~4 K tokens regardless of how long the
 | | Option 1 | Option 2 | Option 3 | Option 4 | Option 5 | **Option 6** |
 |---|---|---|---|---|---|---|
 | Model-agnostic | Yes | Yes | Yes | No (Anthropic 4.5+) | Yes | **Yes** |
-| Orchestrator changes | None | None | Significant | Medium | Medium | **None** (as built; state persistence lives in `tool_discovery/`) |
-| Native schema on discovered tool call | No | No | Yes | Yes | Depends | **Yes** |
+| Orchestrator changes | None | None | Significant | Medium | Medium | **None** |
+| Native schema on discovered tool call | No | No | Yes | Yes | Depends | **No** |
 | Full name-space visible upfront | No | Yes | No | No | No | **No** |
 | Prompt cache preserved | — | — | — | Yes (by design) | — | **Partial** ¹ |
 | Per-tool granularity | Toolset | Toolset | Toolset | Per-tool | Per-tool | **Toolset** |

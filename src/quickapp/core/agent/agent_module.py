@@ -36,19 +36,11 @@ from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT
 from quickapp.config.tool_result_limit import ToolResultLimitSettings
 from quickapp.config.tools.base import (
     BaseOpenAITool,
-    ConfigurableSchemaArray,
-    ConfigurableSchemaSimpleType,
-    JsonSchemaSimpleType,
-    JsonTypeEnum,
     OpenAiToolConfig,
     remove_const_schema_params,
     to_llm_tool_dict,
 )
-from quickapp.config.tools.deployment import DialDeploymentTool
-from quickapp.config.tools.display.paramenter import (
-    FormattedParameterConfig,
-    ParameterDisplayConfig,
-)
+from quickapp.config.tools.deployment import DialDeploymentTool, append_default_deployment_params
 from quickapp.core.agent._attachment_filter import _AttachmentFilter
 from quickapp.core.agent._chat_completion_config_builder import _ChatCompletionConfigBuilder
 from quickapp.core.agent._dial_system_prompt_initializer import _DialSystemPromptInitializer
@@ -72,21 +64,6 @@ from quickapp.core.agent.orchestrator_deployment_cache_service import (
     OrchestratorDeploymentCacheService,
 )
 from quickapp.core.application._request_context import _RequestContext
-
-DEFAULT_QUERY_PARAM = ConfigurableSchemaSimpleType(
-    type=JsonTypeEnum.string,
-    description="Query prompt to the tool",
-    display=ParameterDisplayConfig(
-        stage=FormattedParameterConfig(show_value_in_stage_title=True, name="**Prompt:** ")
-    ),
-)
-
-DEFAULT_ATTACHMENT_URLS_PARAM = ConfigurableSchemaArray(
-    type=JsonTypeEnum.array,
-    description="A list of full URLs for each attachment related to the tool call. Each item is a reference, never inline content: a DIAL file or resource path or an external `https://` URL. Personal file storage uses `files/bucket/foo.pdf`; composite resources include `projects/bucket/My%20Project/files/context/foo.pdf` and `skills/bucket/my-skill/files/reference.md`. These are examples, not a naming rule for all resources. Preserve the supplied resource path verbatim when adding `file:url::`; never change its root or prepend `files/`. Support for a resource type depends on the tool and receiving deployment. Inline forms (`file:data::`, `file:base64::`, `file:text::`, a literal `data:` URI) are not accepted and will be rejected. *Always provide a list*, even if there is only one attachment. Do not provide a single string; use a list with one element instead. If there are no attachments, provide an empty list.",
-    items=JsonSchemaSimpleType(type=JsonTypeEnum.string),
-    display=ParameterDisplayConfig(stage=FormattedParameterConfig(name="**Files:** ")),
-)
 
 
 class AgentModule(Module):
@@ -215,7 +192,7 @@ class AgentModule(Module):
                     continue
                 open_ai_tool = remove_const_schema_params(open_ai_tool)
                 if isinstance(tool.tool_config, DialDeploymentTool):
-                    open_ai_tool = self._append_default_props(open_ai_tool)
+                    open_ai_tool = append_default_deployment_params(open_ai_tool)
                 open_ai_tool = tool.enrich_openai_tool_schema(open_ai_tool)
                 openai_functions.append(to_llm_tool_dict(open_ai_tool))
         for default_tool in static_tools:
@@ -263,16 +240,6 @@ class AgentModule(Module):
         return frozenset(
             t.function.name for t in context.extra_tools if t.function and t.function.name
         )
-
-    @staticmethod
-    def _append_default_props(converted_open_ai_tool: OpenAiToolConfig):
-        if "query" not in converted_open_ai_tool.function.parameters.properties:
-            converted_open_ai_tool.function.parameters.properties["query"] = DEFAULT_QUERY_PARAM
-        if "attachment_urls" not in converted_open_ai_tool.function.parameters.properties:
-            converted_open_ai_tool.function.parameters.properties["attachment_urls"] = (
-                DEFAULT_ATTACHMENT_URLS_PARAM
-            )
-        return converted_open_ai_tool
 
     @multiprovider
     def provide_message_transformers(
