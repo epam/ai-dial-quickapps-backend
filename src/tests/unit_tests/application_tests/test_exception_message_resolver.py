@@ -7,6 +7,7 @@ from aidial_sdk.exceptions import InvalidRequestError as AiDialInvalidRequestErr
 from quickapp.common.error_details import RETRY_SENTENCE
 from quickapp.common.exceptions import (
     FallbackAgentStopException,
+    ModelOutputTruncatedException,
     OrchestratorExceedMaxIterationsException,
     ToolErrorException,
 )
@@ -178,6 +179,9 @@ class TestResolveInternalError:
     def test_orchestrator_exceed_max_iterations(self) -> None:
         e = OrchestratorExceedMaxIterationsException()
         assert "max iterations" in _resolve(e).lower()
+
+    def test_model_output_truncated(self) -> None:
+        assert "max_tokens" in _resolve(ModelOutputTruncatedException())
 
     def test_toolset_not_found_includes_id(self) -> None:
         message = _resolve(ToolsetNotFoundException("my-toolset"))

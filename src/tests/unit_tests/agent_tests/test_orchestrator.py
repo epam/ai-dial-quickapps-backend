@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 
 import openai
 import pytest
+from aidial_sdk.chat_completion import Status
 from aidial_sdk.chat_completion.chunks import ArbitraryChunk
 from aidial_sdk.chat_completion.request import (
     Attachment,
@@ -16,10 +17,12 @@ from aidial_sdk.chat_completion.request import (
 from quickapp.common import DeploymentUsage
 from quickapp.common.chat_completion_recovery import ChatCompletionRecoveryService
 from quickapp.common.chat_completion_stream.tool_call import AccumulatedToolCall
+from quickapp.common.exceptions import ModelOutputTruncatedException
 from quickapp.common.file_reference_pattern import to_file_url_reference
 from quickapp.common.messages_mixin import MessagesMixin
 from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
+from quickapp.common.tool_call_result import IS_ERROR_STATE_KEY
 from quickapp.common.tool_names import INTERNAL_ATTACHMENTS_GET_CONTENT_TOOL_NAME
 from quickapp.core.agent import Orchestrator
 from quickapp.core.agent._suppressed_attachment_registry import SuppressedAttachmentRegistry
@@ -562,6 +565,120 @@ async def test_invoke_tool_calls_returns_no_results_raises_runtime_error():
 
     assert "doesn't return any result" in str(excinfo.value)
     tool_executor.execute.assert_awaited_once()
+
+
+def _cut_off_orchestrator(stream_result: SimpleNamespace):
+    """Orchestrator whose single model call returns ``stream_result`` (finish_reason=length)."""
+    messages_list: list[Message] = []
+    messages_context = Mock()
+    messages_context.append_message = Mock(side_effect=lambda msg: messages_list.append(msg))
+    messages_context.messages = messages_list
+    choice = SpyChoice()
+    stream_handler = Mock(process_stream=AsyncMock(return_value=stream_result))
+    assistant_invoker = Mock(invoke=AsyncMock(return_value="stream"))
+    usage_statistics_service = Mock(process_usage_statistics=AsyncMock())
+    tool_executor = _mock_tool_executor(execute=AsyncMock())
+    state_holder = Mock(get_state=Mock(return_value={}), add_state=Mock())
+    orchestrator = Orchestrator(
+        presentation_settings=SimpleNamespace(show_usage_statistics=True),
+        messages_context=messages_context,
+        choice=choice,
+        state_holder=state_holder,
+        usage_statistics_service=usage_statistics_service,
+        tool_executor=tool_executor,
+        assistant_invoker_provider=Mock(get=Mock(return_value=assistant_invoker)),
+        stream_handler=stream_handler,
+        orchestrator_deployment=SimpleNamespace(deployment_id="test-model"),
+        app_config=SimpleNamespace(
+            orchestrator=SimpleNamespace(
+                max_iterations=5,
+                deployment=SimpleNamespace(deployment_id="test-model"),
+                propagate_stages=True,
+            )
+        ),
+        perf_timer=Mock(),
+        deferred_stage_close_registry=DeferredStageCloseRegistry(),
+        chat_completion_recovery=_recovery_service(messages_context),
+        tool_execution_history_policies=[],
+        tool_names=frozenset(),
+        request_async_close_registry=RequestAsyncCloseRegistry(),
+        suppressed_attachment_registry=SuppressedAttachmentRegistry(),
+        completion_hook_runners=[],
+    )
+    return (
+        orchestrator,
+        messages_list,
+        choice,
+        tool_executor,
+        stream_handler,
+        usage_statistics_service,
+        state_holder,
+    )
+
+
+def _cut_off_result(tool_calls: list[AccumulatedToolCall]) -> SimpleNamespace:
+    return SimpleNamespace(
+        content="partial answer",
+        attachments=[],
+        tool_calls=tool_calls,
+        usage=SimpleNamespace(prompt_tokens=1, completion_tokens=300),
+        state=None,
+        adopted_tool_stages={},
+        finish_reason="length",
+        close_remaining_adopted_tool_stages=Mock(),
+    )
+
+
+@pytest.mark.asyncio
+async def test_cut_off_text_reply_raises_truncated_error():
+    orchestrator, messages, *_ = _cut_off_orchestrator(_cut_off_result(tool_calls=[]))
+
+    with pytest.raises(ModelOutputTruncatedException):
+        await orchestrator.invoke()
+
+    assert messages == []
+
+
+@pytest.mark.parametrize(
+    "arguments, expected, expected_for_model",
+    [
+        (
+            '{"path": "work/content.json", "content": "abc',
+            "the `content` argument of the `write_file`",
+            "the `content` argument of the `write_file` call",
+        ),
+        (
+            '{"path": "work/content.json", "con',
+            "while writing the `write_file`",
+            "the arguments of the `write_file` call",
+        ),
+        ('{"pa', "while writing the `write_file`", "the arguments of the `write_file` call"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_cut_off_tool_call_names_tool_and_argument_without_running_tool(
+    arguments, expected, expected_for_model
+):
+    tool_call = _make_accumulated_tool_call(id="tc-1", name="write_file", arguments=arguments)
+    result = _cut_off_result(tool_calls=[tool_call])
+    stage = Mock()
+    result.adopted_tool_stages = {"tc-1": SimpleNamespace(stage=stage)}
+    orchestrator, messages, _, tool_executor, _, _, state_holder = _cut_off_orchestrator(result)
+
+    with pytest.raises(ModelOutputTruncatedException, match=expected) as error:
+        await orchestrator.invoke()
+
+    tool_executor.execute.assert_not_awaited()
+    stage.append_content.assert_called_once_with(f"> ##### Error:\n{error.value}\n")
+    result.close_remaining_adopted_tool_stages.assert_called_once_with(Status.FAILED)
+    # Recorded as failed so the next turn's history shows the model what happened.
+    assistant, tool = messages
+    assert assistant.tool_calls[0].function.arguments == "{}"
+    assert tool.tool_call_id == "tc-1" and expected_for_model in tool.content
+    assert "Split the content across several smaller calls" in tool.content
+    assert "administrator" not in tool.content
+    assert tool.custom_content.state == {IS_ERROR_STATE_KEY: True}
+    state_holder.add_state.assert_any_call(STATE_KEY_ORCHESTRATOR, {})
 
 
 def _mock_tool_executor(*, execute=None):
