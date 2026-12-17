@@ -35,7 +35,12 @@ from quickapp.common.tool_names import (
     INTERNAL_TIMEAWARENESS_CURRENT_TIMESTAMP_TOOL_NAME,
     INTERNAL_TOOL_SEARCH_TOOL_NAME,
 )
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import (
+    ORCHESTRATOR_DEPLOYMENT,
+    ApplicationConfig,
+    OrchestratorDeploymentConfig,
+)
+from quickapp.config.dial_deployment import DialDeploymentParameters
 from quickapp.config.hooks import HookEvent, ToolCallHookConfig
 from quickapp.config.run_task import RunTaskConfig
 from quickapp.config.starters import ConversationStarter, ConversationStartersConfig
@@ -76,6 +81,7 @@ class _FakeOrchestrator(_FakeRun):
     seen: list[ApplicationConfig] = []
     seen_tools: list[list[str]] = []
     seen_user_locale: list[tuple[str | None, str | None]] = []
+    seen_orchestrator_model: list[str] = []
 
     @inject
     def __init__(
@@ -85,17 +91,20 @@ class _FakeOrchestrator(_FakeRun):
         accept_language: ACCEPT_LANGUAGE,
         timezone_header_value: TIMEZONE_HEADER_VALUE,
         openai_tools: ProviderOf[list[OpenAiToolConfigDict]],
+        orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT,
     ) -> None:
         self._config = config
         self._messages = messages
         self._user_locale = (accept_language, timezone_header_value)
         self._openai_tools = openai_tools
+        self._orchestrator_model = orchestrator_deployment.deployment_id
 
     async def invoke(self) -> None:
         cls = type(self)
         cls.seen.append(self._config)
         cls.seen_tools.append(sorted(t["function"]["name"] for t in self._openai_tools.get()))
         cls.seen_user_locale.append(self._user_locale)
+        cls.seen_orchestrator_model.append(self._orchestrator_model)
         self._messages.append_message(
             Message(role=Role.ASSISTANT, content="42 sources, one answer.")
         )
@@ -107,6 +116,7 @@ def _reset_fake_orchestrator(monkeypatch):
     _FakeOrchestrator.seen = []
     _FakeOrchestrator.seen_tools = []
     _FakeOrchestrator.seen_user_locale = []
+    _FakeOrchestrator.seen_orchestrator_model = []
 
 
 def _test_injector() -> Injector:
@@ -122,13 +132,19 @@ def _test_injector() -> Injector:
     return Injector([*AppFactory.build_di_modules(), overrides])
 
 
-async def _enter_parent_scope(injector: Injector, config: ApplicationConfig) -> _RequestContext:
+async def _enter_parent_scope(
+    injector: Injector,
+    config: ApplicationConfig,
+    orchestrator_deployment: OrchestratorDeploymentConfig | None = None,
+) -> _RequestContext:
     context = injector.get(_RequestContext)
     context.api_key = SecretStr("key")
     context.bearer = None
     context.forwarded_headers = {}
     context.application_config = config
-    context.orchestrator_deployment = config.orchestrator.default_deployment
+    context.orchestrator_deployment = (
+        orchestrator_deployment or config.orchestrator.default_deployment
+    )
     context.messages = [Message(role=Role.USER, content="do the thing")]
     return context
 
@@ -430,6 +446,22 @@ async def test_task_inherits_the_users_language_and_time_zone():
         await injector.get(TaskRunner).run("Find out.", ToolAllowlist(), None)
 
     assert _FakeOrchestrator.seen_user_locale == [("de", "Europe/Berlin")]
+
+
+@pytest.mark.asyncio
+async def test_task_runs_on_the_orchestrator_model_the_parent_picked():
+    config = _parent_config()
+    picked = OrchestratorDeploymentConfig(
+        deployment_id="picked-model", parameters=DialDeploymentParameters()
+    )
+    config.orchestrator.deployments.append(picked)
+    injector = _test_injector()
+    async with injector.get(RequestScopeFactory).create_scope():
+        await _enter_parent_scope(injector, config, picked)
+
+        await injector.get(TaskRunner).run("Find out.", ToolAllowlist(), None)
+
+    assert _FakeOrchestrator.seen_orchestrator_model == ["picked-model"]
 
 
 @pytest.mark.asyncio
