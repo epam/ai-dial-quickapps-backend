@@ -118,6 +118,41 @@ skills) are visible to transformers:
   (default `120.0`; the deprecated `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS` is still read, with a
   warning at startup, when the new one is unset). See `docs/designs/interactive_login.md` for the full
   design.
+- **Consent to the user's data**: when Core refuses a call of the app's `AsyncDial` with
+  `403 resource_consent_required` (the user has not let the app use their files, projects or
+  conversations), the app asks the user through the same client channel (`resource/consent` with the
+  application id Core names in `error.applications[0]`) and, when the user allows, repeats the call once with
+  the same key. The caller (file tools, project preflight, prompt and skill loaders, attachment resolver, …)
+  does not know about it. Any other answer (refused, timeout, error, no `X-DIAL-CLIENT-CHANNEL-ID`, background
+  run) returns Core's original 403, handled as before. A plain 403 (no code) is never asked about. Same
+  timeout as sign-in. See `docs/designs/resource_consent.md`.
+
+  How it is built, in three generic layers:
+  - `RecoveringHttpClient` is the `httpx` client of the app's `AsyncDial`. For a response whose status a
+    `ResponseRecovery` handler declares, it reads the body and asks the handlers in order; the first decision
+    other than `NOT_MINE` wins. `REPEAT` sends the same request once more (at most one repeat per call),
+    `GIVE_UP` returns the original response. `ResourceConsentRecovery` is the handler for consent.
+  - `ClientChannelQuestions.ask_once((method, id), ask)` asks each question at most once per request:
+    concurrent callers share one question, a cancelled caller does not cancel it for the others, and every
+    outcome (a refusal included) is remembered for the rest of the request. A background run neither asks nor
+    leaves an outcome behind.
+  - `ClientChannelService.ask` is the client-channel transport.
+
+  **Adding a new recoverable Core refusal:** implement `ResponseRecovery` (its `statuses` and a `recover` that
+  returns `NOT_MINE` for anything that is not its case), ask the user through `ClientChannelQuestions.ask_once`
+  if needed, and add it to the `list[ResponseRecovery]` multiprovider in `DialCoreServicesModule`. The client
+  and `AppModule` do not change.
+
+#### Known issues
+
+- **An older DIAL Chat leaves the consent question unanswered** until `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`
+  (once per application per request): it skips unknown client-channel methods. Workaround: deploy a Chat that
+  answers `resource/consent` first.
+- **A tool whose per-call timeout is below `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`** is cancelled while the
+  user is still answering (the same applies to MCP sign-in). Other calls waiting for the same question
+  still get the answer. Workaround: a tool timeout above the channel timeout (the default 300 s is).
+- **A request whose body can be sent only once** (a streamed upload) is not repeated after a consent; the
+  caller gets the original 403. `aidial-client` sends bytes or multipart files, which repeat.
 
 ### 6. Error Handling
 
@@ -159,6 +194,8 @@ request did during an incident without raising verbosity or exposing conversatio
 | `Request received` (deployment, message/attachment counts) | `_QuickAppCompletion` |
 | `Request initialized` (tool counts per type, skills, contexts) | `_QuickAppCompletion` |
 | `Client channel question requested` / `resolved` (method, targets, per-target outcome, duration) | `ClientChannelService` |
+| `Response recovery requested` (handler, status, decision) / `Response recovery repeat sent` (handler, repeat status) | `RecoveringHttpClient` |
+| `Resource consent required` (application) | `ResourceConsentRecovery` |
 | `Model call completed` (iteration, deployment, duration, finish, requested tools, token usage) | `Orchestrator` |
 | `Tool call completed` (tool, tool_call_id, duration, outcome) | `StagedBaseTool` |
 | `Fallback applied` (tool_call_id, strategy) | `FallbackProcessor` |

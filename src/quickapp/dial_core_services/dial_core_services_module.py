@@ -1,13 +1,16 @@
 import logging
 
 from fastapi_injector import request_scope
-from injector import Binder, Module, provider, singleton
+from injector import Binder, Module, multiprovider, provider, singleton
 
 from quickapp.common.abstract.folder_listing_provider import FolderListingProvider
+from quickapp.common.abstract.response_recovery import ResponseRecovery
 from quickapp.common.project_context import PROJECT_CONTEXT
 from quickapp.dial_core_services._client_channel_settings import ClientChannelSettings
 from quickapp.dial_core_services._folder_listing_provider import DialFolderListingProvider
+from quickapp.dial_core_services._resource_consent_recovery import ResourceConsentRecovery
 from quickapp.dial_core_services.attachment_service import AttachmentService
+from quickapp.dial_core_services.client_channel_questions import ClientChannelQuestions
 from quickapp.dial_core_services.client_channel_service import ClientChannelService
 from quickapp.dial_core_services.deployment_names_service import DeploymentNamesCoreService
 from quickapp.dial_core_services.dial_file_promoter import DialFilePromoter
@@ -36,11 +39,20 @@ class DialCoreServicesModule(Module):
         binder.bind(DialPromptLoader, DialPromptLoader, scope=request_scope)
         binder.bind(ClientChannelSettings, ClientChannelSettings, scope=singleton)
         binder.bind(ClientChannelService, ClientChannelService, scope=request_scope)
+        binder.bind(ClientChannelQuestions, ClientChannelQuestions, scope=request_scope)
+        binder.bind(ResourceConsentRecovery, ResourceConsentRecovery, scope=request_scope)
         binder.bind(
             FolderListingProvider,  # type: ignore[type-abstract]
             to=DialFolderListingProvider,
             scope=request_scope,
         )
+
+    @multiprovider
+    def __provide_response_recoveries(
+        self, consent: ResourceConsentRecovery
+    ) -> list[ResponseRecovery]:
+        """The Core refusals the app's ``AsyncDial`` recovers from, in the order they are tried."""
+        return [consent]
 
     @provider
     @request_scope

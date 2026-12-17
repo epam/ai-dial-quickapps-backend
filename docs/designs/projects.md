@@ -201,7 +201,7 @@ flowchart LR
 
   | Core | Wire | Message |
   |---|---|---|
-  | 403 | 403 `project_access_denied` | "An administrator must approve the app's access to projects (resource dependencies)." |
+  | 403 | 403 `project_access_denied` | "The app has no access to your projects. Send the request again and allow access, or ask an administrator to approve it." |
   | 404 | 404 `project_not_found` | "The project was not found. It may have been deleted or renamed." |
   | 401, other | as today | the generic error |
 
