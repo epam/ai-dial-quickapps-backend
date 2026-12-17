@@ -6,6 +6,7 @@ from injector import AssistedBuilder, Binder, Module, ProviderOf, multiprovider,
 from quickapp.common import TIMEZONE_HEADER_VALUE, StagedBaseTool
 from quickapp.common.abstract.base_transformer import MessagesTransformer, PreInvocationTransformer
 from quickapp.common.abstract.tool_call_result_enricher import ToolCallResultEnricher
+from quickapp.common.multibind_request_scope import multibind_request_scope
 from quickapp.common.time_provider import TimeProvider
 from quickapp.config.application import ApplicationConfig
 from quickapp.timestamp_tooling._current_timestamp_tool import _CurrentTimestampTool
@@ -51,6 +52,7 @@ class TimestampModule(Module):
         return features is not None and features.timestamp is not None
 
     @multiprovider
+    @multibind_request_scope
     def _provide_timestamp_tools(
         self,
         app_config: ApplicationConfig,
