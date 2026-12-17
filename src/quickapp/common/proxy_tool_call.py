@@ -42,3 +42,15 @@ def effective_tool_call(name: str, raw_arguments: str) -> tuple[str, str]:
         return name, raw_arguments
     inner_name, inner_arguments = unwrapped
     return inner_name, json.dumps(inner_arguments)
+
+
+def tool_call_log_label(name: str, raw_arguments: str) -> str:
+    """The tool name for logs: a proxied call reads `internal_execute_deferred_tool:<real name>`.
+
+    Both the proxy and the real tool stay visible, so a proxied call is not mistaken for a direct
+    one. Only names are returned, never arguments.
+    """
+    effective_name, _ = effective_tool_call(name, raw_arguments)
+    if effective_name == name:
+        return name
+    return f"{name}:{effective_name}"

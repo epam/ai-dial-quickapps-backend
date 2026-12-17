@@ -2,7 +2,11 @@ import json
 
 import pytest
 
-from quickapp.common.proxy_tool_call import effective_tool_call, parse_proxy_arguments
+from quickapp.common.proxy_tool_call import (
+    effective_tool_call,
+    parse_proxy_arguments,
+    tool_call_log_label,
+)
 from quickapp.common.tool_names import INTERNAL_EXECUTE_DEFERRED_TOOL_NAME as PROXY
 
 
@@ -42,3 +46,19 @@ class TestEffectiveToolCall:
 
     def test_malformed_proxy_call_is_unchanged(self):
         assert effective_tool_call(PROXY, "not json") == (PROXY, "not json")
+
+
+class TestToolCallLogLabel:
+    def test_proxy_call_shows_both_the_proxy_and_the_real_tool(self):
+        raw = json.dumps({"name": "real_tool", "arguments": {"secret": "x"}})
+
+        label = tool_call_log_label(PROXY, raw)
+
+        assert label == f"{PROXY}:real_tool"
+        assert "secret" not in label
+
+    def test_direct_call_is_just_the_name(self):
+        assert tool_call_log_label("real_tool", '{"a": 1}') == "real_tool"
+
+    def test_malformed_proxy_call_is_just_the_proxy_name(self):
+        assert tool_call_log_label(PROXY, "not json") == PROXY
