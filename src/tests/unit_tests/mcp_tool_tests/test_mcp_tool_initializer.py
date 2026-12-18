@@ -506,6 +506,19 @@ async def test_tool_names_prefixed_with_toolset_name(initializer_factory, builde
 
 
 @pytest.mark.asyncio
+async def test_long_toolset_name_keeps_tool_names_distinct(initializer_factory, builder_mock):
+    initializer, _ = initializer_factory(protocol=MCPProtocol.streamable_http, name="a" * 64)
+    await initializer.initialize()
+
+    names = [
+        c.kwargs["tool_config"].open_ai_tool.function.name
+        for c in builder_mock.build.call_args_list
+    ]
+    assert len(set(names)) == 2
+    assert all(len(name) <= 64 for name in names)
+
+
+@pytest.mark.asyncio
 async def test_stage_name_includes_toolset_and_tool_name(initializer_factory):
     initializer, mcp_context = initializer_factory(
         protocol=MCPProtocol.streamable_http, name="Notion"

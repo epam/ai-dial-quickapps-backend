@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import mimetypes
 import re
@@ -12,6 +13,9 @@ logger = logging.getLogger(__name__)
 
 
 _INVALID_TOOLNAME_CHARS_REGEXP: re.Pattern[str] = re.compile(r"[^a-zA-Z0-9_-]+")
+_MAX_TOOLNAME_LEN = 64
+_MAX_PREFIX_LEN = 32
+_HASH_LEN = 4
 
 
 # Normalize propagation types (split wildcards like 'image/*' for matching)
@@ -71,22 +75,29 @@ def substitute_media_type(
     return mapping.get(mime_type, mime_type)
 
 
-def sanitize_toolname(input_str: str) -> str:
-    """
-    Sanitizes a non-empty string to match the pattern ^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$
+def _short_hash(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()[:_HASH_LEN]
 
-    Invalid characters are replaced with '_'; a name that doesn't start with
-    a letter or an underscore is prefixed with '_' (some providers, e.g.
-    Gemini, reject such function names, even though OpenAI and Anthropic
-    allow them); the result is truncated to 64 characters.
 
-    An empty input is returned as-is.
+def prefixed_toolname(prefix: str, tool: str) -> str:
     """
-    sanitized = _INVALID_TOOLNAME_CHARS_REGEXP.sub('_', input_str)
-    if sanitized and not (sanitized[0].isalpha() or sanitized[0] == "_"):
-        sanitized = f"_{sanitized}"
-    sanitized = sanitized[:64]
-    return sanitized
+    Builds the tool name ``{prefix}_{tool}`` that matches ``^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$``.
+
+    Invalid characters become '_'. A prefix over 32 chars becomes ``{prefix_cut}_{hash4}``, so every
+    tool of a toolset shares it. A name still over 64 chars is cut and ends with a hash of the tool.
+    """
+    safe_prefix = _INVALID_TOOLNAME_CHARS_REGEXP.sub("_", prefix)
+    # some providers (e.g. Gemini) reject names that don't start with a letter or '_'
+    if safe_prefix and not (safe_prefix[0].isalpha() or safe_prefix[0] == "_"):
+        safe_prefix = f"_{safe_prefix}"
+    # depends on the prefix alone, so every tool in a toolset gets the same prefix
+    if len(safe_prefix) > _MAX_PREFIX_LEN:
+        safe_prefix = f"{safe_prefix[: _MAX_PREFIX_LEN - _HASH_LEN - 1]}_{_short_hash(prefix)}"
+    name = f"{safe_prefix}_{_INVALID_TOOLNAME_CHARS_REGEXP.sub('_', tool)}"
+    if len(name) <= _MAX_TOOLNAME_LEN:
+        return name
+    # the tool name itself is too long: the hash keeps cut names distinct
+    return f"{name[: _MAX_TOOLNAME_LEN - _HASH_LEN - 1]}_{_short_hash(tool)}"
 
 
 def sanitize_filename(filename: str, replacement: str = "-") -> str:

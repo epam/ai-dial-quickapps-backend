@@ -17,7 +17,7 @@ from quickapp.common.synthetic_injection.staged_tool_lookup import (
     build_staged_tool_index,
     find_staged_tool,
 )
-from quickapp.common.utils import sanitize_toolname
+from quickapp.common.utils import prefixed_toolname
 from quickapp.config.application import StageDisplayLevel
 from quickapp.config.hooks import HookConfig, HookExecution, ToolCallHookConfig
 
@@ -28,7 +28,7 @@ _PROBE_CALL_ID = "synthetic_injection_probe"
 
 def resolve_hook_tool_name(config: ToolCallHookConfig) -> str:
     if config.toolset_name is not None:
-        return sanitize_toolname(f"{config.toolset_name}_{config.tool_name}")
+        return prefixed_toolname(config.toolset_name, config.tool_name)
     return config.tool_name
 
 

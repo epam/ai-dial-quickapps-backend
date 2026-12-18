@@ -80,13 +80,13 @@ class TestGetToolName:
         assert await hook.get_tool_name() == "My_Summarizer_tool"
 
     @pytest.mark.asyncio
-    async def test_with_toolset_name_applies_sanitize_toolname(self):
+    async def test_with_toolset_name_applies_prefixed_toolname(self):
         hook = _make_hook("get_memories", toolset_name="memory_server")
         assert await hook.get_tool_name() == "memory_server_get_memories"
 
     @pytest.mark.asyncio
     async def test_toolset_name_with_special_chars_sanitized(self):
-        # sanitize_toolname replaces non-[a-zA-Z0-9_-] with '_'
+        # prefixed_toolname replaces non-[a-zA-Z0-9_-] with '_'
         hook = _make_hook("get data", toolset_name="my server")
         assert await hook.get_tool_name() == "my_server_get_data"
 
