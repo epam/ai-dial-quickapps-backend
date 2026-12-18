@@ -94,13 +94,11 @@
       "serviceAccountsEnabled": false,
       "implicitFlowEnabled": false,
       "redirectUris": [
-        "http://localhost:3010/api/auth/callback/keycloak",
         "http://localhost:3020/api/auth/callback/keycloak",
         "http://localhost:3012/api/v1/auth/callback/keycloak",
         "http://localhost:4600/api/v1/auth/callback/keycloak"
       ],
       "webOrigins": [
-        "http://localhost:3010",
         "http://localhost:3020",
         "http://localhost:3012",
         "http://localhost:4600"
@@ -116,7 +114,7 @@
         "offline_access"
       ],
       "attributes": {
-        "post.logout.redirect.uris": "http://localhost:3010##http://localhost:3020##http://localhost:3012##http://localhost:4600"
+        "post.logout.redirect.uris": "http://localhost:3020##http://localhost:3012##http://localhost:4600"
       },
       "protocolMappers": [
         {

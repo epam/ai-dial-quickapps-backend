@@ -14,6 +14,7 @@ This document describes how the application is structured and how to add or chan
 - **Do** define one **module class** per feature (e.g. `AgentModule`, `InternalToolModule`). The module’s `configure(binder)` method declares how types are bound (to which implementation, in which scope).
 - **Do** use the `@inject` decorator on classes that receive injected dependencies, and declare dependencies in `__init__`; the injector will resolve them when creating the instance.
 - **Do** use `@provider` / `@multiprovider` in the module when the injector needs custom logic to create an instance (e.g. depending on other injected types).
+- **Do** scope a `@multiprovider` with `multibind_request_scope`, not `request_scope` (which fails on multibinding elements). Scope it only when its result cannot change during the request, i.e. it is built from the app config or the request's credentials. A contribution that reads the messages or a context an initializer fills stays unscoped, otherwise its consumers get a stale result cached before that state was set.
 
 ### Where it’s wired
 

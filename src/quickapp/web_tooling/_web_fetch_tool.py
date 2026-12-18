@@ -8,19 +8,19 @@ from quickapp.common import StagedBaseTool, ToolCallResult
 from quickapp.common.abstract.base_tool_argument_transformer import ToolArgumentTransformer
 from quickapp.common.base_stage_wrapper import BaseStageWrapper
 from quickapp.common.chat_completion_stream.argument_stream_presentation import ArgumentStreamMode
+from quickapp.common.dial_settings import DialSettings
 from quickapp.common.exceptions import InvalidToolCallParameterException
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
+from quickapp.common.url_classification import UrlScheme, classify_url
+from quickapp.common.url_sanitization import sanitize_url
 from quickapp.config.application import StageDisplayLevel
 from quickapp.config.tools.internal import InternalTool
 from quickapp.dial_core_services.dial_file_service import DialFileService
 from quickapp.shared.external_fetch.external_url_fetcher import (
     ExternalFetchDisabledError,
     ExternalFetchError,
+    ExternalUrlFetcher,
     FetchedBytes,
-)
-from quickapp.shared.external_fetch.web_content_fetcher import (
-    WebContentFetcher,
-    WebContentFetchError,
 )
 from quickapp.shared.home_path.home_path_resolver import HomePathResolver
 from quickapp.web_tooling._truncation import (
@@ -57,7 +57,8 @@ class _WebFetchTool(StagedBaseTool):
         stage_wrapper_builder: AssistedBuilder[_WebFetchStageWrapper],
         tool_config: InternalTool,
         perf_timer: PerformanceTimer,
-        web_content_fetcher: WebContentFetcher,
+        external_fetcher: ExternalUrlFetcher,
+        dial_settings: DialSettings,
         dial_file_service: DialFileService,
         home_resolver: HomePathResolver,
         max_inline_size: int,
@@ -73,7 +74,8 @@ class _WebFetchTool(StagedBaseTool):
             argument_transformers=argument_transformers,
             **kwargs,
         )
-        self.__web_content_fetcher = web_content_fetcher
+        self.__external_fetcher = external_fetcher
+        self.__dial_url = dial_settings.url
         self.__dial_file_service = dial_file_service
         self.__home_resolver = home_resolver
         self.__max_inline_size = max_inline_size
@@ -99,16 +101,33 @@ class _WebFetchTool(StagedBaseTool):
         return result
 
     async def __fetch(self, url: str) -> FetchedBytes:
+        self.__ensure_external_url(url)
         try:
-            return await self.__web_content_fetcher.fetch_external(url)
-        except WebContentFetchError as e:
-            # Wrong kind of URL (DIAL path / unsupported scheme): a parameter the
-            # model should correct and retry.
-            raise InvalidToolCallParameterException("url", str(e)) from e
+            return await self.__external_fetcher.fetch(url)
         except (ExternalFetchError, ExternalFetchDisabledError) as e:
             # The URL is valid; the fetch itself failed (egress policy, size,
             # timeout, ...). A tool error, not a bad parameter.
             raise WebFetchToolErrorException(self._resolve_tool_name(), str(e)) from e
+
+    def __ensure_external_url(self, url: str) -> None:
+        """Reject a DIAL / agent-home path or a non-http(s) scheme.
+
+        A wrong *kind* of URL is a parameter the model should correct and retry.
+        The guidance stays tool-neutral: no other tool's availability is assumed.
+        """
+        scheme = classify_url(url, self.__dial_url)
+        if scheme in (UrlScheme.DIAL, UrlScheme.DIAL_APPDIR_RELATIVE):
+            raise InvalidToolCallParameterException(
+                "url",
+                f"URL {url} already points to a file in DIAL storage and does not "
+                "need fetching. Access it with your available workspace tools.",
+            )
+        if scheme == UrlScheme.UNSUPPORTED:
+            raise InvalidToolCallParameterException(
+                "url",
+                f"URL scheme not supported: {sanitize_url(url)}. "
+                "Only http(s) URLs can be fetched.",
+            )
 
     def __load_into_context(self, url: str, fetched: FetchedBytes) -> ToolCallResult:
         text = _try_decode_utf8(fetched.data)

@@ -135,3 +135,39 @@ def test_repeated_tool_resolution_does_not_grow_deferred_registry():
         return {}
 
     assert TestClient(app).get("/").status_code == 200
+
+
+def test_tools_are_built_once_per_request():
+    """`list[StagedBaseTool]` is injected many times per request; the tools are built once."""
+    built: list[_StubPyTool] = []
+
+    class _CountingPyTool(_StubPyTool):
+        def __init__(self, tool_config: InternalTool, name: str, description: str | None) -> None:
+            super().__init__(tool_config, name, description)
+            built.append(self)
+
+    app_config = _make_app_config(
+        InternalToolSet(name="internal", tools=[_make_internal_tool_config()]), None
+    )
+
+    def configure(binder: Binder) -> None:
+        binder.bind(ApplicationConfig, to=InstanceProvider(app_config))
+        binder.bind(_PyInterpreterTool, to=_CountingPyTool)
+
+    app = create_test_app([InternalToolModule, configure])
+
+    @app.get("/")
+    async def get_method(
+        first: list[StagedBaseTool] = Injected(list[StagedBaseTool]),
+        second: list[StagedBaseTool] = Injected(list[StagedBaseTool]),
+    ):
+        assert first == second
+        assert first[0] is second[0]
+        return {}
+
+    client = TestClient(app)
+    assert client.get("/").status_code == 200
+    assert len(built) == 1
+    # The next request builds its own.
+    assert client.get("/").status_code == 200
+    assert len(built) == 2
