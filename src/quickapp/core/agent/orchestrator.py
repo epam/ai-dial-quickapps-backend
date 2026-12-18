@@ -402,7 +402,8 @@ class Orchestrator:
         tool_calls: list[AccumulatedToolCall],
         error: ModelOutputTruncatedException,
     ) -> None:
-        """Save the cut-off calls as failed, so the model sees them in the next turn's history."""
+        """Save a cut-off reply's calls as failed, so the model sees them in the next turn."""
+        cut_off_id = tool_calls[-1].id
         # History drops external calls, so a result for one would have no matching call.
         tool_calls = [tc for tc in tool_calls if tc.name not in self.__tool_names]
         # The error text is for the user; the model needs to know to split the work.
@@ -415,8 +416,9 @@ class Orchestrator:
         )
         sdk_tool_calls = AccumulatedToolCall.to_sdk_tool_calls(tool_calls) or []
         for sdk_tool_call in sdk_tool_calls:
-            # Providers reject cut-off JSON in history.
-            sdk_tool_call.function.arguments = "{}"
+            if sdk_tool_call.id == cut_off_id:
+                # Providers reject cut-off JSON in history.
+                sdk_tool_call.function.arguments = "{}"
         self.__messages_context.append_message(
             Message(role=Role.ASSISTANT, content=content or " ", tool_calls=sdk_tool_calls)
         )
@@ -424,7 +426,11 @@ class Orchestrator:
             self.__messages_context.append_message(
                 ToolCallResult(
                     tool_call_id=tc.id,
-                    content=model_message,
+                    content=(
+                        model_message
+                        if tc.id == cut_off_id
+                        else "Not run because another call in the same reply was cut off."
+                    ),
                     content_type="text/plain",
                     is_error=True,
                 ).to_tool_message()

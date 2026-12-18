@@ -582,3 +582,8 @@ async def test_cut_off_reply_records_only_internal_tool_calls(tool_names, record
     call_ids = [tc["id"] for msg in history for tc in msg.get("tool_calls", [])]
     result_ids = [msg["tool_call_id"] for msg in history if msg["role"] == "tool"]
     assert call_ids == result_ids == recorded_ids
+    # The cut-off call is the last one, even when it is external and not recorded.
+    not_cut_off = [
+        msg["tool_call_id"] for msg in history if "another call" in (msg.get("content") or "")
+    ]
+    assert not_cut_off == [id_ for id_ in recorded_ids if id_ != tool_calls[-1].id]
