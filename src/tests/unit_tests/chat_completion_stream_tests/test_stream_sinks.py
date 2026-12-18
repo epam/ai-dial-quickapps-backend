@@ -34,6 +34,14 @@ def test_accumulation_sink_always_records_content():
     assert acc.content == "hi"
 
 
+def test_accumulation_sink_keeps_last_non_null_finish_reason():
+    acc = ChatStreamAccumulator()
+    sink = AccumulationSink(acc)
+    sink.on_delta(NormalizedChoiceDelta(content="a", finish_reason="length"))
+    sink.on_delta(NormalizedChoiceDelta(content="b"))
+    assert acc.finish_reason == "length"
+
+
 def test_choice_ui_sink_noop_without_destination():
     sink = ChoiceUiSink(ChatStreamAccumulator(), destination=None)
     sink.on_stream_start()
