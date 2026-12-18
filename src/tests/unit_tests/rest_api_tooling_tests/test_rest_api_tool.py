@@ -455,7 +455,7 @@ def test_openai_tools_names():
 
 
 def test_repeated_tool_resolution_does_not_grow_deferred_registry():
-    """Regression (#707): `list[StagedBaseTool]` re-runs per injection; registration is idempotent."""
+    """Regression (#707): registration stays idempotent; the tools are built once per request."""
     toolset = RestApiToolSet(
         name="Notion",
         deferred=True,
@@ -490,7 +490,8 @@ def test_repeated_tool_resolution_does_not_grow_deferred_registry():
         catalog: list[DeferredToolCatalogEntry] = Injected(list[DeferredToolCatalogEntry]),
     ):
         assert len(first) == len(second) == len(third) == 1
-        assert first[0] is not second[0]  # tools stay per-injection, never shared
+        # Built once per request; safe to share, as each call gets a new request-details builder.
+        assert first[0] is second[0]
         assert len(summaries) == 1
         assert len(catalog) == 1
         return {}

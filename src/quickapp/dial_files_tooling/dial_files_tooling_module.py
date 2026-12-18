@@ -8,6 +8,7 @@ from quickapp.common import StagedBaseTool
 from quickapp.common.abstract.base_tool_argument_transformer import ToolArgumentTransformer
 from quickapp.common.abstract.tool_call_result_processor import ToolCallResultProcessor
 from quickapp.common.exceptions import InitializationException, OffloadConfigurationException
+from quickapp.common.multibind_request_scope import multibind_request_scope
 from quickapp.common.tool_names import (
     INTERNAL_FILE_READ_CHARS_TOOL_NAME,
     INTERNAL_FILE_READ_LINES_TOOL_NAME,
@@ -116,6 +117,7 @@ class DialFilesToolingModule(Module):
         return self._effective_config(app_config)
 
     @multiprovider
+    @multibind_request_scope
     def _provide_dial_files_tools(
         self,
         app_config: ApplicationConfig,

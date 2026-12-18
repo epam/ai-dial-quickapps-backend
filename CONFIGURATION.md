@@ -813,6 +813,48 @@ initialization fails with a hard `ToolInitializationException` — fix the egres
 }
 ```
 
+#### Run task configuration
+
+> **Preview:** requires `ENABLE_PREVIEW_FEATURES=true`; otherwise the field is ignored.
+
+When enabled, exposes `internal_run_task(name, prompt, tools)`. The agent hands a self-contained task to an
+isolated child run and gets back only the final answer, so the task's intermediate tool calls don't fill the
+conversation. The child uses this app's model, contexts, skills and `on_request_start` hooks. Its system
+prompt is a built-in task prompt followed by this app's system prompt, so the app's rules still apply.
+`on_completion` hooks don't run for tasks. The task sees only its prompt, not the conversation or the user's
+attached files.
+
+A tool with a `hard_stop` fallback stops the whole turn even when it fails inside a task. When a task
+succeeds, its token usage is added to the turn's usage statistics.
+
+The agent picks the task's tools per call:
+
+- `["inherit"]` — every tool the agent has, except `internal_run_task` (a task cannot run tasks).
+- A list of tool names — only those tools. Unknown names fail the call. The readers for the app's skills,
+  attachments and MCP resources, and the file readers that large (offloaded) tool results point at, are always
+  added.
+- `[]` — no tools beyond those readers; the task only reasons over its prompt.
+
+Each call renders a `Task: <name>` stage that shows the task's progress. A task that runs out of time or iterations,
+or ends without an answer, returns an error to the agent instead of an empty answer.
+
+| Field             | Required | Type              | Description                                                                                     | Default Value |
+|-------------------|----------|-------------------|-------------------------------------------------------------------------------------------------|---------------|
+| `enabled`         | No       | Boolean           | Expose `internal_run_task`                                                                      | `false`       |
+| `max_iterations`  | No       | Integer (`> 0`)   | Iteration budget for one task                                                                   | `orchestrator.max_iterations` |
+| `timeout_seconds` | No       | Number (`> 0`)    | Time budget for one task, counted once it starts running. Can shorten the `RUN_TASK_TIMEOUT_SECONDS` limit, not extend it | env `RUN_TASK_TIMEOUT_SECONDS` (`600`) |
+
+```json
+{
+  "features": {
+    "run_task": {
+      "enabled": true,
+      "max_iterations": 10
+    }
+  }
+}
+```
+
 #### Representation tooling configuration
 
 Enabled by default: omitting the section or setting `{}` exposes all tools.
@@ -1951,6 +1993,8 @@ behave the same. Use `true` only for apps that make no sense outside a project.
 | `APP_SCHEMA_ID`                            | `https://mydial.epam.com/custom_application_schemas/quickapps2` | No       | Full application type schema `$id` emitted in the generated app schema. When unset, the built-in default is used. |
 | `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`      | `120.0`                                                         | No       | Wall-clock timeout (seconds) waiting for the user's answer to a client-channel question: interactive sign-in when an MCP toolset returns 401 / an external-service sign-in challenge, and the consent to the app's access to the user's data when Core answers `403 resource_consent_required`. See [docs/agent.md](./docs/agent.md) (Interactive login, Consent to the user's data). |
 | `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS`   | —                                                               | No       | **Deprecated**, use `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`. Still read when the new variable is unset (a deprecation warning is logged at startup); the new one wins when both are set. |
+| **Server**                                 |                                                                 |          |                                                                                                              |
+| `UVICORN_TIMEOUT_KEEP_ALIVE`               | `310` *(set in the Docker image)*                               | No       | Seconds an idle keep-alive connection stays open before the server closes it. Must stay **above** DIAL Core's upstream `client.idleTimeout` (default 300 s), so Core closes idle pooled connections first; otherwise Core can reuse a connection the server already closed and fail the request with `502`. Raise it whenever Core's `client.idleTimeout` is raised. An explicit `--timeout-keep-alive` flag in the container command wins over this variable. Read only by the `uvicorn` CLI (the image's `CMD`); it has no effect on `python src/quickapp/app.py`. |
 | **Background hooks**                       |                                                                 |          |                                                                                                              |
 | `BACKGROUND_HOOKS_MAX_CONCURRENT`          | `50`                                                            | No       | Maximum `execution: background` hooks running at once in one process. A hook over the limit is rejected: logged at ERROR level and shown to the user as a failed stage. See [docs/hooks.md](docs/hooks.md#background-hooks). |
 | `BACKGROUND_HOOKS_WARN_THRESHOLD`          | `40`                                                            | No       | Running background hooks above which each newly started hook is logged with a warning. Must be below `BACKGROUND_HOOKS_MAX_CONCURRENT`. |
@@ -1999,6 +2043,9 @@ behave the same. Use `true` only for apps that make no sense outside a project.
 | `EXTERNAL_URL_FETCH_USER_AGENT`            | `QuickApps-ExternalFetch/1.0 (+https://github.com/epam/ai-dial-quickapps-backend)` | No       | `User-Agent` header sent on external URL fetches. Some sites (e.g. Wikipedia) reject generic library user agents with `403`. Must not be empty. |
 | **Dynamic Tool Discovery**                 |                                                                 |          |                                                                                                              |
 | `MIN_TOOLS_FOR_DEFERRAL`                   | `10`                                                            | No       | Deployment-wide minimum toolset size for deferral to apply. Toolsets with fewer tools than this threshold are promoted to eager loading even when `deferred=true`. Apps override per-app via `orchestrator.tool_discovery.min_tools_for_deferral`. |
+| **Run Task (preview)**                     |                                                                 |          |                                                                                                              |
+| `RUN_TASK_TIMEOUT_SECONDS`                 | `600`                                                           | No       | Limit on how long one `internal_run_task` call may run. An app's `features.run_task.timeout_seconds` may shorten it, never extend it. |
+| `RUN_TASK_MAX_PER_REQUEST`                 | `4`                                                             | No       | Maximum tasks running at once in one request (one user turn). Extra tasks wait for a slot for up to the task's time budget, then the call fails; the wait doesn't count toward the run's budget. |
 | **Skills**                                 |                                                                 |          |                                                                                                              |
 | `DIAL_SKILLS_FILE_MAX_BYTES`               | `262144`                                                        | No       | Cap on a single file read from a DIAL skill resource, `SKILL.md` included. Must exceed the largest manifest you expect: an over-cap manifest drops the skill. See [docs/skills.md](docs/skills.md). |
 | `DIAL_SKILLS_MAX_FILES`                    | `200`                                                           | No       | Maximum bundled files advertised to the agent per DIAL skill resource; beyond it the listing is truncated     |

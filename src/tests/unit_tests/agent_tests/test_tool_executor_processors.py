@@ -6,6 +6,7 @@ from quickapp.common.abstract.tool_call_result_processor import (
     ProcessingContext,
     ToolCallResultProcessor,
 )
+from quickapp.common.tool_allowlist import ToolAllowlist
 from quickapp.common.tool_call_result import ToolCallResult
 from quickapp.common.tool_names import INTERNAL_EXECUTE_DEFERRED_TOOL_NAME
 from quickapp.core.agent.tool_executor import ToolExecutor
@@ -57,6 +58,7 @@ class TestToolExecutorProcessors:
             perf_timer=MagicMock(),
             processors=[_AppendProcessor("!")],
             deferred_tool_names=[],
+            allowlist=ToolAllowlist(),
         )
 
         results = await executor.execute([_make_tool_call("my_tool")])
@@ -77,6 +79,7 @@ class TestToolExecutorProcessors:
             perf_timer=MagicMock(),
             processors=[_AppendProcessor("!"), _DoubleProcessor()],
             deferred_tool_names=[],
+            allowlist=ToolAllowlist(),
         )
 
         results = await executor.execute([_make_tool_call("my_tool")])
@@ -94,6 +97,7 @@ class TestToolExecutorProcessors:
             perf_timer=MagicMock(),
             processors=[],
             deferred_tool_names=[],
+            allowlist=ToolAllowlist(),
         )
 
         results = await executor.execute([_make_tool_call("my_tool")])
@@ -120,6 +124,7 @@ class TestToolExecutorProcessors:
             perf_timer=MagicMock(),
             processors=[_CaptureProcessor()],
             deferred_tool_names=[],
+            allowlist=ToolAllowlist(),
         )
 
         await executor.execute([_make_tool_call("specific_tool", tc_id="call_abc")])
@@ -136,6 +141,7 @@ class TestToolExecutorProcessors:
             perf_timer=MagicMock(),
             processors=[],
             deferred_tool_names=[],
+            allowlist=ToolAllowlist(),
         )
 
         results = await executor.execute(
@@ -160,6 +166,7 @@ class TestToolExecutorProcessors:
             perf_timer=MagicMock(),
             processors=[],
             deferred_tool_names=[],
+            allowlist=ToolAllowlist(),
         )
 
         results = await executor.execute(
@@ -187,6 +194,7 @@ class TestToolExecutorModelHiddenTools:
             perf_timer=MagicMock(),
             processors=[],
             deferred_tool_names=[],
+            allowlist=ToolAllowlist(),
         )
 
     @pytest.mark.asyncio
@@ -241,6 +249,7 @@ class TestToolExecutorDeferredToolGuard:
             perf_timer=MagicMock(),
             processors=[],
             deferred_tool_names=["deferred_tool"],
+            allowlist=ToolAllowlist(),
         )
 
     @pytest.mark.asyncio
@@ -254,3 +263,28 @@ class TestToolExecutorDeferredToolGuard:
 
         tool.arun.assert_not_called()
         assert INTERNAL_EXECUTE_DEFERRED_TOOL_NAME in results[0].content
+
+
+class TestToolExecutorAllowlist:
+    @pytest.mark.asyncio
+    async def test_tool_outside_the_allowlist_is_unknown_and_does_not_run(self):
+        allowed = _make_tool("search", ToolCallResult(content="found", content_type="text/plain"))
+        blocked = _make_tool("delete", ToolCallResult(content="x", content_type="text/plain"))
+        executor = ToolExecutor(
+            tools=[allowed, blocked],
+            model_hidden_tools=[],
+            enrichers=[],
+            perf_timer=MagicMock(),
+            processors=[],
+            deferred_tool_names=[],
+            lazy_loaded_tools_holder=make_tools_holder(),
+            allowlist=ToolAllowlist(names=frozenset({"search"})),
+        )
+
+        results = await executor.execute(
+            [_make_tool_call("search", tc_id="a"), _make_tool_call("delete", tc_id="b")]
+        )
+
+        blocked.arun.assert_not_called()
+        assert results[0].content == "found"
+        assert "does not exist" in results[1].content

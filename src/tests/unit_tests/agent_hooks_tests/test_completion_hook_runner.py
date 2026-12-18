@@ -7,7 +7,7 @@ from aidial_sdk.chat_completion import Status
 
 from quickapp.agent_hooks._background_hook_settings import BackgroundHookSettings
 from quickapp.agent_hooks._background_registry import BackgroundHookRegistry, StartResult
-from quickapp.agent_hooks._completion_runner import _CompletionHookRunner
+from quickapp.agent_hooks._completion_hook_runner import _CompletionHookRunner
 from quickapp.agent_hooks._context_factory import HookContextFactory
 from quickapp.agent_hooks._dispatcher import HookDispatcher
 from quickapp.common.hook_context.context import CompletionHookContext

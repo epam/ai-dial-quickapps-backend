@@ -19,6 +19,7 @@ from quickapp.common.model_hidden_tool import ModelHiddenTool
 from quickapp.common.payload_logging import log_payload
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.proxy_tool_call import parse_proxy_arguments
+from quickapp.common.tool_allowlist import ToolAllowlist
 from quickapp.common.tool_fallback.processor import FallbackProcessor
 from quickapp.common.tool_names import (
     INTERNAL_EXECUTE_DEFERRED_TOOL_NAME,
@@ -106,9 +107,13 @@ class ToolExecutor:
         perf_timer: PerformanceTimer,
         processors: list[ToolCallResultProcessor],
         deferred_tool_names: list[DeferredToolName],
+        allowlist: ToolAllowlist,
     ):
         self.__deferred_names: frozenset[str] = frozenset(deferred_tool_names)
-        self.__tools: dict[str, StagedBaseTool] = self.__build_tool_dict(tools)
+        # A tool outside a delegated task's allowlist falls through to the unknown-tool result.
+        self.__tools: dict[str, StagedBaseTool] = self.__build_tool_dict(
+            allowlist.filter_tools(tools)
+        )
         self.__model_hidden_names: frozenset[str] = frozenset(
             self.__build_tool_dict(model_hidden_tools)
         )

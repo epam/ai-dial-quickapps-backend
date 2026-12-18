@@ -67,3 +67,22 @@ def test_async_dial_sends_through_the_recovering_client_with_the_tool_timeout():
 
     assert response.status_code == 200
     assert response.json() == {"read_timeout": 42.0, "dial_timeout": 42.0}
+
+
+def test_async_dial_is_built_once_per_request():
+    app = _app()
+    seen: list[AsyncDial] = []
+
+    @app.get("/dial")
+    async def dial(
+        first: AsyncDial = Injected(AsyncDial),
+        second: AsyncDial = Injected(AsyncDial),
+    ) -> None:
+        assert first is second
+        seen.append(first)
+
+    client = TestClient(app)
+
+    assert client.get("/dial").status_code == 200
+    assert client.get("/dial").status_code == 200
+    assert seen[0] is not seen[1]

@@ -5,6 +5,7 @@ from injector import AssistedBuilder, Binder, Module, multiprovider
 
 from quickapp.common import StagedBaseTool
 from quickapp.common.exceptions import InitializationException, ToolInitializationException
+from quickapp.common.multibind_request_scope import multibind_request_scope
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.web_fetch import WebFetchConfig
 from quickapp.shared.external_fetch.external_url_fetch_policy_resolver import (
@@ -47,6 +48,7 @@ class WebToolingModule(Module):
         return features.web_fetch if features else None
 
     @multiprovider
+    @multibind_request_scope
     def _provide_web_fetch_tools(
         self,
         app_config: ApplicationConfig,
