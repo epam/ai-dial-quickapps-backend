@@ -25,9 +25,7 @@ from quickapp.common.chat_completion_stream.handler import (
     ChatStreamConfig,
 )
 from quickapp.common.chat_completion_stream.json_object_argument_streamer import (
-    JsonObjectArgumentStreamer,
-    KeyReady,
-    ValueComplete,
+    argument_being_written,
 )
 from quickapp.common.chat_completion_stream.models import FINISH_REASON_LENGTH
 from quickapp.common.chat_completion_stream.stream_result import ChatStreamAccumulator
@@ -54,17 +52,6 @@ from quickapp.core.agent.tool_executor import ToolExecutor
 from quickapp.usage_statistics.usage_statistics_service import UsageStatisticsService
 
 logger = logging.getLogger(__name__)
-
-
-def _argument_being_written(arguments: str) -> str | None:
-    """The top-level key whose value was still open when the arguments ended, if any."""
-    key: str | None = None
-    for event in JsonObjectArgumentStreamer().feed(arguments):
-        if isinstance(event, KeyReady):
-            key = event.key
-        elif isinstance(event, ValueComplete):
-            key = None
-    return key
 
 
 def _log_messages(label: str, messages: list[Message]) -> None:
@@ -389,7 +376,7 @@ class Orchestrator:
         # Output stops inside the last call, the only one cut off.
         cut_off_call = tool_calls[-1]
         error = ModelOutputTruncatedException(
-            cut_off_call.name, _argument_being_written(cut_off_call.arguments)
+            cut_off_call.name, argument_being_written(cut_off_call.arguments)
         )
         if adopted := stream_result.adopted_tool_stages.get(cut_off_call.id):
             adopted.stage.append_content(f"> ##### Error:\n{error}\n")

@@ -1,11 +1,14 @@
 """Tests for incremental top-level JSON object walking."""
 
+import pytest
+
 from quickapp.common.chat_completion_stream.json_object_argument_streamer import (
     JsonObjectArgumentStreamer,
     KeyReady,
     ObjectDone,
     StringChars,
     ValueComplete,
+    argument_being_written,
 )
 
 
@@ -55,3 +58,18 @@ def test_empty_object():
     events, s = _feed_all(["{}"])
     assert events == [ObjectDone()]
     assert s.done
+
+
+@pytest.mark.parametrize(
+    "arguments, expected",
+    [
+        ('{"path": "a", "content": "ab', "content"),
+        ('{"cfg": {"a": 1, "b": [2', "cfg"),
+        ('{"path": "a", "con', None),
+        ('{"path": "a"', None),
+        ('{"path": "a"}', None),
+        ("", None),
+    ],
+)
+def test_argument_being_written(arguments, expected):
+    assert argument_being_written(arguments) == expected
