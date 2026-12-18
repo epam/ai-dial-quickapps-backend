@@ -39,9 +39,9 @@ from quickapp.core.application._quick_app_application import _QuickAppApplicatio
 from quickapp.core.application._quick_app_completion import _QuickAppCompletion
 from quickapp.core.application._request_context import _RequestContext
 from quickapp.core.application._request_context_setup import _RequestContextSetup
-from quickapp.dial_core_services.core_http_pool import CoreHttpPool
 from quickapp.dial_core_services.recovering_http_client import recovering_dial_http_client
 from quickapp.shared.config_resolvers.tool_timeout_resolver import ToolTimeoutResolver
+from quickapp.shared.core_http_pool import CoreHttpPool
 
 
 class AppModule(Module):

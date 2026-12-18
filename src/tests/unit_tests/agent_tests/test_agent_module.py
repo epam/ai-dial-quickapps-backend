@@ -16,8 +16,8 @@ from quickapp.config.tools.base import (
 from quickapp.config.tools.deployment import DialDeploymentTool
 from quickapp.config.tools.internal import InternalTool
 from quickapp.core.agent.agent_module import AgentModule
-from quickapp.dial_core_services.core_http_pool import CoreHttpPool
 from quickapp.dial_files_tooling._tool_configs import COPY_FILE_TOOL_CONFIG
+from quickapp.shared.core_http_pool import CoreHttpPool
 
 
 def _core_http_pool() -> MagicMock:

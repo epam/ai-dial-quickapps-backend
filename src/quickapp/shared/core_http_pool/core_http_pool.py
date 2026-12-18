@@ -7,6 +7,7 @@ from injector import inject
 from openai import DefaultAsyncHttpxClient
 
 from quickapp.common.base_finalizer import BaseFinalizer
+from quickapp.shared.core_http_pool._core_http_pool_settings import CoreHttpPoolSettings
 
 logger = logging.getLogger(__name__)
 
@@ -14,10 +15,6 @@ logger = logging.getLogger(__name__)
 # a cap would queue requests behind each other. Before the pool was shared, each client had its
 # own pool, so there was no effective cap either.
 _MAX_CONNECTIONS: int | None = None
-_MAX_KEEPALIVE_CONNECTIONS = 100
-# httpx's default. Must stay below the idle timeout of Core and of anything in between, so
-# this side always closes an idle connection first.
-_KEEPALIVE_EXPIRY_SECONDS = 5.0
 
 
 # The proxy variables httpx reads (``get_environment_proxies``); others, like ``FTP_PROXY``, or
@@ -60,7 +57,8 @@ class CoreHttpPool:
     clients built without a transport, so those clients keep building their own.
     """
 
-    def __init__(self) -> None:
+    @inject
+    def __init__(self, settings: CoreHttpPoolSettings) -> None:
         self.__pool: httpx.AsyncHTTPTransport | None = None
         self.__transport: httpx.AsyncBaseTransport | None = None
         if _proxies_configured():
@@ -69,8 +67,8 @@ class CoreHttpPool:
         self.__pool = httpx.AsyncHTTPTransport(
             limits=httpx.Limits(
                 max_connections=_MAX_CONNECTIONS,
-                max_keepalive_connections=_MAX_KEEPALIVE_CONNECTIONS,
-                keepalive_expiry=_KEEPALIVE_EXPIRY_SECONDS,
+                max_keepalive_connections=settings.max_keepalive_connections,
+                keepalive_expiry=settings.keepalive_expiry_seconds,
             )
         )
         self.__transport = _UnclosableTransport(self.__pool)

@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 import openai
 from pydantic import SecretStr
 
-from quickapp.dial_core_services.core_http_pool import CoreHttpPool
+from quickapp.shared.core_http_pool import CoreHttpPool
 from quickapp.shared.deployment_client.deployment_client_module import DeploymentClientModule
 from tests.unit_tests.common.common import noop_timeout_resolver
 

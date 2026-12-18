@@ -74,7 +74,7 @@ from quickapp.core.agent.orchestrator_deployment_cache_service import (
     OrchestratorDeploymentCacheService,
 )
 from quickapp.core.application._request_context import _RequestContext
-from quickapp.dial_core_services.core_http_pool import CoreHttpPool
+from quickapp.shared.core_http_pool import CoreHttpPool
 
 DEFAULT_QUERY_PARAM = ConfigurableSchemaSimpleType(
     type=JsonTypeEnum.string,
