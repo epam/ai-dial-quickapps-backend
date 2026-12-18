@@ -567,7 +567,7 @@ async def test_invoke_tool_calls_returns_no_results_raises_runtime_error():
     tool_executor.execute.assert_awaited_once()
 
 
-def _cut_off_orchestrator(stream_result: SimpleNamespace):
+def _cut_off_orchestrator(stream_result: SimpleNamespace) -> SimpleNamespace:
     """Orchestrator whose single model call returns ``stream_result`` (finish_reason=length)."""
     messages_list: list[Message] = []
     messages_context = Mock()
@@ -605,14 +605,12 @@ def _cut_off_orchestrator(stream_result: SimpleNamespace):
         suppressed_attachment_registry=SuppressedAttachmentRegistry(),
         completion_hook_runners=[],
     )
-    return (
-        orchestrator,
-        messages_list,
-        choice,
-        tool_executor,
-        stream_handler,
-        usage_statistics_service,
-        state_holder,
+    return SimpleNamespace(
+        orchestrator=orchestrator,
+        messages=messages_list,
+        tool_executor=tool_executor,
+        usage_service=usage_statistics_service,
+        state_holder=state_holder,
     )
 
 
@@ -634,15 +632,13 @@ def _cut_off_result(tool_calls: list[AccumulatedToolCall]) -> SimpleNamespace:
 
 @pytest.mark.asyncio
 async def test_cut_off_text_reply_raises_truncated_error():
-    orchestrator, messages, _, _, _, usage_service, _ = _cut_off_orchestrator(
-        _cut_off_result(tool_calls=[])
-    )
+    cut_off = _cut_off_orchestrator(_cut_off_result(tool_calls=[]))
 
     with pytest.raises(ModelOutputTruncatedException):
-        await orchestrator.invoke()
+        await cut_off.orchestrator.invoke()
 
-    assert messages == []
-    usage_service.process_usage_statistics.assert_awaited_once_with([_CUT_OFF_USAGE])
+    assert cut_off.messages == []
+    cut_off.usage_service.process_usage_statistics.assert_awaited_once_with([_CUT_OFF_USAGE])
 
 
 @pytest.mark.parametrize(
@@ -669,25 +665,23 @@ async def test_cut_off_tool_call_names_tool_and_argument_without_running_tool(
     result = _cut_off_result(tool_calls=[tool_call])
     stage = Mock()
     result.adopted_tool_stages = {"tc-1": SimpleNamespace(stage=stage)}
-    orchestrator, messages, _, tool_executor, _, usage_service, state_holder = (
-        _cut_off_orchestrator(result)
-    )
+    cut_off = _cut_off_orchestrator(result)
 
     with pytest.raises(ModelOutputTruncatedException, match=expected) as error:
-        await orchestrator.invoke()
+        await cut_off.orchestrator.invoke()
 
-    tool_executor.execute.assert_not_awaited()
+    cut_off.tool_executor.execute.assert_not_awaited()
     stage.append_content.assert_called_once_with(f"> ##### Error:\n{error.value}\n")
     result.close_remaining_adopted_tool_stages.assert_called_once_with(Status.FAILED)
     # Recorded as failed so the next turn's history shows the model what happened.
-    assistant, tool = messages
+    assistant, tool = cut_off.messages
     assert assistant.tool_calls[0].function.arguments == "{}"
     assert tool.tool_call_id == "tc-1" and expected_for_model in tool.content
     assert "Split the content across several smaller calls" in tool.content
     assert "administrator" not in tool.content
     assert tool.custom_content.state == {IS_ERROR_STATE_KEY: True}
-    state_holder.add_state.assert_any_call(STATE_KEY_ORCHESTRATOR, {})
-    usage_service.process_usage_statistics.assert_awaited_once_with([_CUT_OFF_USAGE])
+    cut_off.state_holder.add_state.assert_any_call(STATE_KEY_ORCHESTRATOR, {})
+    cut_off.usage_service.process_usage_statistics.assert_awaited_once_with([_CUT_OFF_USAGE])
 
 
 def _mock_tool_executor(*, execute=None):
