@@ -247,21 +247,7 @@ class Orchestrator:
                 )
             )
 
-        if stream_result.finish_reason == "length":
-            # Cut-off output is unusable (tool-call JSON included), and a retry hits the same limit.
-            if not tool_calls:
-                stream_result.close_remaining_adopted_tool_stages(Status.FAILED)
-                raise ModelOutputTruncatedException()
-            # Output stops inside the last call, the only one cut off.
-            cut_off_call = tool_calls[-1]
-            error = ModelOutputTruncatedException(
-                cut_off_call.name, _argument_being_written(cut_off_call.arguments)
-            )
-            if adopted := stream_result.adopted_tool_stages.get(cut_off_call.id):
-                adopted.stage.append_content(f"> ##### Error:\n{error}\n")
-            stream_result.close_remaining_adopted_tool_stages(Status.FAILED)
-            self._record_cut_off_tool_calls(stream_result.content, tool_calls, error)
-            raise error
+        self._raise_if_output_truncated(stream_result)
 
         # Thinking stages stay in custom_content (streamed to choice), not in state.
         response_state = dict(stream_result.state or {})
@@ -389,6 +375,26 @@ class Orchestrator:
         self.__form_schema_sent = True
         logger.debug("Propagating form_schema to choice")
         self.__choice.set_form_schema(form_schema)
+
+    def _raise_if_output_truncated(self, stream_result: ChatStreamAccumulator) -> None:
+        """Fail the turn if the model output hit the max_tokens limit."""
+        if stream_result.finish_reason != "length":
+            return
+        # Cut-off output is unusable (tool-call JSON included), and a retry hits the same limit.
+        tool_calls = stream_result.tool_calls
+        if not tool_calls:
+            stream_result.close_remaining_adopted_tool_stages(Status.FAILED)
+            raise ModelOutputTruncatedException()
+        # Output stops inside the last call, the only one cut off.
+        cut_off_call = tool_calls[-1]
+        error = ModelOutputTruncatedException(
+            cut_off_call.name, _argument_being_written(cut_off_call.arguments)
+        )
+        if adopted := stream_result.adopted_tool_stages.get(cut_off_call.id):
+            adopted.stage.append_content(f"> ##### Error:\n{error}\n")
+        stream_result.close_remaining_adopted_tool_stages(Status.FAILED)
+        self._record_cut_off_tool_calls(stream_result.content, tool_calls, error)
+        raise error
 
     def _record_cut_off_tool_calls(
         self,
