@@ -30,6 +30,7 @@ from quickapp.config.predefined_content_provider import (
 )
 from quickapp.dial_core_services.recovering_http_client import recovering_dial_http_client
 from quickapp.shared.config_resolvers.tool_timeout_resolver import ToolTimeoutResolver
+from quickapp.shared.core_http_pool import CoreHttpPool
 
 from ._initialization_error_handler import _InitializationErrorHandler
 from ._messages_setup import _MessagesSetup
@@ -137,6 +138,7 @@ class AppModule(Module):
         bearer: DIAL_BEARER,
         timeout_resolver: ToolTimeoutResolver,
         recoveries: list[ResponseRecovery],
+        core_http_pool: CoreHttpPool,
     ) -> AsyncDial:
         api_key_value = api_key.get_secret_value()
         bearer_value = bearer.get_secret_value() if bearer else None
@@ -153,6 +155,7 @@ class AppModule(Module):
                 bearer_token=bearer_value,
                 timeout=timeout,
                 recoveries=recoveries,
+                transport=core_http_pool.transport,
             ),
         )
 
