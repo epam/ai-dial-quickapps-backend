@@ -684,6 +684,26 @@ async def test_cut_off_tool_call_names_tool_and_argument_without_running_tool(
     cut_off.usage_service.process_usage_statistics.assert_awaited_once_with([_CUT_OFF_USAGE])
 
 
+@pytest.mark.asyncio
+async def test_cut_off_reply_keeps_complete_sibling_tool_call():
+    complete = _make_accumulated_tool_call(id="tc-1", name="read_file", arguments='{"path": "a"}')
+    last = _make_accumulated_tool_call(id="tc-2", name="write_file", arguments='{"content": "ab')
+    cut_off = _cut_off_orchestrator(_cut_off_result(tool_calls=[complete, last]))
+
+    with pytest.raises(ModelOutputTruncatedException):
+        await cut_off.orchestrator.invoke()
+
+    cut_off.tool_executor.execute.assert_not_awaited()
+    assistant, complete_result, last_result = cut_off.messages
+    assert [tc.function.arguments for tc in assistant.tool_calls] == ['{"path": "a"}', "{}"]
+    assert complete_result.tool_call_id == "tc-1"
+    assert complete_result.content == (
+        "Not run because another call in the same reply was cut off."
+    )
+    assert complete_result.custom_content.state == {IS_ERROR_STATE_KEY: True}
+    assert last_result.tool_call_id == "tc-2" and "`write_file`" in last_result.content
+
+
 def _mock_tool_executor(*, execute=None):
     m = Mock()
     if execute is not None:
