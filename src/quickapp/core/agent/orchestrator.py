@@ -29,6 +29,7 @@ from quickapp.common.chat_completion_stream.json_object_argument_streamer import
     KeyReady,
     ValueComplete,
 )
+from quickapp.common.chat_completion_stream.models import FINISH_REASON_LENGTH
 from quickapp.common.chat_completion_stream.stream_result import ChatStreamAccumulator
 from quickapp.common.chat_completion_stream.tool_call import AccumulatedToolCall
 from quickapp.common.exceptions import (
@@ -378,7 +379,7 @@ class Orchestrator:
 
     def _raise_if_output_truncated(self, stream_result: ChatStreamAccumulator) -> None:
         """Fail the turn if the model output hit the max_tokens limit."""
-        if stream_result.finish_reason != "length":
+        if stream_result.finish_reason != FINISH_REASON_LENGTH:
             return
         # Cut-off output is unusable (tool-call JSON included), and a retry hits the same limit.
         tool_calls = stream_result.tool_calls
