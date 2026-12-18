@@ -268,8 +268,10 @@ class TestToolExecutorDeferredToolGuard:
 class TestToolExecutorAllowlist:
     @pytest.mark.asyncio
     async def test_tool_outside_the_allowlist_is_unknown_and_does_not_run(self):
-        allowed = _make_tool("search", ToolCallResult(content="found", content_type="text/plain"))
-        blocked = _make_tool("delete", ToolCallResult(content="x", content_type="text/plain"))
+        allowed = make_tool_double(
+            "search", ToolCallResult(content="found", content_type="text/plain")
+        )
+        blocked = make_tool_double("delete", ToolCallResult(content="x", content_type="text/plain"))
         executor = ToolExecutor(
             tools=[allowed, blocked],
             model_hidden_tools=[],
@@ -277,7 +279,6 @@ class TestToolExecutorAllowlist:
             perf_timer=MagicMock(),
             processors=[],
             deferred_tool_names=[],
-            lazy_loaded_tools_holder=make_tools_holder(),
             allowlist=ToolAllowlist(names=frozenset({"search"})),
         )
 

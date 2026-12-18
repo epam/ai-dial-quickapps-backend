@@ -8,6 +8,7 @@ from quickapp.common.abstract.tool_call_result_processor import (
     ToolCallResultProcessor,
 )
 from quickapp.common.chat_completion_stream.tool_call import AccumulatedToolCall
+from quickapp.common.tool_allowlist import ToolAllowlist
 from quickapp.common.tool_call_result import ToolCallResult
 from quickapp.common.tool_names import INTERNAL_EXECUTE_DEFERRED_TOOL_NAME
 from quickapp.core.agent.tool_executor import ToolExecutor
@@ -56,6 +57,7 @@ def _executor(
         perf_timer=MagicMock(),
         processors=processors or [],
         deferred_tool_names=[_DEFERRED],
+        allowlist=ToolAllowlist(),
     )
     return executor, deferred, eager
 
@@ -164,6 +166,7 @@ class TestProxyCall:
             perf_timer=MagicMock(),
             processors=[],
             deferred_tool_names=[],
+            allowlist=ToolAllowlist(),
         )
 
         results = await executor.execute([_proxy_call({"name": "hidden_tool", "arguments": {}})])
