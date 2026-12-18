@@ -16,6 +16,14 @@ from quickapp.config.tools.deployment import DialDeploymentTool
 from quickapp.config.tools.internal import InternalTool
 from quickapp.core.agent.agent_module import AgentModule
 from quickapp.dial_files_tooling._tool_configs import COPY_FILE_TOOL_CONFIG
+from quickapp.shared.core_http_pool import CoreHttpPool
+
+
+def _core_http_pool() -> MagicMock:
+    """A pool that lets the openai client build its own ``http_client``."""
+    pool = MagicMock(spec=CoreHttpPool)
+    pool.openai_http_client.return_value = None
+    return pool
 
 
 def test_provide_openai_client_forwards_bearer_to_default_headers():
@@ -32,12 +40,30 @@ def test_provide_openai_client_forwards_bearer_to_default_headers():
             orchestrator_deployment=orchestrator_deployment,
             forwarded_headers={"X-Request-Id": "req-1"},
             bearer=SecretStr("incoming-token"),
+            core_http_pool=_core_http_pool(),
         )
 
     assert openai_client.call_args.kwargs["default_headers"] == {
         "X-Request-Id": "req-1",
         "Authorization": "Bearer incoming-token",
     }
+
+
+def test_provide_openai_client_sends_through_the_shared_pool():
+    pool = _core_http_pool()
+    pool.openai_http_client.return_value = shared_client = MagicMock()
+
+    with patch("quickapp.core.agent.agent_module.AsyncAzureOpenAI") as openai_client:
+        AgentModule().provide_openai_client(
+            dial_settings=MagicMock(url="https://dial.example", api_version="v"),
+            api_key=SecretStr("test-key"),
+            orchestrator_deployment=MagicMock(deployment_id="orchestrator-model"),
+            forwarded_headers={},
+            bearer=None,
+            core_http_pool=pool,
+        )
+
+    assert openai_client.call_args.kwargs["http_client"] is shared_client
 
 
 def test_provide_openai_client_handles_missing_bearer_without_authorization_header():
@@ -54,6 +80,7 @@ def test_provide_openai_client_handles_missing_bearer_without_authorization_head
             orchestrator_deployment=orchestrator_deployment,
             forwarded_headers={"X-Request-Id": "req-1"},
             bearer=None,
+            core_http_pool=_core_http_pool(),
         )
 
     assert openai_client.call_args.kwargs["default_headers"] == {"X-Request-Id": "req-1"}

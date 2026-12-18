@@ -73,6 +73,7 @@ from quickapp.core.agent.orchestrator_deployment_cache_service import (
     OrchestratorDeploymentCacheService,
 )
 from quickapp.core.application._request_context import _RequestContext
+from quickapp.shared.core_http_pool import CoreHttpPool
 
 DEFAULT_QUERY_PARAM = ConfigurableSchemaSimpleType(
     type=JsonTypeEnum.string,
@@ -186,6 +187,7 @@ class AgentModule(Module):
         orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT,
         forwarded_headers: ForwardedHeaders,
         bearer: DIAL_BEARER,
+        core_http_pool: CoreHttpPool,
     ) -> ORCHESTRATOR_AZURE_CLIENT:
         headers = dict(forwarded_headers or {})
 
@@ -198,6 +200,7 @@ class AgentModule(Module):
             azure_deployment=orchestrator_deployment.deployment_id,
             api_version=dial_settings.api_version,
             default_headers=headers,
+            http_client=core_http_pool.openai_http_client(),
         )
         return azure_client
 

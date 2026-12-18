@@ -48,7 +48,8 @@ registering each entry separately: `core/` exposes `core_module` (the app's cent
 `AppModule` + `AgentModule` + `OrchestratorModelModule`), `shared/` exposes `shared_module` (cross-cutting utility modules with
 their own DI wiring; e.g. `ExternalFetchModule` in `shared/external_fetch/` and `HomePathModule`
 (the shared agent-home path resolver) in `shared/home_path/`, `FileTransferModule` (the `file:` argument
-transformer and `FileLoaderService`) in `shared/file_transfer/`, `DeploymentClientModule` (the unpinned
+transformer and `FileLoaderService`) in `shared/file_transfer/`, `CoreHttpPoolModule` (the connection pool shared by the DIAL Core
+clients) in `shared/core_http_pool/`, `DeploymentClientModule` (the unpinned
 `DEPLOYMENT_AZURE_CLIENT` provider) in `shared/deployment_client/`, and `UserAccessModule` (the per-user tool
 access filter and the shared `DeploymentAccess` check) in `shared/user_access/`), and `skills/` exposes `skills_module`
 (the skills registry plus one module per skill source).
