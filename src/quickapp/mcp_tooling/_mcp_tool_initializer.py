@@ -17,7 +17,7 @@ from quickapp.common.exceptions import ToolInitializationException
 from quickapp.common.json_schema_converter import JsonSchemaConverter
 from quickapp.common.localized_string import resolve_localized
 from quickapp.common.model_hidden_tool import ModelHiddenTool
-from quickapp.common.utils import posix_path_last_segment, sanitize_toolname
+from quickapp.common.utils import posix_path_last_segment, prefixed_toolname
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.tools.base import (
     JsonTypeEnum,
@@ -326,7 +326,7 @@ class _MCPToolInitializer(CompletionInitializer):
     ) -> _MCPTool:
         toolset_label = resolve_localized(resolved_toolset.name)
         open_ai_tool = self._convert_to_openai_tool(
-            sanitize_toolname(f"{toolset_label}_{tool.name}"),
+            prefixed_toolname(toolset_label, tool.name),
             tool.description,
             tool.inputSchema,
         )

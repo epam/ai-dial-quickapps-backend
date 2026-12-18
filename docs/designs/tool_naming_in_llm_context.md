@@ -139,9 +139,21 @@ Not a problem: both operations are named via `toolset.name → openai.function.n
 The following are not validated by this design and are considered misconfiguration:
 - Toolset name that is empty or consists entirely of characters that sanitize away (e.g. `"---"`).
 - Toolset name that produces an empty prefix after sanitization.
-- Prefixed tool name that exceeds the 64-character provider limit.
 
 In all these cases the LLM provider will return an error. Defensive validation of toolset names is deferred to a future hardening pass.
+
+### Long prefixed names
+
+Applies to MCP, REST and simple DIAL deployment (`{app}_tool`) names. `prefixed_toolname` builds them:
+- Both parts are cleaned up first: invalid chars become `_`, and a prefix that doesn't start with a letter or `_`
+  gets a leading `_`. Lengths are measured after this.
+- A cleaned-up prefix over 32 chars becomes `{prefix[:27]}_{hash4(prefix)}`. It depends on the prefix alone,
+  so every tool of a toolset shares it.
+- A name still over 64 chars is cut to 59 and ends with `_{hash4(tool)}`.
+- `hash4` is the first 4 hex chars of SHA-256 of the raw value.
+- The name depends only on its own prefix and tool, never on sibling tools, so hooks recompute it the same way.
+- Toolsets with a prefix over 32 chars are renamed even when the full name fits. An old chat that reuses an old
+  name gets "tool not found" and the LLM retries.
 
 ---
 
