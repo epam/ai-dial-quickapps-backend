@@ -407,10 +407,9 @@ class Orchestrator:
         # History drops external calls, so a result for one would have no matching call.
         tool_calls = [tc for tc in tool_calls if tc.name not in self.__tool_names]
         # The error text is for the user; the model needs to know to split the work.
-        target = f"the `{error.argument}` argument" if error.argument else "the arguments"
         model_message = (
-            f"Not run. Your reply hit the max_tokens limit while writing {target} of the "
-            f"`{error.tool_name}` call, so the arguments were cut off and could not be parsed. "
+            f"Not run. Your reply hit the max_tokens limit while writing {error.target}, "
+            "so the arguments were cut off and could not be parsed. "
             "The limit applies to every reply, so the same call will be cut off again. "
             "Split the content across several smaller calls."
         )

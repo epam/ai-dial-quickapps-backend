@@ -1,14 +1,14 @@
 class ModelOutputTruncatedException(RuntimeError):
 
     def __init__(self, tool_name: str | None = None, argument: str | None = None):
-        self.tool_name = tool_name
-        self.argument = argument
+        self.target: str | None = None
         if tool_name is None:
             cause = ", so its response was cut off. Please ask for a shorter answer"
         else:
-            target = f"the `{argument}` argument of " if argument else ""
+            argument_part = f"the `{argument}` argument of " if argument else ""
+            self.target = f"{argument_part}the `{tool_name}` tool call"
             cause = (
-                f" while writing {target}the `{tool_name}` tool call, so the tool was not run. "
+                f" while writing {self.target}, so the tool was not run. "
                 "Please ask for less content in one step"
             )
         super().__init__(
