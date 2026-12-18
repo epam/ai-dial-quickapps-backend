@@ -43,6 +43,7 @@ from quickapp.orchestrator_attachment_strategies.lazy_on_demand._tool_configs im
 from quickapp.shared.external_fetch.external_url_fetch_policy_resolver import (
     ExternalUrlFetchPolicyResolver,
 )
+from quickapp.skills.registry import SkillsRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +93,7 @@ class LazyOnDemandStrategyModule(Module):
         attachment_acceptance: _AttachmentAcceptance,
         expanded_file_urls: ExpandedContextFileUrls,
         external_fetch_policy: ExternalUrlFetchPolicyResolver,
+        skills_registry: SkillsRegistry,
     ) -> list[StagedBaseTool]:
         if not _is_active(app_config):
             return []
@@ -104,6 +106,7 @@ class LazyOnDemandStrategyModule(Module):
             attachment_acceptance,
             expanded_file_urls.urls,
             external_fetch_enabled=external_fetch_policy.is_enabled(),
+            skill_file_paths=skills_registry.bundled_file_paths(),
         ):
             return []
         rendered_tool_config = render_get_content_tool_config(

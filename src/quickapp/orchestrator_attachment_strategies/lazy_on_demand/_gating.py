@@ -21,15 +21,16 @@ def should_enable_get_content_tool(
     attachment_acceptance: _AttachmentAcceptance,
     expanded_folder_file_urls: set[str] | None = None,
     external_fetch_enabled: bool = False,
+    skill_file_paths: Sequence[str] | None = None,
 ) -> bool:
     """True when the deployment accepts input attachments (``input_attachment_types``
     non-empty) **and** either external URL fetching is enabled (a url may then arrive
     via any channel, so it can't be predicted from request-visible files) or some
-    request-visible file — admin context, expanded folder file, or user attachment —
-    has an inferred MIME the orchestrator accepts (deployment declared list, narrowed
-    by the app's own ``accepted_types`` when configured — see
-    :meth:`_AttachmentAcceptance.accepts_mime_type`, the single choke point every MIME
-    gate in this strategy routes through).
+    request-visible file — admin context, expanded folder file, user attachment, or
+    accessible bundled skill file — has an inferred MIME the orchestrator accepts
+    (deployment declared list, narrowed by the app's own ``accepted_types`` when
+    configured — see :meth:`_AttachmentAcceptance.accepts_mime_type`, the single choke
+    point every MIME gate in this strategy routes through).
 
     MIME inference is filename-based (matching ``build_context_entries_async``).
     """
@@ -46,6 +47,11 @@ def should_enable_get_content_tool(
     if expanded_folder_file_urls:
         for url in expanded_folder_file_urls:
             mime = inferred_mime_type_for_file_context_url(url)
+            if attachment_acceptance.accepts_mime_type(mime):
+                return True
+    if skill_file_paths:
+        for path in skill_file_paths:
+            mime = inferred_mime_type_for_file_context_url(path)
             if attachment_acceptance.accepts_mime_type(mime):
                 return True
     for attachment in user_attachments_from_messages(messages):
