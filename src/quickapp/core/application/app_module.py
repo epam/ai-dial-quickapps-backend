@@ -130,6 +130,7 @@ class AppModule(Module):
         return choice.create_stage()
 
     @provider
+    @request_scope
     def __provide_async_dial(
         self,
         dial_settings: DialSettings,

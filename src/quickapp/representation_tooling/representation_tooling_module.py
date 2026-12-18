@@ -4,6 +4,7 @@ from fastapi_injector import request_scope
 from injector import AssistedBuilder, Binder, Module, multiprovider
 
 from quickapp.common import StagedBaseTool
+from quickapp.common.multibind_request_scope import multibind_request_scope
 from quickapp.common.tool_names import INTERNAL_REPRESENTATION_ADD_ATTACHMENT_TOOL_NAME
 from quickapp.config.application import ApplicationConfig
 from quickapp.representation_tooling._add_attachment_tool import _AddAttachmentTool
@@ -20,6 +21,7 @@ class RepresentationToolingModule(Module):
         logger.debug("RepresentationTooling module configuration completed")
 
     @multiprovider
+    @multibind_request_scope
     def _provide_representation_tools(
         self,
         app_config: ApplicationConfig,

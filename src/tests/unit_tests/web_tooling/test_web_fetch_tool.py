@@ -9,11 +9,8 @@ from quickapp.common.project_context import ProjectContext
 from quickapp.dial_core_services.dial_file_service import DialFileService
 from quickapp.shared.external_fetch.external_url_fetcher import (
     ExternalFetchDisabledError,
+    ExternalUrlFetcher,
     FetchedBytes,
-)
-from quickapp.shared.external_fetch.web_content_fetcher import (
-    WebContentFetcher,
-    WebContentFetchError,
 )
 from quickapp.shared.home_path.home_path_resolver import HomePathResolver
 from quickapp.web_tooling._tool_configs import WEB_FETCH_TOOL_CONFIG
@@ -23,6 +20,7 @@ from quickapp.web_tooling._web_fetch_tool import _WebFetchTool
 from tests.unit_tests.dial_files_tooling._helpers import make_config, make_service
 
 _HOME = "files/appbucket/agent/"
+_DIAL_URL = "https://dial.example.com"
 
 
 def _make_tool(
@@ -32,11 +30,13 @@ def _make_tool(
     write_bytes_side_effect=None,
     project: ProjectContext | None = None,
 ) -> tuple[_WebFetchTool, MagicMock]:
-    fetcher = MagicMock(spec=WebContentFetcher)
+    fetcher = MagicMock(spec=ExternalUrlFetcher)
     if isinstance(fetched, Exception):
-        fetcher.fetch_external = AsyncMock(side_effect=fetched)
+        fetcher.fetch = AsyncMock(side_effect=fetched)
     else:
-        fetcher.fetch_external = AsyncMock(return_value=fetched)
+        fetcher.fetch = AsyncMock(return_value=fetched)
+    dial_settings = MagicMock()
+    dial_settings.url = _DIAL_URL
 
     dial_file_service = MagicMock(spec=DialFileService)
     dial_file_service.write_bytes = AsyncMock(side_effect=write_bytes_side_effect)
@@ -49,7 +49,8 @@ def _make_tool(
         stage_wrapper_builder=MagicMock(),
         tool_config=WEB_FETCH_TOOL_CONFIG,
         perf_timer=MagicMock(),
-        web_content_fetcher=fetcher,
+        external_fetcher=fetcher,
+        dial_settings=dial_settings,
         dial_file_service=dial_file_service,
         home_resolver=home_resolver,
         max_inline_size=max_inline_size,
@@ -154,13 +155,32 @@ class TestLoadIntoContext:
         assert len(result.content.encode("utf-8")) < 500
 
     @pytest.mark.asyncio
-    async def test_scheme_error_mapped_to_parameter_error(self):
-        # A wrong-kind-of-URL domain error becomes a retryable parameter error.
-        tool, _ = _make_tool(WebContentFetchError("URL files/x is already in DIAL storage."))
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "projects/b/P/files/context/a.md",
+            "files/bucket/doc.md",
+            "reports/img.png",
+            f"{_DIAL_URL}/v1/files/x/doc.md",
+        ],
+    )
+    async def test_dial_url_rejected_as_parameter_error(self, url: str):
+        # A DIAL / agent-home path is the wrong kind of URL: a retryable parameter error.
+        tool, _ = _make_tool()
         with pytest.raises(InvalidToolCallParameterException) as exc:
-            await tool._run_in_stage_async(stage_wrapper=None, url="files/x")
+            await tool._run_in_stage_async(stage_wrapper=None, url=url)
         assert exc.value.parameter_name == "url"
         assert "DIAL storage" in exc.value.message
+        # Guidance must stay tool-neutral: no other tool availability is assumed.
+        assert "internal_file" not in exc.value.message
+
+    @pytest.mark.asyncio
+    async def test_unsupported_scheme_rejected_as_parameter_error(self):
+        tool, _ = _make_tool()
+        with pytest.raises(InvalidToolCallParameterException) as exc:
+            await tool._run_in_stage_async(stage_wrapper=None, url="ftp://example.com/x")
+        assert exc.value.parameter_name == "url"
+        assert "scheme not supported" in exc.value.message
 
     @pytest.mark.asyncio
     async def test_egress_failure_mapped_to_tool_error(self):

@@ -3,6 +3,7 @@ import ipaddress
 import logging
 import re
 from email.message import Message
+from functools import partial
 from hashlib import sha256
 from typing import Literal
 from urllib.parse import unquote
@@ -11,6 +12,7 @@ import httpx
 from injector import inject
 from pydantic import BaseModel, ConfigDict
 
+from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
 from quickapp.common.url_sanitization import sanitize_url
 from quickapp.common.utils import (
     filename_from_url_path,
@@ -294,30 +296,75 @@ class ExternalUrlFetcher:
         policy: ExternalUrlFetchPolicyResolver,
         size_limit: FileLoadingSizeLimitResolver,
         timeout_resolver: ToolTimeoutResolver,
+        async_close_registry: RequestAsyncCloseRegistry,
     ) -> None:
         self.__settings = settings
         self.__policy = policy
-        self.__size_limit = size_limit
-        self.__timeout_resolver = timeout_resolver
-
-    async def fetch(self, url: str) -> FetchedBytes:
-        reason = self.__policy.resolve_reason()
-        if reason != "allowed":
-            raise ExternalFetchDisabledError(reason=reason, url=url)
-
-        tool_timeout = self.__timeout_resolver.resolve()
-        timeout = httpx.Timeout(
-            connect=self.__settings.connect_timeout_seconds,
+        self._policy_reason = policy.resolve_reason()
+        self._size_limit = size_limit.resolve()
+        tool_timeout = timeout_resolver.resolve()
+        self._timeout = httpx.Timeout(
+            connect=settings.connect_timeout_seconds,
             read=tool_timeout,
             write=tool_timeout,
             pool=tool_timeout,
         )
+        self._fetched_by_url: dict[str, FetchedBytes] = {}
+        self._inflight: dict[str, asyncio.Task[FetchedBytes]] = {}
+        self._closed = False
+        async_close_registry.register("external_url_fetches", self._aclose)
+
+    async def _aclose(self) -> None:
+        """Cancel and drain outstanding fetches when the registry releases its last share."""
+        self._closed = True
+        tasks = list(self._inflight.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        self._inflight.clear()
+        self._fetched_by_url.clear()
+
+    async def fetch(self, url: str) -> FetchedBytes:
+        """Share successful results and in-flight fetches within this request.
+
+        Cancelling a caller only cancels its wait, not the shared fetch. Failed
+        or cancelled fetches are removed so a later call can retry.
+        """
+        if self._closed:
+            raise RuntimeError("External URL fetcher is closed.")
+        cached = self._fetched_by_url.get(url)
+        if cached is not None:
+            return cached
+        task = self._inflight.get(url)
+        if task is None:
+            task = asyncio.create_task(self._fetch_and_cache(url))
+            self._inflight[url] = task
+            task.add_done_callback(partial(self._on_fetch_done, url))
+        return await asyncio.shield(task)
+
+    async def _fetch_and_cache(self, url: str) -> FetchedBytes:
+        fetched = await self._fetch_uncached(url)
+        self._fetched_by_url[url] = fetched
+        return fetched
+
+    def _on_fetch_done(self, url: str, task: asyncio.Task[FetchedBytes]) -> None:
+        # A done callback also runs if the task was cancelled before it started.
+        if self._inflight.get(url) is task:
+            del self._inflight[url]
+        # A failed fetch may have no remaining callers to retrieve its error.
+        # Retrieving it here does not change propagation to active callers.
+        if not task.cancelled():
+            task.exception()
+
+    async def _fetch_uncached(self, url: str) -> FetchedBytes:
+        if self._policy_reason != "allowed":
+            raise ExternalFetchDisabledError(reason=self._policy_reason, url=url)
+
         transport = _SsrfGuardTransport(policy=self.__policy)
-        limit = self.__size_limit.resolve()
 
         async with httpx.AsyncClient(
             transport=transport,
-            timeout=timeout,
+            timeout=self._timeout,
             follow_redirects=True,
             max_redirects=self.__settings.max_redirects,
             headers={"User-Agent": self.__settings.user_agent},
@@ -325,35 +372,7 @@ class ExternalUrlFetcher:
         ) as client:
             try:
                 async with client.stream("GET", url) as response:
-                    response.raise_for_status()
-                    content_length = response.headers.get("content-length")
-                    if content_length is not None:
-                        try:
-                            declared = int(content_length)
-                        except ValueError:
-                            declared = -1
-                        if declared > limit:
-                            raise ExternalFetchError(
-                                reason="size_limit",
-                                url=url,
-                                detail=f"declared size {declared} > limit {limit}",
-                            )
-                    buffer = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        buffer.extend(chunk)
-                        if len(buffer) > limit:
-                            raise ExternalFetchError(
-                                reason="size_limit",
-                                url=url,
-                                detail=f"streamed bytes exceeded limit {limit}",
-                            )
-                    content_type = response.headers.get("content-type")
-                    filename = _derive_filename(response, url, content_type)
-                    return FetchedBytes(
-                        data=bytes(buffer),
-                        content_type=content_type,
-                        filename=filename,
-                    )
+                    return await self._read_response(response, url)
             except (ExternalFetchError, ExternalFetchDisabledError):
                 raise
             except httpx.TooManyRedirects as exc:
@@ -363,3 +382,33 @@ class ExternalUrlFetcher:
             except httpx.HTTPError as exc:
                 logger.debug("External fetch failed for %s", sanitize_url(url), exc_info=True)
                 raise ExternalFetchError(reason="transport", url=url, detail=str(exc)) from exc
+
+    async def _read_response(self, response: httpx.Response, url: str) -> FetchedBytes:
+        response.raise_for_status()
+        content_length = response.headers.get("content-length")
+        if content_length is not None:
+            try:
+                declared = int(content_length)
+            except ValueError:
+                declared = -1
+            if declared > self._size_limit:
+                raise ExternalFetchError(
+                    reason="size_limit",
+                    url=url,
+                    detail=f"declared size {declared} > limit {self._size_limit}",
+                )
+        buffer = bytearray()
+        async for chunk in response.aiter_bytes():
+            buffer.extend(chunk)
+            if len(buffer) > self._size_limit:
+                raise ExternalFetchError(
+                    reason="size_limit",
+                    url=url,
+                    detail=f"streamed bytes exceeded limit {self._size_limit}",
+                )
+        content_type = response.headers.get("content-type")
+        return FetchedBytes(
+            data=bytes(buffer),
+            content_type=content_type,
+            filename=_derive_filename(response, url, content_type),
+        )
