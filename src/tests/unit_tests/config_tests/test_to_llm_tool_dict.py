@@ -124,3 +124,55 @@ def test_file_tools_send_only_json_schema_keywords(tool_config: InternalTool) ->
 
     for param in properties.values():
         assert set(param) <= _JSON_SCHEMA_KEYWORDS
+
+
+def test_preserves_additional_properties_in_llm_tool_dict() -> None:
+    tool = _tool(
+        {
+            "free_map": ConfigurableSchemaObject(
+                type=JsonTypeEnum.object,
+                description="",
+                properties={},
+                additionalProperties=True,
+                display=_DISPLAY,
+            ),
+            "typed_map": ConfigurableSchemaObject(
+                type=JsonTypeEnum.object,
+                description="",
+                properties={},
+                additionalProperties=ConfigurableSchemaSimpleType(
+                    type=JsonTypeEnum.string,
+                    display=_DISPLAY,
+                ),
+            ),
+            "closed_map": ConfigurableSchemaObject(
+                type=JsonTypeEnum.object,
+                description="",
+                properties={},
+                additionalProperties=False,
+            ),
+        }
+    )
+
+    properties = to_llm_tool_dict(tool)["function"]["parameters"]["properties"]
+
+    assert properties == {
+        "free_map": {
+            "type": "object",
+            "properties": {},
+            "description": "",
+            "additionalProperties": True,
+        },
+        "typed_map": {
+            "type": "object",
+            "properties": {},
+            "description": "",
+            "additionalProperties": {"type": "string"},
+        },
+        "closed_map": {
+            "type": "object",
+            "properties": {},
+            "description": "",
+            "additionalProperties": False,
+        },
+    }

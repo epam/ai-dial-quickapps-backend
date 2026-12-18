@@ -65,6 +65,35 @@ class JsonSchemaConverter:
         return variants[0]
 
     @staticmethod
+    def _convert_additional_properties(
+        def_dict: dict[str, Any],
+        name: str | None,
+        seen: set[int] | None,
+        allow_circular_expansion: bool,
+    ) -> bool | _ConfigurableSchema | None:
+        raw = def_dict.get("additionalProperties")
+        if raw is None:
+            return None
+        if isinstance(raw, bool):
+            return raw
+        if not isinstance(raw, dict):
+            raise ValueError(
+                f"Unsupported additionalProperties value {raw!r} for property {name!r}"
+            )
+        if not raw:
+            return True
+        active_seen = seen if seen is not None else set()
+        dict_id = id(raw)
+        if dict_id in active_seen:
+            return True
+        return JsonSchemaConverter._build_schema_from_definition(
+            raw,
+            name=name,
+            seen=active_seen | {dict_id},
+            allow_circular_expansion=allow_circular_expansion,
+        )
+
+    @staticmethod
     def _build_schema_from_definition(
         def_dict: dict[str, Any],
         name: str | None = None,
@@ -104,8 +133,8 @@ class JsonSchemaConverter:
         default_value = def_dict.get("default")
         enum_values = def_dict.get("enum")
 
-        # If type is not specified but there are properties, treat as object
-        if prop_type is None and "properties" in def_dict:
+        # If type is not specified but there are properties or additionalProperties, treat as object
+        if prop_type is None and ("properties" in def_dict or "additionalProperties" in def_dict):
             prop_type = "object"
 
         if prop_type is None:
@@ -122,12 +151,16 @@ class JsonSchemaConverter:
             nested_properties = JsonSchemaConverter._convert_properties(
                 def_dict, seen, allow_circular_expansion
             )
+            additional_properties = JsonSchemaConverter._convert_additional_properties(
+                def_dict, name, seen, allow_circular_expansion
+            )
             return ConfigurableSchemaObject(
                 type=JsonTypeEnum.object,
                 properties=nested_properties,
                 description=description or "",
                 required=def_dict.get("required"),
                 default=default_value,
+                additionalProperties=additional_properties,
             )
         elif prop_type == "array":
             items_def = def_dict.get("items", {})
@@ -191,6 +224,7 @@ class JsonSchemaConverter:
                         type=JsonTypeEnum.object,
                         properties={},
                         description=prop_def.get("description", ""),
+                        additionalProperties=True,
                     )
                 continue
             seen.add(dict_id)
