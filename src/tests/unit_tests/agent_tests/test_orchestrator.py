@@ -642,25 +642,18 @@ async def test_cut_off_text_reply_raises_truncated_error():
 
 
 @pytest.mark.parametrize(
-    "arguments, expected, expected_for_model",
+    "arguments, expected",
     [
         (
             '{"path": "work/content.json", "content": "abc',
-            "the `content` argument of the `write_file`",
-            "the `content` argument of the `write_file` call",
+            "while writing the `content` argument of the `write_file` tool call",
         ),
-        (
-            '{"path": "work/content.json", "con',
-            "while writing the `write_file`",
-            "the arguments of the `write_file` call",
-        ),
-        ('{"pa', "while writing the `write_file`", "the arguments of the `write_file` call"),
+        ('{"path": "work/content.json", "con', "while writing the `write_file` tool call"),
+        ('{"pa', "while writing the `write_file` tool call"),
     ],
 )
 @pytest.mark.asyncio
-async def test_cut_off_tool_call_names_tool_and_argument_without_running_tool(
-    arguments, expected, expected_for_model
-):
+async def test_cut_off_tool_call_names_tool_and_argument_without_running_tool(arguments, expected):
     tool_call = _make_accumulated_tool_call(id="tc-1", name="write_file", arguments=arguments)
     result = _cut_off_result(tool_calls=[tool_call])
     stage = Mock()
@@ -676,7 +669,7 @@ async def test_cut_off_tool_call_names_tool_and_argument_without_running_tool(
     # Recorded as failed so the next turn's history shows the model what happened.
     assistant, tool = cut_off.messages
     assert assistant.tool_calls[0].function.arguments == "{}"
-    assert tool.tool_call_id == "tc-1" and expected_for_model in tool.content
+    assert tool.tool_call_id == "tc-1" and expected in tool.content
     assert "Split the content across several smaller calls" in tool.content
     assert "administrator" not in tool.content
     assert tool.custom_content.state == {IS_ERROR_STATE_KEY: True}
