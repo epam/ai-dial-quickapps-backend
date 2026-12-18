@@ -9,6 +9,8 @@ from typing import Any
 
 from aidial_sdk.chat_completion import Message, Role
 
+from quickapp.common.proxy_tool_call import effective_tool_call
+
 
 def _form_schema_of(message: Message) -> dict[str, Any] | None:
     cc = message.custom_content
@@ -44,7 +46,7 @@ def _tool_name_by_call_id(messages: list[Message]) -> dict[str, str]:
         if message.role != Role.ASSISTANT or not message.tool_calls:
             continue
         for tc in message.tool_calls:
-            result[tc.id] = tc.function.name
+            result[tc.id], _ = effective_tool_call(tc.function.name, tc.function.arguments)
     return result
 
 

@@ -17,7 +17,7 @@ from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.config.application import StageDisplayLevel
 from quickapp.config.tools.base import OpenAiToolConfig, OpenAiToolConfigDict
 from quickapp.config.tools.internal import InternalTool
-from quickapp.core.agent.lazy_loaded_tools_holder import LazyLoadedToolsHolder
+from quickapp.tool_discovery._tool_configs import PROXY_CALL_RULE
 from quickapp.tool_discovery._tool_search_stage_wrapper import _ToolSearchStageWrapper
 from quickapp.tool_discovery._toolset_summary_format import format_toolset_summaries
 from quickapp.tool_discovery.strategies import ToolSearchStrategy
@@ -37,7 +37,6 @@ class _ToolSearchTool(StagedBaseTool):
         catalog: list[DeferredToolCatalogEntry],
         definitions: list[DeferredToolDefinition],
         toolset_summaries: list[DeferredToolsetSummary],
-        lazy_holder: LazyLoadedToolsHolder,
         strategy: ToolSearchStrategy,
         stage_display_level: StageDisplayLevel = StageDisplayLevel.INFO,
         argument_transformers: list[ToolArgumentTransformer] | None = None,
@@ -56,10 +55,12 @@ class _ToolSearchTool(StagedBaseTool):
         self.__definitions_by_name: dict[str, OpenAiToolConfigDict] = {
             definition.name: definition.definition for definition in definitions
         }
-        self.__lazy_holder = lazy_holder
         self.__strategy = strategy
 
     def enrich_openai_tool_schema(self, open_ai_tool: OpenAiToolConfig) -> OpenAiToolConfig:
+        open_ai_tool.function.description += (
+            f"\n\nThe result lists the matching tools with their full schemas. {PROXY_CALL_RULE}"
+        )
         summaries = self.__toolset_summaries
         if not summaries:
             return open_ai_tool
@@ -109,32 +110,39 @@ class _ToolSearchTool(StagedBaseTool):
                 stage_wrapper.add_result(result)
             return result
 
-        discovered: list[str] = []
-        new_definitions = []
-        for name in routing.names:
-            definition = self.__definitions_by_name.get(name)
-            if definition is None:
-                logger.warning("tool_search matched unknown tool name %r — skipping", name)
-                continue
-            discovered.append(name)
-            new_definitions.append(definition)
+        discovered, definitions = self.__resolve(routing.names)
+        if isinstance(stage_wrapper, _ToolSearchStageWrapper):
+            stage_wrapper.set_discovered(discovered)
 
-        if new_definitions:
-            self.__lazy_holder.add(new_definitions)
-
-        if discovered:
-            content = json.dumps(discovered, ensure_ascii=False)
-            content_type = "application/json"
-        else:
-            content = "No matching tools found for the given query."
-            content_type = "text/plain"
-
+        content, content_type = self.__render(discovered, definitions)
         result = ToolCallResult(
             content=content, content_type=content_type, usage=self.__routing_usage(routing.usage)
         )
         if stage_wrapper:
             stage_wrapper.add_result(result)
         return result
+
+    def __resolve(self, names: list[str]) -> tuple[list[str], list[OpenAiToolConfigDict]]:
+        """The routed names that are in the catalog, with their tool definitions."""
+        discovered: list[str] = []
+        definitions: list[OpenAiToolConfigDict] = []
+        for name in names:
+            definition = self.__definitions_by_name.get(name)
+            if definition is None:
+                logger.warning("tool_search matched unknown tool name %r — skipping", name)
+                continue
+            discovered.append(name)
+            definitions.append(definition)
+        return discovered, definitions
+
+    def __render(
+        self, discovered: list[str], definitions: list[OpenAiToolConfigDict]
+    ) -> tuple[str, str]:
+        """The tool result: the schemas the model builds its proxy calls from."""
+        if not discovered:
+            return "No matching tools found for the given query.", "text/plain"
+        schemas = [definition.get("function", definition) for definition in definitions]
+        return json.dumps(schemas, ensure_ascii=False), "application/json"
 
     def __routing_usage(self, usage: ModelUsage | None) -> list[DeploymentUsage] | None:
         if usage is None:
