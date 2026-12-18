@@ -396,6 +396,8 @@ class Orchestrator:
         error: ModelOutputTruncatedException,
     ) -> None:
         """Save the cut-off calls as failed, so the model sees them in the next turn's history."""
+        # History drops external calls, so a result for one would have no matching call.
+        tool_calls = [tc for tc in tool_calls if tc.name not in self.__tool_names]
         # The error text is for the user; the model needs to know to split the work.
         target = f"the `{error.argument}` argument" if error.argument else "the arguments"
         model_message = (

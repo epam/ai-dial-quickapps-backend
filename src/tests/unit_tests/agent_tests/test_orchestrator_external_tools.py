@@ -8,6 +8,7 @@ import pytest
 from aidial_sdk.chat_completion.request import Message, Role
 
 from quickapp.common.chat_completion_stream.tool_call import AccumulatedToolCall
+from quickapp.common.exceptions import ModelOutputTruncatedException
 from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.core.agent import Orchestrator
@@ -552,3 +553,32 @@ async def test_completion_runner_runs_before_request_resources_are_closed():
         await orch.invoke()
 
     assert order == ["runner", "close"]
+
+
+@pytest.mark.parametrize(
+    "tool_names, recorded_ids",
+    [
+        (["int_tool", "ext_tool"], ["id-0"]),
+        (["ext_tool", "int_tool"], ["id-1"]),
+        (["ext_tool"], []),
+    ],
+)
+@pytest.mark.asyncio
+async def test_cut_off_reply_records_only_internal_tool_calls(tool_names, recorded_ids):
+    tool_calls = [_make_tool_call(f"id-{i}", name) for i, name in enumerate(tool_names)]
+    tool_calls[-1]._arguments = '{"x": "ab'
+    result = _stream_result(tool_calls=tool_calls)
+    result.finish_reason = "length"
+    orch, _ = _make_orchestrator(
+        [Message(role=Role.USER, content="hi")],
+        tool_names=frozenset({"ext_tool"}),
+        stream_handler_side_effect=[result],
+    )
+
+    with pytest.raises(ModelOutputTruncatedException):
+        await orch.invoke()
+
+    history = orch._build_tool_execution_history()
+    call_ids = [tc["id"] for msg in history for tc in msg.get("tool_calls", [])]
+    result_ids = [msg["tool_call_id"] for msg in history if msg["role"] == "tool"]
+    assert call_ids == result_ids == recorded_ids
