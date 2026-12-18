@@ -114,8 +114,8 @@ is tracked in Out of Scope and will be addressed in a follow-up once DIAL Core p
 no effect (there is only one synthetic `query` tool) and QuickApps logs a warning if `allowed_tools` was provided.
 
 **Known quirk (inherited from existing `MCPToolSet`):** `allowed_tools` filters on the raw MCP tool name, but the
-agent-visible name goes through `sanitize_toolname` (see §"Synthesised tool name"). Two MCP tools whose raw
-names differ only in characters that `sanitize_toolname` collapses would both survive the filter and then collide
+agent-visible name goes through `prefixed_toolname` (see §"Synthesised tool name"). Two MCP tools whose raw
+names differ only in characters that cleanup collapses would both survive the filter and then collide
 in the registry. This is not introduced by `DialAppToolSet`; it already affects `DialMCPToolSet` / `MCPToolSet`
 and is left as-is for Phase 1 so the new type matches existing behaviour. In practice DIAL MCP servers name
 tools conservatively, so this edge case has not surfaced operationally.
@@ -206,16 +206,16 @@ clean.
 
 ### Synthesised tool name
 
-The agent-visible tool name depends on the branch. Both rules go through `sanitize_toolname`, which replaces
-any consecutive run of characters outside `[a-zA-Z0-9_-]` with a single `_` and truncates the result to 64
-chars (see `src/quickapp/common/utils.py`). The MCP rule matches the existing
+The agent-visible tool name depends on the branch. Both rules use `prefixed_toolname` (see
+`src/quickapp/common/utils.py`), which replaces any consecutive run of characters outside `[a-zA-Z0-9_-]` with a
+single `_`; long names are cut and hashed (see `tool_naming_in_llm_context.md` §"Long prefixed names"). The MCP rule matches the existing
 `_MCPToolInitializer._process_toolset` convention; the fallback rule matches the existing
 `_DeploymentToolInitializer.__init_deployment_tool` convention for `DialDeploymentSimpleTool`.
 
 | Branch   | Rule                                                                                       | Example                                                                                                                                  |
 |----------|--------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------|
-| MCP      | `sanitize_toolname(f"{toolset.name}_{mcp_tool.name}")`                                     | toolset `"ticket-triage"`, MCP tool `classify` → `ticket-triage_classify`                                                                |
-| Fallback | `sanitize_toolname(f"{deployment.id.split('/')[-1].replace('%20', '_')}_tool")` (built by `_convert_to_openai_tool_format`) | deployment id `"support-triage"` → (last segment) `"support-triage"` → (no `%20`) `"support-triage"` → (suffix) `"support-triage_tool"` → (sanitize) `support-triage_tool`; deployment id `"applications/abc/My%20App%201.0"` → (last segment) `"My%20App%201.0"` → (replace) `"My_App_1.0"` → (suffix) `"My_App_1.0_tool"` → (sanitize replaces `.` with `_`) `My_App_1_0_tool` |
+| MCP      | `prefixed_toolname(toolset.name, mcp_tool.name)`                                            | toolset `"ticket-triage"`, MCP tool `classify` → `ticket-triage_classify`                                                                |
+| Fallback | `prefixed_toolname(deployment.id.split('/')[-1].replace('%20', '_'), "tool")` (built by `_convert_to_openai_tool_format`) | deployment id `"support-triage"` → (last segment) `"support-triage"` → (no `%20`) `"support-triage"` → (suffix) `"support-triage_tool"` → (clean up) `support-triage_tool`; deployment id `"applications/abc/My%20App%201.0"` → (last segment) `"My%20App%201.0"` → (replace) `"My_App_1.0"` → (suffix) `"My_App_1.0_tool"` → (clean up replaces `.` with `_`) `My_App_1_0_tool` |
 
 **MCP branch — toolset-name prefix is intentional.** MCP servers publish many tools and the prefix disambiguates
 collisions across multiple `DialAppToolSet` / `DialMCPToolSet` / `MCPToolSet` entries pointing at different
@@ -229,7 +229,7 @@ deployment would surface under different names depending on which `DialAppToolSe
 resolver's customisation (`attachment` / `fallback_configuration` propagation via `model_copy`) leaves
 `open_ai_tool.function.name` untouched.
 
-**Hyphen handling.** `sanitize_toolname` preserves hyphens — they're part of the allowed character set. So
+**Hyphen handling.** `prefixed_toolname` preserves hyphens — they're part of the allowed character set. So
 `support-triage_tool` stays as-is. Spaces, slashes, periods, and non-ASCII characters collapse to `_`. This
 matters for deployment ids like `applications/{hash}/My%20App%201.0` (Cyrillic and other non-ASCII characters
 in display-name-derived ids would otherwise produce tool names rejected by LLM tool-name schemas).
@@ -616,7 +616,7 @@ forwarded; other types are filtered. `transport` is omitted, so the resolver aut
 ```
 
 With `features.mcp` absent or false, the agent sees one tool (fallback rule from §"Synthesised tool name"):
-`legacy-bot-v1_tool` — no toolset-name prefix; hyphens preserved by `sanitize_toolname`. The tool accepts a
+`legacy-bot-v1_tool` — no toolset-name prefix; hyphens preserved by `prefixed_toolname`. The tool accepts a
 `query` string (and optionally `attachment_urls` if the deployment advertises `input_attachment_types`).
 Agent-visible schema matches today's `DialDeploymentSimpleTool`.
 

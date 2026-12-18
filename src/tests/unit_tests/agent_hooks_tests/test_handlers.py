@@ -15,6 +15,7 @@ from quickapp.common.background_execution import notify_background_first_chunk
 from quickapp.common.hook_context.context import HookMessage, RequestStartHookContext
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.common.staged_base_tool import StagedBaseTool
+from quickapp.common.utils import prefixed_toolname
 from quickapp.config.application import StageDisplayLevel
 from quickapp.config.hooks import ToolCallHookConfig
 from tests.unit_tests.common.common import make_provider
@@ -54,6 +55,10 @@ class TestNames:
     def test_resolve_with_toolset_is_sanitized_prefix(self) -> None:
         config = _config(toolset_name="memory_server", tool_name="get")
         assert resolve_hook_tool_name(config) == "memory_server_get"
+
+    def test_resolve_with_long_toolset_matches_cut_tool_name(self) -> None:
+        config = _config(toolset_name="t" * 64, tool_name="get")
+        assert resolve_hook_tool_name(config) == prefixed_toolname("t" * 64, "get")
 
     def test_display_name_prefers_name(self) -> None:
         assert hook_display_name(_config(name="my hook")) == "my hook"
