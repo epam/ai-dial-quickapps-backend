@@ -118,8 +118,11 @@ skills) are visible to transformers:
   transport-only `ClientChannelService`. Toolsets that succeed are retried; failures are recorded
   as `ToolInitializationException`. The same mechanism applies during tool execution: `_MCPTool` catches
   401 from `_MCPToolsetClient`, requests sign-in, and retries the call once. The
-  `X-DIAL-CLIENT-CHANNEL-ID` request header enables this flow; without it, 401 errors fall through to
-  the standard error path. Wall-clock wait for the user: env `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`
+  `X-DIAL-CLIENT-CHANNEL-ID` request header enables this flow. Without it (an API key, a script, a
+  dial-scheduler run), nobody can sign in: a 401 at initialization fails the turn with
+  `code: toolset_signin_required` and `toolsets: [<DIAL toolset id>]` (a `403` without streaming, the final
+  error chunk of a stream), so a client can offer "Log in and retry"; a 401 during tool execution is a tool
+  error. Wall-clock wait for the user: env `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`
   (default `120.0`; the deprecated `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS` is still read, with a
   warning at startup, when the new one is unset). See `docs/designs/interactive_login.md` for the full
   design.
@@ -158,6 +161,9 @@ skills) are visible to transformers:
   still get the answer. Workaround: a tool timeout above the channel timeout (the default 300 s is).
 - **A request whose body can be sent only once** (a streamed upload) is not repeated after a consent; the
   caller gets the original 403. `aidial-client` sends bytes or multipart files, which repeat.
+- **An older dial-scheduler does not know `toolset_signin_required`**: a scheduled run whose toolset needs a
+  sign-in shows as a generic failure and may be retried, failing the same way each time. Workaround: sign in to
+  the toolset once in a normal chat with the same agent; Core keeps the credentials and later runs reuse them.
 
 ### 6. Error Handling
 

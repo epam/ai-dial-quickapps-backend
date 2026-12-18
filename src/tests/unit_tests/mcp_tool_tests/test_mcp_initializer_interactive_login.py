@@ -15,6 +15,7 @@ from quickapp.dial_core_services.client_channel_result import ClientChannelResul
 from quickapp.mcp_tooling._mcp_tool import _MCPTool
 from quickapp.mcp_tooling._mcp_tool_initializer import _MCPToolInitializer
 from quickapp.mcp_tooling._mcp_unauthorized_exception import MCPUnauthorizedException
+from quickapp.mcp_tooling._toolset_signin_required_exception import ToolsetSigninRequiredException
 from tests.unit_tests.common.common import make_access_filter, make_provider, noop_timeout_resolver
 
 
@@ -89,6 +90,7 @@ def _make_initializer(
     toolset_list,
     signin_service=None,
     toolset_client_builder=None,
+    can_ask: bool = True,
 ):
     mcp_context = MagicMock()
 
@@ -105,6 +107,7 @@ def _make_initializer(
     if signin_service is None:
         signin_service = AsyncMock()
         signin_service.request_signin_batch = AsyncMock(return_value={})
+    signin_service.can_ask = MagicMock(return_value=can_ask)
 
     # api_key_provider must return a SecretStr for DialMCPToolSet resolution
     api_key_provider = MagicMock()
@@ -303,27 +306,32 @@ async def test_batch_multiple_toolsets():
 
 
 @pytest.mark.asyncio
-async def test_no_channel_appends_exception():
-    """Login returns NO_CHANNEL → ToolInitializationException with appropriate message."""
-    ts = _make_dial_toolset(deployment_id="toolsets/public/ts1", name="ts1")
+async def test_no_channel_raises_signin_required_with_every_toolset():
+    """No client channel → one ToolsetSigninRequiredException naming every toolset, nobody asked."""
+    ts1 = _make_dial_toolset(deployment_id="toolsets/public/ts1", name="Office")
+    ts2 = _make_dial_toolset(deployment_id="toolsets/public/ts2", name="Jira")
 
     conn = MagicMock()
-    conn.get_tools_list = AsyncMock(side_effect=MCPUnauthorizedException("ts1"))
+    conn.get_tools_list = AsyncMock(side_effect=MCPUnauthorizedException("ts"))
     _setup_open_init_session(conn)
     conn_builder = MagicMock()
     conn_builder.build.return_value = conn
 
-    signin_service = AsyncMock()
-    signin_service.request_signin_batch = AsyncMock(
-        return_value={"toolsets/public/ts1": ClientChannelResult.NO_CHANNEL}
+    initializer, mcp_context, signin_service = _make_initializer(
+        [ts1, ts2], toolset_client_builder=conn_builder, can_ask=False
     )
+    with pytest.raises(ToolsetSigninRequiredException) as excinfo:
+        await initializer.initialize()
 
-    initializer, mcp_context, _ = _make_initializer(
-        [ts], signin_service=signin_service, toolset_client_builder=conn_builder
+    exc = excinfo.value
+    assert exc.status_code == 403
+    assert exc.type == "permission_error"
+    assert exc.code == "toolset_signin_required"
+    assert exc.extra_fields == {"toolsets": ["toolsets/public/ts1", "toolsets/public/ts2"]}
+    assert exc.display_message == (
+        "Sign in to these toolsets and run the request again: Office, Jira"
     )
-    await initializer.initialize()
-
-    assert mcp_context.append_exception.call_count == 1
-    exc = mcp_context.append_exception.call_args[0][0]
-    assert isinstance(exc, ToolInitializationException)
-    assert "no client channel" in exc.message.lower()
+    # Nobody is asked, nothing is retried and no initialization issue is recorded.
+    signin_service.request_signin_batch.assert_not_awaited()
+    assert conn.get_tools_list.await_count == 2
+    mcp_context.append_exception.assert_not_called()

@@ -43,6 +43,7 @@ from ._mcp_tool import _MCPTool
 from ._mcp_tooling_context import _MCPToolingContext
 from ._mcp_toolset_client import _MCPToolsetClient
 from ._mcp_unauthorized_exception import MCPUnauthorizedException
+from ._toolset_signin_required_exception import ToolsetSigninRequiredException
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +91,6 @@ def _format_leaf_for_user(label: str, exc: BaseException) -> str:
 
 
 _LOGIN_RESULT_MESSAGES: dict[ClientChannelResult, str] = {
-    ClientChannelResult.NO_CHANNEL: "Toolset '{name}' requires sign-in, but no client channel is available",
     ClientChannelResult.DENIED: "Sign-in was denied for toolset '{name}'",
     ClientChannelResult.TIMEOUT: "Sign-in timed out for toolset '{name}'",
     ClientChannelResult.ERROR: "Sign-in failed for toolset '{name}'",
@@ -233,8 +233,18 @@ class _MCPToolInitializer(CompletionInitializer):
         return unauthorized
 
     async def _interactive_login_and_retry(self, unauthorized: list[DialMCPToolSet]) -> None:
-        """Batch interactive login for unauthorized toolsets, then retry successful ones."""
+        """Batch interactive login for unauthorized toolsets, then retry successful ones.
+
+        Raises ``ToolsetSigninRequiredException`` when there is no client channel: nobody can
+        sign in, so the turn must fail rather than go on without the toolsets.
+        """
         deployment_ids = [ts.deployment_id for ts in unauthorized]
+        if not self.__signin_service.can_ask():
+            raise ToolsetSigninRequiredException(
+                toolset_ids=deployment_ids,
+                labels=[_toolset_label_for_error(ts) for ts in unauthorized],
+            )
+
         signin_results = await self.__signin_service.request_signin_batch(deployment_ids)
 
         retry_toolsets: list[DialMCPToolSet] = []
