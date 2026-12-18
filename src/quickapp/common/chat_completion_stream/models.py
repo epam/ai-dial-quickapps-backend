@@ -6,6 +6,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from quickapp.common.deployment_usage import ModelUsage
 
+# finish_reason of a reply that hit the max_tokens limit.
+FINISH_REASON_LENGTH = "length"
+
 
 class NormalizedCustomContent(BaseModel):
     """Per-delta custom payload. ``attachments``: ``Attachment``"""
