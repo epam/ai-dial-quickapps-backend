@@ -238,6 +238,15 @@ class Orchestrator:
             )
         )
 
+        if stream_result.usage and self.__SHOW_USAGE_STATISTICS:
+            self.__usage_statistics_list.append(
+                DeploymentUsage(
+                    model_name=self.__orchestrator_deployment_name,
+                    prompt_tokens=stream_result.usage.prompt_tokens,
+                    completion_tokens=stream_result.usage.completion_tokens,
+                )
+            )
+
         if stream_result.finish_reason == "length":
             # Cut-off output is unusable (tool-call JSON included), and a retry hits the same limit.
             if not tool_calls:
@@ -278,14 +287,6 @@ class Orchestrator:
             )
         )
 
-        if stream_result.usage and self.__SHOW_USAGE_STATISTICS:
-            self.__usage_statistics_list.append(
-                DeploymentUsage(
-                    model_name=self.__orchestrator_deployment_name,
-                    prompt_tokens=stream_result.usage.prompt_tokens,
-                    completion_tokens=stream_result.usage.completion_tokens,
-                )
-            )
         self.__perf_timer.add_milestone(period, "assistant_response_received")
         _log_messages("Message from agent", self.__messages_context.messages)
 

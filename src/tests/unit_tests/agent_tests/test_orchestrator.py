@@ -616,6 +616,9 @@ def _cut_off_orchestrator(stream_result: SimpleNamespace):
     )
 
 
+_CUT_OFF_USAGE = DeploymentUsage(model_name="test-model", prompt_tokens=1, completion_tokens=300)
+
+
 def _cut_off_result(tool_calls: list[AccumulatedToolCall]) -> SimpleNamespace:
     return SimpleNamespace(
         content="partial answer",
@@ -631,12 +634,15 @@ def _cut_off_result(tool_calls: list[AccumulatedToolCall]) -> SimpleNamespace:
 
 @pytest.mark.asyncio
 async def test_cut_off_text_reply_raises_truncated_error():
-    orchestrator, messages, *_ = _cut_off_orchestrator(_cut_off_result(tool_calls=[]))
+    orchestrator, messages, _, _, _, usage_service, _ = _cut_off_orchestrator(
+        _cut_off_result(tool_calls=[])
+    )
 
     with pytest.raises(ModelOutputTruncatedException):
         await orchestrator.invoke()
 
     assert messages == []
+    usage_service.process_usage_statistics.assert_awaited_once_with([_CUT_OFF_USAGE])
 
 
 @pytest.mark.parametrize(
@@ -663,7 +669,9 @@ async def test_cut_off_tool_call_names_tool_and_argument_without_running_tool(
     result = _cut_off_result(tool_calls=[tool_call])
     stage = Mock()
     result.adopted_tool_stages = {"tc-1": SimpleNamespace(stage=stage)}
-    orchestrator, messages, _, tool_executor, _, _, state_holder = _cut_off_orchestrator(result)
+    orchestrator, messages, _, tool_executor, _, usage_service, state_holder = (
+        _cut_off_orchestrator(result)
+    )
 
     with pytest.raises(ModelOutputTruncatedException, match=expected) as error:
         await orchestrator.invoke()
@@ -679,6 +687,7 @@ async def test_cut_off_tool_call_names_tool_and_argument_without_running_tool(
     assert "administrator" not in tool.content
     assert tool.custom_content.state == {IS_ERROR_STATE_KEY: True}
     state_holder.add_state.assert_any_call(STATE_KEY_ORCHESTRATOR, {})
+    usage_service.process_usage_statistics.assert_awaited_once_with([_CUT_OFF_USAGE])
 
 
 def _mock_tool_executor(*, execute=None):
