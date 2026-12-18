@@ -16,6 +16,8 @@ A third revision, driven by field testing, changed the oversized-inline contract
 
 A fourth revision, from PR review, made three refinements. **(a) Text detection is a UTF-8 decode attempt**, not a content-type allowlist: the tool decodes the body and treats a `UnicodeDecodeError` as binary — `WebContentFetcher` is slimmed to fetch + scheme-classify and no longer owns `is_textual`/`decode`. **(b) The shared fetcher raises only domain errors** (`WebContentFetchError`, or the egress `ExternalFetchError` / `ExternalFetchDisabledError`), leaving the tool to choose the agent-facing exception — the shared helper knows nothing about tools. **(c) A fetch outcome on a *valid* URL is a tool error, not a parameter error**: an egress failure (disabled, host, SSRF, size, timeout, transport) or a non-text body raises `WebFetchToolErrorException` (a `ToolErrorException`), forwarded to the model via the tool's `fallback_configuration`; only a wrong *kind* of URL (DIAL path, unsupported scheme) is an `InvalidToolCallParameterException`. The oversized-inline head is also simplified to a plain byte cut (no line-boundary trim), preserving only the strictly-below-cap budget.
 
+A fifth revision, from PR review of the request-scoped fetch cache, removed `WebContentFetcher`. The cache moved into `ExternalUrlFetcher`, which left the helper with URL-scheme classification and a one-line delegation, and the tool was its only consumer. The classification now lives in the tool and raises `InvalidToolCallParameterException` directly, so `WebContentFetchError` is gone too. Behaviour and agent-facing messages are unchanged.
+
 ## Problem Statement
 
 The agent today has two halves of a capability but not the bridge between them:
@@ -32,7 +34,7 @@ Without it, an agent that needs the *contents* of a web page has no path: extern
 - **Read in one call.** Fetching a text URL returns the content inline in a single tool call — no file written, no follow-up required — with nothing more than a URL.
 - **Persist for the file tools, on demand.** The same tool, given a destination, pulls a resource into the workspace as a durable DIAL file so the existing `internal_file_*` tools can operate on it.
 - **One capability, one switch.** A single feature flag exposes the whole fetch capability; the agent chooses read-now vs. keep-it per call by supplying (or omitting) one argument.
-- **Self-contained.** The tool depends only on the shared fetch helper and the shared home-path resolver — not on the `internal_file_*` family or the large-tool-response offload processor. This extends to what the tool *says*: every agent-facing message is tool-neutral, because the file tools (or any other content-processing tool) are independently gated and may not be enabled.
+- **Self-contained.** The tool depends only on `ExternalUrlFetcher` and the shared home-path resolver — not on the `internal_file_*` family or the large-tool-response offload processor. This extends to what the tool *says*: every agent-facing message is tool-neutral, because the file tools (or any other content-processing tool) are independently gated and may not be enabled.
 - **Bounded inline output.** Inline reads never dump unbounded content into the LLM context; a hard, tool-owned cap truncates oversized text to its head plus an explicit notice.
 - **Zero new egress surface.** Every fetch goes through the existing `ExternalUrlFetcher`, inheriting the two-tier egress policy, host allowlist, SSRF guard, and size/redirect/timeout caps verbatim.
 
@@ -150,7 +152,7 @@ Consequences:
 flowchart TD
     WF["internal_web_fetch(url, save_path)"] --> B{"classify_url"}
 
-    subgraph shared["shared fetch helper (Component 3) — raises domain errors; tool maps them"]
+    subgraph shared["classify + fetch (Component 3) — fetcher raises domain errors; tool maps them"]
       direction TB
       B -->|DIAL| E1["parameter error:<br/>already in DIAL storage (tool-neutral)"]
       B -->|unsupported| E2["parameter error:<br/>unsupported scheme"]
@@ -172,11 +174,11 @@ flowchart TD
 
 ### Component 1: `internal_web_fetch` (the single tool)
 
-- **What:** a built-in tool, `internal_web_fetch`, in a dedicated `web_tooling` module (`WebToolingModule`, `@preview_module`). A plain `StagedBaseTool` — it does **not** subclass `_DialFileTool`; for saving it injects the shared `HomePathResolver` (Component 4) instead. Depends on the shared fetch helper (Component 3). Enabled by `features.web_fetch.enabled` (Component 5).
+- **What:** a built-in tool, `internal_web_fetch`, in a dedicated `web_tooling` module (`WebToolingModule`, `@preview_module`). A plain `StagedBaseTool` — it does **not** subclass `_DialFileTool`; for saving it injects the shared `HomePathResolver` (Component 4) instead. Classifies the URL and fetches it through `ExternalUrlFetcher` (Component 3). Enabled by `features.web_fetch.enabled` (Component 5).
 - **Arguments:**
   - `url: str` (required) — the http(s) URL to fetch.
   - `save_path: str` (optional) — the workspace-relative destination for the fetched file (e.g. `data.py`, `docs/readme.md`). **Its presence is the switch:** omit it to read the content inline; provide it to persist the resource there and get back the saved path. Subdirectories are allowed; DIAL-style (`files/…`) paths are rejected (Component 4).
-- **Semantics:** run the shared helper to classify + fetch, then branch on whether `save_path` was given:
+- **Semantics:** classify the URL and fetch it, then branch on whether `save_path` was given:
   - **omitted** → require the body to decode as UTF-8 text (Component 3); a non-decodable (binary) body → a **tool error** (`WebFetchToolErrorException`, forwarded) telling the agent to re-call with a `save_path` (UC-4). Textual content at or above the inline cap is truncated with a notice (Component 2, UC-3); otherwise the full decoded text is returned inline (code-block wrapped, consistent with the file-tool stage formatting).
   - **given** → persist any content type at `save_path` under the agent home (Component 4) and return the saved relative path (+ a short preview when textual). No size guard.
 - **Return shape:** without `save_path` → inline text in `ToolCallResult.content`. With `save_path` → the saved relative path (+ optional preview) in `ToolCallResult.content`. Never sets `result.attachments` (see Component 4, "No user-choice propagation").
@@ -190,12 +192,12 @@ flowchart TD
 - **The invariant survives truncation (notice budgeting).** Because the notice embeds only up-front values, it is rendered once and the head budget is simply `max_inline_size` minus the notice's exact byte length, minus the separator, minus one — so notice + head together are always **strictly** below the cap. The global offloader offloads when `size >= size_threshold` (`_offload_processor.py`: it skips only when `size < size_threshold`), so at the default (cap == threshold) a returned result — full or truncated — never reaches the offloader's trigger. The invariant is thus provable, not merely asserted. (A pathological cap smaller than the notice itself yields the notice alone; `max_inline_size` is validated `gt=0` and realistic values are KBs.)
 - **Comparison is `>=` (at-or-above truncates),** so exactly-at-cap content is truncated too and a returned result is always strictly below the cap.
 
-### Component 3: Shared fetch helper (`WebContentFetcher`)
+### Component 3: URL classification and fetch
 
-- **What:** a small helper (`shared/external_fetch/web_content_fetcher.py`) covering the common front half both branches share: classify the URL, then fetch it. Its only entry point is `fetch_external(url)`. It is **tool-agnostic** — it raises only domain errors and never imports a tool exception.
-- **Classification:** `classify_url` (`common/url_classification.py`) → `UrlScheme.{DIAL,DIAL_APPDIR_RELATIVE,EXTERNAL,UNSUPPORTED}`. A DIAL / agent-home-relative URL or an unsupported scheme raises **`WebContentFetchError`** (a plain domain exception defined in this module) carrying a ready, tool-neutral message. The tool maps it to an `InvalidToolCallParameterException` on `url` (UC-6) — a wrong *kind* of URL is a parameter the model should correct.
-- **Fetch:** wraps `ExternalUrlFetcher.fetch(url)` → `FetchedBytes{data, content_type, filename}`. This is where the **entire egress policy is enforced** (admin switch, per-app opt-out, host allowlist, SSRF guard, size/redirect/timeout caps). `ExternalFetchDisabledError` / `ExternalFetchError` **propagate unchanged**; the tool catches them and raises `WebFetchToolErrorException` (forwarded to the model via the fallback config) — the URL was valid, so the failure is a tool error, not a bad parameter.
-- **Request-scoped fetch cache (third revision):** successful fetches are cached by URL for the lifetime of the (request-scoped) instance, so the natural follow-up to a truncated inline read — re-calling the same URL with a `save_path` — does not re-download. Errors are not cached (they may be transient).
+- **What:** the front half both branches share: classify the URL, then fetch it. Both steps run inside the tool (`_WebFetchTool.__fetch`); there is no separate helper class.
+- **Classification:** `classify_url` (`common/url_classification.py`) → `UrlScheme.{DIAL,DIAL_APPDIR_RELATIVE,EXTERNAL,UNSUPPORTED}`. A DIAL / agent-home-relative URL or an unsupported scheme raises an `InvalidToolCallParameterException` on `url` (UC-6) with a ready, tool-neutral message — a wrong *kind* of URL is a parameter the model should correct.
+- **Fetch:** `ExternalUrlFetcher.fetch(url)` → `FetchedBytes{data, content_type, filename}`. This is where the **entire egress policy is enforced** (admin switch, per-app opt-out, host allowlist, SSRF guard, size/redirect/timeout caps). `ExternalFetchDisabledError` / `ExternalFetchError` are caught by the tool, which raises `WebFetchToolErrorException` (forwarded to the model via the fallback config) — the URL was valid, so the failure is a tool error, not a bad parameter.
+- **Request-scoped fetch cache:** owned by `ExternalUrlFetcher` and shared with the other consumers of external URLs (the `file:` loader). Successful fetches are cached by URL and concurrent calls share one in-flight fetch, so the natural follow-up to a truncated inline read — re-calling the same URL with a `save_path` — does not re-download. Errors are not cached (they may be transient).
 - **Text detection lives in the tool, as a UTF-8 decode attempt.** There is no content-type allowlist or charset parsing: the tool calls `data.decode("utf-8")` and treats a success as text and a `UnicodeDecodeError` as binary. The inline branch uses this to gate returning text (binary → tool error, UC-4); the save branch uses it to decide whether to attach a preview. Trade-off: non-UTF-8 text (e.g. a latin-1 page) is read as binary and must be saved — accepted for phase-1 simplicity over the previous content-type heuristic.
 - **No content-sniffing libraries** in phase-1. `FetchedBytes.filename` is still produced by `ExternalUrlFetcher` but is unused by this tool (saving always uses the caller's `save_path`).
 
@@ -321,14 +323,13 @@ None. The tool is purely additive and opt-in via app config.
 
 - `shared/home_path/home_path_resolver.py` + `home_path_module.py` — public `HomePathResolver` (moved from `dial_files_tooling/_home_path_resolver.py`) and `HomePathModule`, spliced into `shared_module`.
 - `web_tooling/web_tooling_module.py` — `WebToolingModule` (`@preview_module`; `configure` + `@multiprovider`).
-- `web_tooling/_web_fetch_tool.py` — the `internal_web_fetch` tool (plain `StagedBaseTool`; injects the shared fetch helper + shared home resolver; branches on `save_path`).
+- `web_tooling/_web_fetch_tool.py` — the `internal_web_fetch` tool (plain `StagedBaseTool`; injects `ExternalUrlFetcher` + shared home resolver; classifies the URL; branches on `save_path`).
 - `web_tooling/_tool_configs.py` — the tool's `InternalTool` config (`WEB_FETCH_TOOL_CONFIG`), with `url` and optional `save_path` parameters and a `fallback_configuration` that forwards tool-error messages.
 - `web_tooling/_web_fetch_stage_wrapper.py` — the tool's stage wrapper.
 - `web_tooling/_web_fetch_tool_error_exception.py` — `WebFetchToolErrorException` (a `ToolErrorException`) for fetch failures on a valid URL (egress denied, non-text body, …).
 - `web_tooling/_truncation.py` — the truncation-notice format, shared by the tool (composes notice + head) and the stage wrapper (splits the notice back off for display outside the verbatim block).
 - `config/web_fetch.py` — `WebFetchConfig` (`enabled`, `max_inline_size` with `gt=0`).
-- `shared/external_fetch/web_content_fetcher.py` — the shared fetch helper (Component 3): `fetch_external` + the domain error `WebContentFetchError` (fetch + scheme-classify only; tool-agnostic).
-- Unit tests for the tool (both branches) and the fetch helper.
+- Unit tests for the tool (both branches, URL rejection).
 
 ### Modified files (vs. `development`)
 
@@ -360,7 +361,7 @@ The current branch already carries a superseded two-tool implementation. Bringin
 - **inline:** UTF-8 content at/over the cap → leading truncation notice + head (accurate total byte count, `save_path` guidance, no `internal_file_*` name-drops), whole result strictly below the cap, no file written.
 - **stage rendering:** truncation notice split off and rendered outside the verbatim content block; non-truncated content untouched; fetched text merely resembling a notice (no composed separator) is not split.
 - **inline:** non-UTF-8 / binary body → tool error (forwarded) telling the agent to pass a `save_path`.
-- **fetch helper:** repeat fetch of the same URL within a request → served from the cache; scheme rejections raise `WebContentFetchError`; egress errors propagate unchanged (not cached).
+- **url:** DIAL / agent-home paths and unsupported schemes → `InvalidToolCallParameterException` on `url`, no fetch; egress errors → tool error (not cached by the fetcher, so a retry fetches again). The same-URL cache itself is covered by the `ExternalUrlFetcher` tests.
 - **save:** textual → persisted at `save_path` under agent home, relative path + preview returned.
 - **save:** binary → persisted at `save_path`, relative path + content type + size returned, no inline body.
 - **save:** `save_path` with a subdirectory → persisted at that workspace-relative path.
