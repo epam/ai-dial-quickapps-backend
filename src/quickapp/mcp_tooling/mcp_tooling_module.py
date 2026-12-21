@@ -32,6 +32,7 @@ from quickapp.mcp_tooling._read_mcp_resource_tool import (
     READ_MCP_RESOURCE_TOOL_CONFIG,
     _ReadMcpResourceTool,
 )
+from quickapp.mcp_tooling._signin_service import _SigninService
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,7 @@ class MCPToolingModule(Module):
             _MCPEagerResourceTransformer, to=_MCPEagerResourceTransformer, scope=request_scope
         )
         binder.bind(_ReadMcpResourceTool, to=_ReadMcpResourceTool, scope=request_scope)
+        binder.bind(_SigninService, to=_SigninService, scope=request_scope)
         logger.debug("MCPToolingModule module configuration completed")
 
     @staticmethod

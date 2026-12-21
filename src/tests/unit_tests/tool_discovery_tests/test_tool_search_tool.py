@@ -1,3 +1,4 @@
+import json
 from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
@@ -14,6 +15,7 @@ from quickapp.config.tools.base import (
     OpenAiToolFunctionParameters,
 )
 from quickapp.tool_discovery._routing_result import RoutingResult
+from quickapp.tool_discovery._tool_configs import PROXY_CALL_RULE
 from quickapp.tool_discovery._tool_search_stage_wrapper import _ToolSearchStageWrapper
 from quickapp.tool_discovery._tool_search_tool import _ToolSearchTool
 
@@ -34,7 +36,6 @@ def _make_tool(
     toolset_summaries: list[DeferredToolsetSummary] | None = None,
     catalog: list[DeferredToolCatalogEntry] | None = None,
     definitions: list[DeferredToolDefinition] | None = None,
-    lazy_holder: MagicMock | None = None,
 ) -> _ToolSearchTool:
     strategy = MagicMock()
     strategy.search = AsyncMock(return_value=routing or RoutingResult())
@@ -45,7 +46,6 @@ def _make_tool(
         catalog=catalog or [],
         definitions=definitions or [],
         toolset_summaries=toolset_summaries or [],
-        lazy_holder=lazy_holder or MagicMock(),
         strategy=strategy,
     )
 
@@ -55,24 +55,21 @@ _CATALOG: list[DeferredToolCatalogEntry] = [
 ]
 
 
-def _routed_tool(routed: list[str], lazy_holder: MagicMock | None = None) -> _ToolSearchTool:
+def _routed_tool(routed: list[str]) -> _ToolSearchTool:
     return _make_tool(
         routing=RoutingResult(names=routed),
         catalog=_CATALOG,
         definitions=[DeferredToolDefinition(name="tool_a", definition={"type": "function"})],
-        lazy_holder=lazy_holder,
     )
 
 
 class TestRoutingFailure:
     @pytest.mark.asyncio
-    async def test_failure_is_reported_as_error_result_and_nothing_is_added(self):
-        lazy_holder = MagicMock()
+    async def test_failure_is_reported_as_error_result(self):
         tool = _make_tool(
             routing=RoutingResult(failures=["Routing model 'm1' is unavailable: not found."]),
             catalog=_CATALOG,
             definitions=[DeferredToolDefinition(name="tool_a", definition={"type": "function"})],
-            lazy_holder=lazy_holder,
         )
 
         result = await tool._run_in_stage_async(None, None, query="calendar")
@@ -81,7 +78,9 @@ class TestRoutingFailure:
         assert "Tool search failed" in result.content
         assert "Routing model 'm1' is unavailable" in result.content
         assert "do not call this tool again" in result.content
-        lazy_holder.add.assert_not_called()
+
+
+_PROXY_NOTE = f"\n\nThe result lists the matching tools with their full schemas. {PROXY_CALL_RULE}"
 
 
 class TestEnrichOpenAiToolSchema:
@@ -91,7 +90,7 @@ class TestEnrichOpenAiToolSchema:
 
         result = tool.enrich_openai_tool_schema(open_ai_tool)
 
-        assert result.function.description == "Search for additional tools."
+        assert result.function.description == "Search for additional tools." + _PROXY_NOTE
 
     def test_appends_toolset_with_description_and_tool_count(self):
         tool = _make_tool(
@@ -104,7 +103,7 @@ class TestEnrichOpenAiToolSchema:
         result = tool.enrich_openai_tool_schema(open_ai_tool)
 
         assert result.function.description == (
-            "Search for additional tools.\n\n"
+            "Search for additional tools." + _PROXY_NOTE + "\n\n"
             "Additional toolsets available for discovery:\n"
             "- salesforce. Available tools: 12. Query Salesforce records"
         )
@@ -118,7 +117,7 @@ class TestEnrichOpenAiToolSchema:
         result = tool.enrich_openai_tool_schema(open_ai_tool)
 
         assert result.function.description == (
-            "Search for additional tools.\n\n"
+            "Search for additional tools." + _PROXY_NOTE + "\n\n"
             "Additional toolsets available for discovery:\n"
             "- internal-utils. Available tools: 1."
         )
@@ -135,7 +134,7 @@ class TestEnrichOpenAiToolSchema:
         result = tool.enrich_openai_tool_schema(open_ai_tool)
 
         assert result.function.description == (
-            "Search for additional tools.\n\n"
+            "Search for additional tools." + _PROXY_NOTE + "\n\n"
             "Additional toolsets available for discovery:\n"
             "- toolset_a. Available tools: 3. Does A\n"
             "- toolset_b. Available tools: 7."
@@ -175,34 +174,21 @@ class TestRoutingUsage:
 
 class TestRunInStage:
     @pytest.mark.asyncio
-    async def test_returns_matched_names_as_json_list(self):
-        lazy_holder = MagicMock()
-        tool = _routed_tool(["tool_a"], lazy_holder)
-
-        result = await tool._run_in_stage_async(query="q")
-
-        assert result.content == '["tool_a"]'
-        assert result.content_type == "application/json"
-        lazy_holder.add.assert_called_once()
-
-    @pytest.mark.asyncio
     async def test_skips_unknown_names(self):
         tool = _routed_tool(["ghost", "tool_a"])
 
         result = await tool._run_in_stage_async(query="q")
 
-        assert result.content == '["tool_a"]'
+        assert json.loads(result.content) == [{"type": "function"}]
 
     @pytest.mark.asyncio
     async def test_no_match_returns_text(self):
-        lazy_holder = MagicMock()
-        tool = _routed_tool(["ghost"], lazy_holder)
+        tool = _routed_tool(["ghost"])
 
         result = await tool._run_in_stage_async(query="q")
 
         assert result.content == "No matching tools found for the given query."
         assert result.content_type == "text/plain"
-        lazy_holder.add.assert_not_called()
 
 
 class TestWarnings:
@@ -226,3 +212,33 @@ class TestWarnings:
             call("> ##### Warning:\nfirst\n"),
             call("> ##### Warning:\nsecond\n"),
         ]
+
+
+class TestResult:
+    @pytest.mark.asyncio
+    async def test_result_carries_the_schemas_of_the_matched_tools(self):
+        definition = {
+            "type": "function",
+            "function": {
+                "name": "tool_a",
+                "description": "Does A",
+                "parameters": {"type": "object", "properties": {"x": {"type": "string"}}},
+            },
+        }
+        tool = _make_tool(
+            routing=RoutingResult(names=["tool_a"]),
+            catalog=_CATALOG,
+            definitions=[DeferredToolDefinition(name="tool_a", definition=definition)],
+        )
+
+        result = await tool._run_in_stage_async(None, None, query="a")
+
+        assert json.loads(result.content) == [definition["function"]]
+        assert result.content_type == "application/json"
+
+    def test_description_tells_the_model_to_call_through_the_proxy(self):
+        tool = _make_tool()
+
+        result = tool.enrich_openai_tool_schema(_make_open_ai_tool("Search."))
+
+        assert "internal_execute_deferred_tool" in result.function.description

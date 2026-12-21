@@ -13,6 +13,7 @@ from quickapp.common.deferred_tool_types import (
 from quickapp.common.deferred_tools_accumulator import is_toolset_deferred
 from quickapp.common.dial_settings import DialSettings
 from quickapp.common.localized_string import resolve_localized
+from quickapp.common.multibind_request_scope import multibind_request_scope
 from quickapp.common.tool_names import INTERNAL_CODE_EXECUTION_PYTHON_INTERPRETER_TOOL_NAME
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.tools.predefined import PredefinedTool
@@ -51,6 +52,7 @@ class InternalToolModule(Module):
         logger.debug("InternalTooling module configuration completed")
 
     @multiprovider
+    @multibind_request_scope
     def _provide_internal_tools(
         self,
         app_config: ApplicationConfig,

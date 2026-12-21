@@ -12,10 +12,12 @@ INTERNAL_TIMEAWARENESS_CURRENT_TIMESTAMP_TOOL_NAME = "internal_timeawareness_cur
 INTERNAL_CODE_EXECUTION_PYTHON_INTERPRETER_TOOL_NAME = "internal_code_execution_python_interpreter"
 INTERNAL_WEB_FETCH_TOOL_NAME = "internal_web_fetch"
 INTERNAL_REPRESENTATION_ADD_ATTACHMENT_TOOL_NAME = "internal_representation_add_attachment"
+INTERNAL_RUN_TASK_TOOL_NAME = "internal_run_task"
 
 # DIAL files tools — all share the ``internal_file_`` prefix.
 INTERNAL_FILE_TOOL_NAME_PREFIX = "internal_file_"
 INTERNAL_TOOL_SEARCH_TOOL_NAME = "internal_tool_search"
+INTERNAL_EXECUTE_DEFERRED_TOOL_NAME = "internal_execute_deferred_tool"
 
 INTERNAL_FILE_LIST_TOOL_NAME = f"{INTERNAL_FILE_TOOL_NAME_PREFIX}list"
 INTERNAL_FILE_READ_LINES_TOOL_NAME = f"{INTERNAL_FILE_TOOL_NAME_PREFIX}read_lines"

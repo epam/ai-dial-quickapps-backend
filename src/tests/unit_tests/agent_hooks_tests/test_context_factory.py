@@ -79,6 +79,25 @@ class TestRequestStart:
         assert (call.id, call.name) == ("c1", "read_file")
         assert call.arguments == {"file_path": "/a.txt", "n": 2}
 
+    def test_proxied_call_is_reported_as_the_wrapped_call(self) -> None:
+        factory, _ = _factory()
+        message = Message(
+            role=Role.ASSISTANT,
+            content="",
+            tool_calls=[
+                _tool_call(
+                    "c1",
+                    "internal_execute_deferred_tool",
+                    '{"name": "read_file", "arguments": {"file_path": "/a.txt"}}',
+                )
+            ],
+        )
+        ctx = factory.request_start([message])
+
+        call = ctx.messages[0].tool_calls[0]
+        assert (call.id, call.name) == ("c1", "read_file")
+        assert call.arguments == {"file_path": "/a.txt"}
+
     def test_malformed_or_non_object_arguments_become_empty_dict(self) -> None:
         factory, _ = _factory()
         message = Message(

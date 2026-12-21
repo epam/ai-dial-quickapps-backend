@@ -18,6 +18,25 @@
     ]
   },
   {
+    "name": "internal_execute_deferred_tool",
+    "description": "Call a tool found by internal_tool_search. Tools found that way are called only through this tool: pass the tool's name and its arguments exactly as its returned schema defines them. The result is the tool's own result.",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Name of a tool returned by internal_tool_search."
+      },
+      "arguments": {
+        "type": "object",
+        "properties": {},
+        "description": "Arguments of the tool as a JSON object that matches the parameters schema returned for it."
+      }
+    },
+    "required": [
+      "name",
+      "arguments"
+    ]
+  },
+  {
     "name": "internal_file_copy",
     "description": "Copy a file server-side in DIAL storage. Source can be relative (agent's home dir) or absolute files/... or projects/... URL. Destination must be relative. No bytes downloaded.",
     "properties": {
@@ -371,6 +390,32 @@
     },
     "required": [
       "url"
+    ]
+  },
+  {
+    "name": "internal_run_task",
+    "description": "Run a self-contained task in an isolated context and get back only its final answer — its intermediate steps never enter this conversation. Use it when a sub-task would take several tool calls whose intermediate results you do not need. Independent tasks can run in parallel: call this tool several times in one turn.",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "A short (3-5 word) label for the task, shown to the user."
+      },
+      "prompt": {
+        "type": "string",
+        "description": "The complete task. The task sees nothing but this text — no conversation history, no other task's work — so state everything it needs and what its answer should contain."
+      },
+      "tools": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "[\"inherit\"] gives the task all of your tools. Otherwise list the exact names of the tools from your own tool list that the task may use; it gets those plus the readers for skills, attachments, MCP resources and offloaded tool results. Pass [] for a task that needs only those readers and the text you give it."
+      }
+    },
+    "required": [
+      "name",
+      "prompt",
+      "tools"
     ]
   },
   {

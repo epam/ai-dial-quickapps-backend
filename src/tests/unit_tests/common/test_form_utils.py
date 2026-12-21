@@ -147,3 +147,25 @@ def test_form_value_of():
     )
     assert form_value_of(msg) == {"x": 1}
     assert form_value_of(_user()) is None
+
+
+def test_proxied_call_resolves_to_the_wrapped_tool():
+    proxied = Message.model_validate(
+        {
+            "role": "assistant",
+            "content": "calling",
+            "tool_calls": [
+                {
+                    "id": "tc-1",
+                    "type": "function",
+                    "function": {
+                        "name": "internal_execute_deferred_tool",
+                        "arguments": '{"name": "tool_a", "arguments": {"query": "q"}}',
+                    },
+                }
+            ],
+        }
+    )
+    msgs = [_user(), proxied, _tool_with_schema("tc-1")]
+
+    assert form_source_tool_name_before(msgs, len(msgs)) == "tool_a"

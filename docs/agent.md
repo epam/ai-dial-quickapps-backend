@@ -59,6 +59,11 @@ silently ignored. A system message without text overrides nothing and is accepte
 
 ### 3. Context Setup
 
+`_QuickAppCompletion` turns the SDK request into a `CompletionInputs` value (`CompletionInputs.from_request`
+is the only reader of the SDK request) and hands it to `CompletionRunner`, which owns steps 3–7 for every
+run in the current request scope. The task runner (`task_tooling/`) feeds the same runner, so a delegated
+task gets the same config resolution and initialization checks.
+
 A request-scoped context is created to hold:
 
 - API key and bearer token for authentication
@@ -109,12 +114,50 @@ skills) are visible to transformers:
   this step, messages are fully expanded and ready for the orchestrator.
 - **Interactive login (MCP)**: When a `DialMCPToolSet` returns HTTP 401 during initialization,
   `_MCPToolInitializer` collects all unauthorized toolsets and sends a single batched sign-in request
-  to DIAL Core via `InteractiveLoginService`. Toolsets that succeed are retried; failures are recorded
+  through `_SigninService` (`mcp_tooling`), which asks over DIAL Core's client channel via the
+  transport-only `ClientChannelService`. Toolsets that succeed are retried; failures are recorded
   as `ToolInitializationException`. The same mechanism applies during tool execution: `_MCPTool` catches
   401 from `_MCPToolsetClient`, requests sign-in, and retries the call once. The
   `X-DIAL-CLIENT-CHANNEL-ID` request header enables this flow; without it, 401 errors fall through to
-  the standard error path. Wall-clock wait for the user: env `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS`
-  (default `120`). See `docs/designs/interactive_login.md` for the full design.
+  the standard error path. Wall-clock wait for the user: env `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`
+  (default `120.0`; the deprecated `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS` is still read, with a
+  warning at startup, when the new one is unset). See `docs/designs/interactive_login.md` for the full
+  design.
+- **Consent to the user's data**: when Core refuses a call of the app's `AsyncDial` with
+  `403 resource_consent_required` (the user has not let the app use their files, projects or
+  conversations), the app asks the user through the same client channel (`resource/consent` with the
+  application id Core names in `error.applications[0]`) and, when the user allows, repeats the call once with
+  the same key. The caller (file tools, project preflight, prompt and skill loaders, attachment resolver, …)
+  does not know about it. Any other answer (refused, timeout, error, no `X-DIAL-CLIENT-CHANNEL-ID`, background
+  run) returns Core's original 403, handled as before. A plain 403 (no code) is never asked about. Same
+  timeout as sign-in. See `docs/designs/resource_consent.md`.
+
+  How it is built, in three generic layers:
+  - `RecoveringHttpClient` is the `httpx` client of the app's `AsyncDial`. For a response whose status a
+    `ResponseRecovery` handler declares, it reads the body and asks the handlers in order; the first decision
+    other than `NOT_MINE` wins. `REPEAT` sends the same request once more (at most one repeat per call),
+    `GIVE_UP` returns the original response. `ResourceConsentRecovery` is the handler for consent.
+  - `ClientChannelQuestions.ask_once((method, id), ask)` asks each question at most once per request:
+    concurrent callers share one question, a cancelled caller does not cancel it for the others, and every
+    outcome (a refusal included) is remembered for the rest of the request. A background run neither asks nor
+    leaves an outcome behind.
+  - `ClientChannelService.ask` is the client-channel transport.
+
+  **Adding a new recoverable Core refusal:** implement `ResponseRecovery` (its `statuses` and a `recover` that
+  returns `NOT_MINE` for anything that is not its case), ask the user through `ClientChannelQuestions.ask_once`
+  if needed, and add it to the `list[ResponseRecovery]` multiprovider in `DialCoreServicesModule`. The client
+  and `AppModule` do not change.
+
+#### Known issues
+
+- **An older DIAL Chat leaves the consent question unanswered** until `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`
+  (once per application per request): it skips unknown client-channel methods. Workaround: deploy a Chat that
+  answers `resource/consent` first.
+- **A tool whose per-call timeout is below `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`** is cancelled while the
+  user is still answering (the same applies to MCP sign-in). Other calls waiting for the same question
+  still get the answer. Workaround: a tool timeout above the channel timeout (the default 300 s is).
+- **A request whose body can be sent only once** (a streamed upload) is not repeated after a consent; the
+  caller gets the original 403. `aidial-client` sends bytes or multipart files, which repeat.
 
 ### 6. Error Handling
 
@@ -153,9 +196,11 @@ request did during an incident without raising verbosity or exposing conversatio
 
 | Event | Owner |
 |---|---|
-| `Request received` (deployment, message/attachment counts) | `_QuickAppCompletion` |
-| `Request initialized` (tool counts per type, skills, contexts) | `_QuickAppCompletion` |
-| `Interactive login requested` / `resolved` (toolsets, per-toolset outcome, duration) | `InteractiveLoginService` |
+| `Request received` (deployment, message/attachment counts) | `CompletionRunner` |
+| `Request initialized` (tool counts per type, skills, contexts) | `CompletionRunner` |
+| `Client channel question requested` / `resolved` (method, targets, per-target outcome, duration) | `ClientChannelService` |
+| `Response recovery requested` (handler, status, decision) / `Response recovery repeat sent` (handler, repeat status) | `RecoveringHttpClient` |
+| `Resource consent required` (application) | `ResourceConsentRecovery` |
 | `Model call completed` (iteration, deployment, duration, finish, requested tools, token usage) | `Orchestrator` |
 | `Tool call completed` (tool, tool_call_id, duration, outcome) | `StagedBaseTool` |
 | `Fallback applied` (tool_call_id, strategy) | `FallbackProcessor` |
@@ -213,7 +258,7 @@ by every hit).
   does miss, a turn with a single model call (no tool call) writes the history and never reads it back, so it
   pays 25% more on the history. Turns with 2 or more calls pay less; it breaks even when about 26–28% of turns
   make a 2nd call. Workaround: `PROMPT_CACHE_BREAKPOINTS_ENABLED=false`.
-- **One miss when the tools change:** a `tool_search` load, a different client tool set, or the first file
+- **One miss when the tools change:** a different client tool set, or the first file
   attachment (which turns on `available_context`, and with `lazy_on_demand` the get-content tool).
 - **One miss when only the system prompt changes:** an inbound system message with
   `ALLOW_OVERRIDE_SYSTEM_MESSAGE=true`, skills picked from a message, or an edited prompt or skill. The tools
@@ -307,7 +352,7 @@ This runs in the completion-initializer phase **before** message preprocessing a
 1. **App-configured tools** — OpenAI-function schemas from resolved `StagedBaseTool` instances (REST, deployment, MCP, internal).
 2. **Static tools** — serialized `StaticTool` dicts from `provide_static_tools`, which reads `_OrchestratorStaticToolsContext.static_tools`.
 
-`_ChatCompletionConfigBuilder` receives this merged list via DI, sorts it by name (static tools first) so the prompt-cache prefix stays stable, appends any tools loaded by `tool_search` in discovery order (tools discovered in earlier turns of the conversation stay loaded; `LazyLoadedToolsHolder` restores them from the assistant message state and writes it back), and sends the result on every orchestrator iteration as `tools` in the streaming `chat.completions.create` payload. Static tools are **not** registered in the tool executor; if the model invokes them, handling stays on the deployment side.
+`_ChatCompletionConfigBuilder` receives this merged list via DI, sorts it by name (static tools first) so the prompt-cache prefix stays stable, and sends the result (discovered tools are never added to it; the model calls them through `internal_execute_deferred_tool`) on every orchestrator iteration as `tools` in the streaming `chat.completions.create` payload. Static tools are **not** registered in the tool executor; if the model invokes them, handling stays on the deployment side.
 
 ### Deployment tools
 
@@ -359,6 +404,7 @@ Quick Apps supports several tool types:
 - **Internal Tools**: Built-in tools such as the Python interpreter and other configured internal tools. Admin-context
   tools (`internal_attachments_available_context`, and when gated `internal_attachments_get_content`) are registered
   conditionally (see [Attachment Notification](#attachment-notification)).
+- **Run task tool** (`internal_run_task`, preview): runs a delegated task in-process (see [Run Task](#run-task)).
 
 ### Tool Access Filter
 
@@ -458,6 +504,62 @@ open-init-call-teardown per call, which lost all session state and re-negotiated
   (`common/`); the orchestrator awaits `aclose_all()` in its `_persisting_state()` `finally`, so every live
   session is torn down on both the success and the error path. Within-request reuse is unconditional — there
   is no configuration flag.
+
+---
+
+## Run Task
+
+Preview-gated (`ENABLE_PREVIEW_FEATURES=true`), owned by `task_tooling/`, turned on by
+`features.run_task.enabled`. The LLM gets `internal_run_task(name, prompt, tools)`: it hands a
+self-contained task to an isolated child run and gets back only the final answer. The child's
+intermediate tool calls never enter the delegating conversation.
+
+- `name` — a short label, shown as the stage title (`Task: <name>`).
+- `prompt` — the whole task, and the child's only message.
+- `tools` — `["inherit"]` (a bare `"inherit"` is accepted too) gives the child every tool the
+  delegating agent sees except `internal_run_task`. Otherwise it is a list of exact tool names;
+  `RunTaskTool` rejects unknown names with `InvalidToolCallParameterException` and lists the valid
+  ones. An explicit list always also gets the readers for inherited skills, contexts and MCP resources
+  (`internal_skills_read_skill`, `internal_attachments_available_context`,
+  `internal_attachments_get_content`, `read_mcp_resource`) and the file readers an offloaded tool result
+  points at (`internal_file_read_lines`, `internal_file_search`), so `[]` means "no capability tools".
+
+**How a task runs.** `compile_task_manifest` deep-copies the app manifest, sets the system prompt to the
+built-in task prompt followed by the app's prompt (under "Rules from the application"), applies
+`features.run_task.max_iterations`, clears `features.run_task` (a task cannot run tasks), and keeps only
+`on_request_start` hooks (so `on_completion` fires once per user turn). Fields it doesn't touch are
+inherited. `TaskRunner` enters a fresh DI request scope inside an `asyncio.Task` and passes
+`CompletionInputs` to `CompletionRunner`, copying the caller's credentials, forwarded headers, language
+and time zone. The task runs on the orchestrator model the parent request runs on.
+
+**Tool filtering.** The tool list is carried as a `ToolAllowlist` on `CompletionInputs` (never set from
+an HTTP request) and applied where tools reach the model (`AgentModule.provide_openai_tools`), where they
+are executed (`ToolExecutor`) and where their streaming stages open (`ChatStreamSinkFactory`). For an
+explicit list the compiler also turns `orchestrator.tool_discovery` off, so a named deferred tool becomes a
+regular one and nothing outside the list can be loaded through `internal_tool_search`.
+
+**Output.** The child's `Choice` writes into `TaskOutputSink`, which renders its prose and closed stages
+into the `Task` stage and collects attachments for the tool result.
+
+**Bounds.** `RUN_TASK_TIMEOUT_SECONDS` caps one task (`features.run_task.timeout_seconds` may shorten it)
+and `RUN_TASK_MAX_PER_REQUEST` caps concurrent tasks per request; excess tasks wait for a slot for up to the
+same budget, then fail with "Too many tasks are running in this turn". The run's timeout starts once a task
+gets a slot. A task that times out, exhausts `max_iterations` or ends without a non-empty answer
+raises `TaskToolErrorException`, which is forwarded to the model. A `FallbackAgentStopException` from a
+`hard_stop` tool in the task passes through `StagedBaseTool` and stops the delegating turn.
+
+**Usage.** `TaskRunner` reads the child's usage from the runner's stats (`RunStats.usage`) and
+`RunTaskTool` returns it on `ToolCallResult.usage`: the task's model calls get a row under the tool's name.
+
+See [`docs/designs/run_task_tool.md`](designs/run_task_tool.md).
+
+### Known issues
+
+**Claude Opus 4.6 / 4.7 may ignore hook results in a task.** These models disregard a hook result when its tool
+isn't in `tools` ([hooks known issue](hooks.md#known-issues)), and an explicit tool list makes that more likely.
+The documented workaround is a paragraph in the app's system prompt. A task keeps that prompt, but
+under the task framing, so `TASK_SYSTEM_PROMPT` carries the same paragraph as well. If a hooked tool's
+result still goes unused, name that tool in `tools` or use another model.
 
 ---
 
@@ -718,7 +820,8 @@ individually, `app_factory` splices in two package-level arrays:
 7. **Internal Tool Module**: Python interpreter and other built-in tools configured per application
 8. **Starters Module**: UI starter button configuration
 9. **Configuration Support API Module**: Configuration validation endpoints
-10. **DIAL Core Services Module**: DIAL Core integration (`InteractiveLoginService`, `InteractiveLoginSettings`,
+10. **DIAL Core Services Module**: DIAL Core integration (`ClientChannelService` — the client-channel transport
+    that asks the user a question, `ClientChannelSettings`,
     `DialFileService` for DIAL file bytes and the per-request file cache, `DialFilePromoter` for "URL → durable DIAL file" — DIAL metadata fetch for
     DIAL URLs, and bytes-then-upload via `AttachmentService` for external URLs; `DeploymentNamesCoreService` for the
     user's accessible deployment ids).

@@ -31,24 +31,17 @@ from quickapp.common.model_hidden_tool import ModelHiddenTool
 from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.common.state_holder import StateHolder
+from quickapp.common.tool_allowlist import ToolAllowlist
 from quickapp.config.agent_settings import AgentSettings
 from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT
 from quickapp.config.tool_result_limit import ToolResultLimitSettings
 from quickapp.config.tools.base import (
     BaseOpenAITool,
-    ConfigurableSchemaArray,
-    ConfigurableSchemaSimpleType,
-    JsonSchemaSimpleType,
-    JsonTypeEnum,
     OpenAiToolConfig,
     remove_const_schema_params,
     to_llm_tool_dict,
 )
-from quickapp.config.tools.deployment import DialDeploymentTool
-from quickapp.config.tools.display.paramenter import (
-    FormattedParameterConfig,
-    ParameterDisplayConfig,
-)
+from quickapp.config.tools.deployment import DialDeploymentTool, append_default_deployment_params
 from quickapp.core.agent._attachment_filter import _AttachmentFilter
 from quickapp.core.agent._chat_completion_config_builder import _ChatCompletionConfigBuilder
 from quickapp.core.agent._dial_system_prompt_initializer import _DialSystemPromptInitializer
@@ -65,7 +58,6 @@ from quickapp.core.agent._suppressed_attachment_registry import SuppressedAttach
 from quickapp.core.agent._tool_choice_holder import _ToolChoiceHolder
 from quickapp.core.agent._tool_result_size_limit_processor import ToolCallResultSizeLimitProcessor
 from quickapp.core.agent.assistant_invoker import AssistantInvoker
-from quickapp.core.agent.lazy_loaded_tools_holder import LazyLoadedToolsHolder
 from quickapp.core.agent.models import OpenAiToolConfigDict
 from quickapp.core.agent.orchestrator import Orchestrator
 from quickapp.core.agent.orchestrator_capabilities import OrchestratorCapabilities
@@ -73,21 +65,7 @@ from quickapp.core.agent.orchestrator_deployment_cache_service import (
     OrchestratorDeploymentCacheService,
 )
 from quickapp.core.application._request_context import _RequestContext
-
-DEFAULT_QUERY_PARAM = ConfigurableSchemaSimpleType(
-    type=JsonTypeEnum.string,
-    description="Query prompt to the tool",
-    display=ParameterDisplayConfig(
-        stage=FormattedParameterConfig(show_value_in_stage_title=True, name="**Prompt:** ")
-    ),
-)
-
-DEFAULT_ATTACHMENT_URLS_PARAM = ConfigurableSchemaArray(
-    type=JsonTypeEnum.array,
-    description="A list of full URLs for each attachment related to the tool call. Each item is a reference, never inline content: a DIAL file or resource path or an external `https://` URL. Personal file storage uses `files/bucket/foo.pdf`; composite resources include `projects/bucket/My%20Project/files/context/foo.pdf` and `skills/bucket/my-skill/files/reference.md`. These are examples, not a naming rule for all resources. Preserve the supplied resource path verbatim when adding `file:url::`; never change its root or prepend `files/`. Support for a resource type depends on the tool and receiving deployment. Inline forms (`file:data::`, `file:base64::`, `file:text::`, a literal `data:` URI) are not accepted and will be rejected. *Always provide a list*, even if there is only one attachment. Do not provide a single string; use a list with one element instead. If there are no attachments, provide an empty list.",
-    items=JsonSchemaSimpleType(type=JsonTypeEnum.string),
-    display=ParameterDisplayConfig(stage=FormattedParameterConfig(name="**Files:** ")),
-)
+from quickapp.shared.core_http_pool import CoreHttpPool
 
 
 class AgentModule(Module):
@@ -97,7 +75,6 @@ class AgentModule(Module):
         binder.bind(Orchestrator, to=Orchestrator)  # type: ignore[type-abstract]
         binder.bind(_ToolChoiceHolder, to=_ToolChoiceHolder, scope=request_scope)
         binder.bind(StateHolder, to=StateHolder, scope=request_scope)
-        binder.bind(LazyLoadedToolsHolder, to=LazyLoadedToolsHolder, scope=request_scope)
         binder.bind(
             DeferredStageCloseRegistry,
             to=DeferredStageCloseRegistry,
@@ -186,6 +163,7 @@ class AgentModule(Module):
         orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT,
         forwarded_headers: ForwardedHeaders,
         bearer: DIAL_BEARER,
+        core_http_pool: CoreHttpPool,
     ) -> ORCHESTRATOR_AZURE_CLIENT:
         headers = dict(forwarded_headers or {})
 
@@ -198,6 +176,7 @@ class AgentModule(Module):
             azure_deployment=orchestrator_deployment.deployment_id,
             api_version=dial_settings.api_version,
             default_headers=headers,
+            http_client=core_http_pool.openai_http_client(),
         )
         return azure_client
 
@@ -207,20 +186,21 @@ class AgentModule(Module):
         tools: list[StagedBaseTool],
         static_tools: list[StaticTool],
         deferred_tool_names: list[DeferredToolName],
+        allowlist: ToolAllowlist,
     ) -> list[OpenAiToolConfigDict]:
         deferred_names = frozenset(deferred_tool_names)
         openai_functions = []
-        for tool in tools:
+        for tool in allowlist.filter_tools(tools):
             if isinstance(tool.tool_config, BaseOpenAITool):
                 open_ai_tool: OpenAiToolConfig = tool.tool_config.open_ai_tool
                 if open_ai_tool.function.name in deferred_names:
                     continue
                 open_ai_tool = remove_const_schema_params(open_ai_tool)
                 if isinstance(tool.tool_config, DialDeploymentTool):
-                    open_ai_tool = self._append_default_props(open_ai_tool)
+                    open_ai_tool = append_default_deployment_params(open_ai_tool)
                 open_ai_tool = tool.enrich_openai_tool_schema(open_ai_tool)
                 openai_functions.append(to_llm_tool_dict(open_ai_tool))
-        for default_tool in static_tools:
+        for default_tool in allowlist.filter_static(static_tools):
             openai_functions.append(default_tool.model_dump(mode="json", exclude_none=True))
         return openai_functions
 
@@ -265,16 +245,6 @@ class AgentModule(Module):
         return frozenset(
             t.function.name for t in context.extra_tools if t.function and t.function.name
         )
-
-    @staticmethod
-    def _append_default_props(converted_open_ai_tool: OpenAiToolConfig):
-        if "query" not in converted_open_ai_tool.function.parameters.properties:
-            converted_open_ai_tool.function.parameters.properties["query"] = DEFAULT_QUERY_PARAM
-        if "attachment_urls" not in converted_open_ai_tool.function.parameters.properties:
-            converted_open_ai_tool.function.parameters.properties["attachment_urls"] = (
-                DEFAULT_ATTACHMENT_URLS_PARAM
-            )
-        return converted_open_ai_tool
 
     @multiprovider
     def provide_message_transformers(

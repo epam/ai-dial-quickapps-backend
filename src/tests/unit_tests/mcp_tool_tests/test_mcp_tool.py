@@ -29,7 +29,7 @@ from quickapp.common.project_context import PROJECT_CONTEXT
 from quickapp.config.application import ApplicationConfig, StageDisplayLevel
 from quickapp.config.tools.base import AttachmentConfig
 from quickapp.config.toolsets.mcp import MCPProtocol, MCPServerInfo, MCPToolSet
-from quickapp.dial_core_services._interactive_login_settings import InteractiveLoginSettings
+from quickapp.dial_core_services._client_channel_settings import ClientChannelSettings
 from quickapp.dial_core_services.attachment_service import AttachmentService
 from quickapp.dial_core_services.storage._v1_file_storage import V1FileStorage
 from quickapp.dial_core_services.storage.file_storage import FileStorage
@@ -159,7 +159,7 @@ async def test_mcp_tool(mock_get_tools_list, mock_call_mcp_tool):
         binder.bind(PROJECT_CONTEXT, to=InstanceProvider(None))
         binder.bind(ACCEPT_LANGUAGE, to=InstanceProvider(None))
         binder.bind(CLIENT_CHANNEL_ID, to=InstanceProvider(None))
-        binder.bind(InteractiveLoginSettings, to=InteractiveLoginSettings())
+        binder.bind(ClientChannelSettings, to=ClientChannelSettings())
         binder.multibind(list[ToolArgumentTransformer], to=[])
 
     app = create_test_app([MCPToolingModule, configure])
@@ -335,7 +335,7 @@ async def test_mcp_tool_narrow_supported_types_skips_non_matching(
         binder.bind(PROJECT_CONTEXT, to=InstanceProvider(None))
         binder.bind(ACCEPT_LANGUAGE, to=InstanceProvider(None))
         binder.bind(CLIENT_CHANNEL_ID, to=InstanceProvider(None))
-        binder.bind(InteractiveLoginSettings, to=InteractiveLoginSettings())
+        binder.bind(ClientChannelSettings, to=ClientChannelSettings())
         binder.multibind(list[ToolArgumentTransformer], to=[])
 
     app = create_test_app([MCPToolingModule, configure])

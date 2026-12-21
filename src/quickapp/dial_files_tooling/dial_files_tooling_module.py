@@ -8,12 +8,14 @@ from quickapp.common import StagedBaseTool
 from quickapp.common.abstract.base_tool_argument_transformer import ToolArgumentTransformer
 from quickapp.common.abstract.tool_call_result_processor import ToolCallResultProcessor
 from quickapp.common.exceptions import InitializationException, OffloadConfigurationException
+from quickapp.common.multibind_request_scope import multibind_request_scope
 from quickapp.common.tool_names import (
     INTERNAL_FILE_READ_CHARS_TOOL_NAME,
     INTERNAL_FILE_READ_LINES_TOOL_NAME,
     INTERNAL_FILE_SEARCH_TOOL_NAME,
     INTERNAL_FILE_TOOL_NAME_PREFIX,
     INTERNAL_SKILLS_READ_SKILL_TOOL_NAME,
+    INTERNAL_TOOL_SEARCH_TOOL_NAME,
 )
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.dial_files import DialFilesConfig
@@ -88,12 +90,16 @@ class DialFilesToolingModule(Module):
     # manifest's `<skill_files>` inventory, which progressive disclosure depends
     # on. Offloading it into a DIAL-file pointer would strip that inventory from
     # the tool result the model actually sees.
+    #
+    # `internal_tool_search` likewise: its result carries
+    # the schemas the model builds its calls from, so a file pointer would leave it guessing.
     _MANDATORY_EXCLUDED_TOOLS = frozenset(
         {
             INTERNAL_FILE_READ_LINES_TOOL_NAME,
             INTERNAL_FILE_READ_CHARS_TOOL_NAME,
             INTERNAL_FILE_SEARCH_TOOL_NAME,
             INTERNAL_SKILLS_READ_SKILL_TOOL_NAME,
+            INTERNAL_TOOL_SEARCH_TOOL_NAME,
         }
     )
 
@@ -111,6 +117,7 @@ class DialFilesToolingModule(Module):
         return self._effective_config(app_config)
 
     @multiprovider
+    @multibind_request_scope
     def _provide_dial_files_tools(
         self,
         app_config: ApplicationConfig,

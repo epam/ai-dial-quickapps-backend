@@ -54,7 +54,8 @@ See [Feature Lifecycle](../README.md#feature-lifecycle) in the root README.
 | Form schema propagation | [CONFIGURATION — Form schema propagation](../CONFIGURATION.md#form-schema-propagation) | — | [form_schema_propagation.md](./designs/form_schema_propagation.md) |
 | Conversation starters | [CONFIGURATION — Conversation starters](../CONFIGURATION.md#conversation-starters-configuration) | — | — |
 | MCP resources | [CONFIGURATION — MCP resources](../CONFIGURATION.md#mcp-resources-configuration) | — | [mcp_capabilities_extension.md](./designs/mcp_capabilities_extension.md) |
-| Interactive login (MCP) | [CONFIGURATION — Environment Variables](../CONFIGURATION.md#environment-variables) (`DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS`) | [agent.md](./agent.md) | [interactive_login.md](./designs/interactive_login.md) |
+| Interactive login (MCP) | [CONFIGURATION — Environment Variables](../CONFIGURATION.md#environment-variables) (`DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`) | [agent.md](./agent.md) | [interactive_login.md](./designs/interactive_login.md) |
+| Consent to the user's data | [CONFIGURATION — Environment Variables](../CONFIGURATION.md#environment-variables) (`DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`) | [agent.md](./agent.md) | [resource_consent.md](./designs/resource_consent.md) |
 | Logging | [CONFIGURATION — Environment Variables](../CONFIGURATION.md#environment-variables) / [logging.md](./logging.md) | [logging.md](./logging.md) | [log_levels_and_content_policy.md](./designs/log_levels_and_content_policy.md) |
 | Error handling | — | [error_handling.md](./error_handling.md) | [error_message_resolution.md](./designs/error_message_resolution.md) |
 | Application schema | [application-schema.md](./application-schema.md) | — | — |
@@ -80,6 +81,7 @@ Require `ENABLE_PREVIEW_FEATURES=true`. May change without a major version bump.
 | Capability | Configure (L1) | Behaviour (L2) | Design (L3) |
 |------------|----------------|----------------|-------------|
 | MCP per-tool configuration | [CONFIGURATION — MCP per-tool](../CONFIGURATION.md#mcp-per-tool-configuration) | — | — |
+| Run task (`internal_run_task`) | [CONFIGURATION — Run task](../CONFIGURATION.md#run-task-configuration) | [agent.md](./agent.md#run-task) | [run_task_tool.md](./designs/run_task_tool.md) |
 | Projects (`x-project-id`) | [CONFIGURATION — Projects](../CONFIGURATION.md#projects) | [projects.md](./projects.md) | [projects.md](./designs/projects.md) |
 
 ## Behaviour guides (L2)

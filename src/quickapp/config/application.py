@@ -9,6 +9,7 @@ from pydantic.fields import FieldInfo
 
 from quickapp.common.base_config import (
     BaseApplicationTypeConfig,
+    PreviewField,
     has_preview_marker,
     is_preview_model,
 )
@@ -21,6 +22,7 @@ from quickapp.config.dial_files import DialFilesConfig
 from quickapp.config.hooks import HookConfig
 from quickapp.config.orchestrator_attachment_strategy import LazyOnDemandAttachmentStrategy
 from quickapp.config.prompt import AgentSystemPromptConfig, CustomSystemPromptConfig
+from quickapp.config.run_task import RunTaskConfig
 from quickapp.config.skill import SkillConfig
 from quickapp.config.starters import ConversationStartersConfig
 from quickapp.config.timestamp import TimestampConfig, ToolCallTimestampConfig
@@ -187,8 +189,15 @@ def _orchestrator_deployments_field() -> FieldInfo:
 
 class OrchestratorConfig(BaseModel):
     model_config = ConfigDict(
-        # `deployment` is deprecated and mutually exclusive with `deployments`.
-        json_schema_extra={"not": {"required": ["deployment", "deployments"]}}
+        # `deployment` is deprecated and mutually exclusive with `deployments`. A `null`
+        # `deployment` counts as unset (clients serialize unset fields as `null`), matching
+        # `_migrate_legacy_deployment`, so only a non-null `deployment` conflicts.
+        json_schema_extra={
+            "not": {
+                "required": ["deployment", "deployments"],
+                "properties": {"deployment": {"not": {"type": "null"}}},
+            }
+        }
     )
 
     deployment: DialDeploymentConfig | None = Field(
@@ -399,6 +408,14 @@ class Features(BaseModel):
             "Set individual sub-fields to false to disable specific tools, or set the "
             "section to null to disable it entirely (null keeps its pre-existing "
             "meaning for backward compatibility)."
+        ),
+    )
+    run_task: RunTaskConfig | None = PreviewField(  # type: ignore[assignment]
+        default=None,
+        description=(
+            "Built-in internal_run_task tool: run a self-contained task in an isolated "
+            "child run that returns only its final answer. Omit or set to null to disable; "
+            "set `enabled` to true to turn it on."
         ),
     )
 

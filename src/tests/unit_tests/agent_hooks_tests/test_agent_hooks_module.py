@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from quickapp.agent_hooks._completion_runner import _CompletionHookRunner
+from quickapp.agent_hooks._completion_hook_runner import _CompletionHookRunner
 from quickapp.agent_hooks._config_driven_hooks import _ConfigDrivenToolCallHook
 from quickapp.agent_hooks._context_factory import HookContextFactory
 from quickapp.agent_hooks._dispatcher import HookDispatcher

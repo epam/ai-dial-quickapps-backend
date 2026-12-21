@@ -189,3 +189,14 @@ def test_arguments_accumulated_across_deltas():
         )
     )
     assert tc.arguments == '{"a": 1}'
+
+
+def test_of_builds_a_complete_tool_call():
+    tool_call = AccumulatedToolCall.of("call-1", "my_tool", '{"a": 1}')
+
+    assert tool_call.id == "call-1"
+    assert tool_call.name == "my_tool"
+    assert tool_call.arguments == '{"a": 1}'
+    sdk_call = tool_call.to_sdk_tool_call()
+    assert sdk_call.id == "call-1"
+    assert sdk_call.function.name == "my_tool"
