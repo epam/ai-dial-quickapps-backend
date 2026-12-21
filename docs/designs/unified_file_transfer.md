@@ -22,9 +22,12 @@ Code references are to the `chore/file_transfer_refactoring` tree (projects stac
 >    `download`, `delete` and `get_metadata`; `copy_to` and `move_to` still accept only `files/`. It changes what B1 has
 >    to pin for C4 and the "own client" choice of M1.
 >
-> Still not verified: the rollout of the Core release in every environment we run (the second half of the Core gate),
-> whether each consumer reading by DIAL URL accepts the prefixes, and whether folder listings carry sizes (Core's spec
-> says only "the v1 folder shape"). Any decision here that rests on one of these is to be reopened when it is known.
+> **Rollout (confirmed by the owner, 2026-12-21):** the released Core is in every environment we run, so the Core gate
+> is open. A developer who still has an older Core locally upgrades it; the old Core is not supported.
+>
+> Still not verified: whether each consumer reading by DIAL URL accepts the prefixes, and whether folder listings carry
+> sizes (Core's spec says only "the v1 folder shape"). Any decision here that rests on one of these is to be reopened
+> when it is known.
 
 ## Problem Statement
 
@@ -153,7 +156,7 @@ What the released API says:
   groups is not atomic (the destination commits first), so a failure leaves a duplicate and never loses the file; the
   client can retry with `overwrite: true`. The response is `200` with an empty body, as the ops return today.
 - **Rollout.** Pods of the previous Core release answer `404` on the new routes and fail the extended ops during a
-  rolling deploy, so a client must not use them until the rollout finishes. An earlier Core draft suggested a fallback to
+  rolling deploy, so a client must not use them until the rollout finishes (it has, in every environment we run: confirmed 2026-12-21). An earlier Core draft suggested a fallback to
   the `/v2` routes on failure; the released documentation only says to finish the rollout first, and this design does
   not fall back (see "Migration to the unified API", point 1).
 
@@ -324,9 +327,8 @@ skill-root mapping in `_MCPTool._grant_resource`, which exists because Core coul
 - **Resolved: the grant scope.** The earlier "likely outcome" (a grant on the whole project) and the question to the Core
   team are closed: Core answered with per-file and per-folder grants. The PR that changes `_MCPTool` states the scope it
   uses.
-- **A consumer can read the file only through `/v1` on a Core that has the release.** Until the rollout is complete in
-  every environment, and while a consumer's client rejects the prefix, C4 holds: the grant exists, but the call is not
-  served. The D-4 rules (what is accepted and rejected) can ship earlier.
+- **A consumer can read the file only through `/v1` on a Core that has the release.** The rollout is complete, so C4 now
+  holds only for a consumer whose client rejects the prefix: the grant exists, but the call is not served. The D-4 rules (what is accepted and rejected) can ship earlier.
 - **To verify against a real Core** (a project-file case in track 0, In-2): the grantor needs the same permissions on the
   path, a grant on a folder covers the files below it, and the resource root is not granted.
 - **Temporary.** Core is adding consent for the files and resources of toolsets, given by an admin or a user when the
@@ -501,9 +503,9 @@ possible later and is not part of this design.
 | B6 | **Literals, group 2:** `_MCPTool` `dial_url` parameters (also closes TODO #445) and the skill file source stop importing `skill_root_of_file_url` into `mcp_tooling` | S | B3b, B1d | B1 matrix plus the skills branch's MCP tests |
 | B7 | **Architecture test** with the allow-list (see "Guard against regression") | S | B4, B5, B5b, B6 | Itself |
 
-**Checkpoint after B4.** Track C is the only step that touches classes talking to a real Core outside the storage. Do it
-if the unified API and its rollout are further away than Track C itself, or if lifting C4 (deployments and the
-interpreter reading `projects/`) is needed first. Otherwise skip it and go straight to the migration below.
+**Checkpoint after B4.** Track C is the only step that touches classes talking to a real Core outside the storage. The
+unified API and its rollout are in place, so skip it unless lifting C4 (deployments and the interpreter reading
+`projects/`) is needed first, and go straight to the migration below.
 
 ### Track C (conditional): metadata through the storage
 
@@ -515,8 +517,8 @@ interpreter reading `projects/`) is needed first. Otherwise skip it and go strai
 | C3 | `AttachmentResolver` uses `FileStorage.metadata` instead of `metadata.get("files", ...)` | S | C1 | B1 matrix, resolver tests |
 | C4 | `InputFileHandler` uses `classify` / `V1ReadPolicy` for the request DIAL side (the dev-DIAL upload stays as is) | S | C1 | B1 matrix, interpreter input tests |
 
-The unified API has shipped, so the project half of C1 (the header-only GET) is throw-away work: if the rollout
-completes before this track starts (the checkpoint after B4), skip C1 to C4 for projects and take the `metadata` method straight from the migration (M1, M2).
+The unified API has shipped, so the project half of C1 (the header-only GET) is throw-away work, and the rollout
+is complete, so skip C1 to C4 for projects and take the `metadata` method straight from the migration (M1, M2).
 
 Follow-ups this makes cheap: lifting C4 (change `V1ReadPolicy` in one place; the read path itself comes from Core's
 `/v1` routes), collision-safe output names ([I#725](https://github.com/epam/ai-dial-quickapps-backend/issues/725): one
@@ -524,30 +526,29 @@ change in `output_url`).
 
 ## Migration to the unified API
 
-Core has released the API, so the migration no longer waits on a spec; it waits on the rollout (the gate below). The
-list is the shape of the migration, to be sliced and filed when the gate opens.
+Core has released the API and it is rolled out, so the gate below is open. The list is the shape of the migration, to
+be sliced and filed.
 
-**Core gate.** No step here, and no PR that targets the extended `/v1`, starts until both hold: Core has released the
-`/v1` file API for complex resources (**met**: `0.51.0` and later), and that release is rolled out in every environment
-we run (**to confirm**: which Core version each environment runs). Track 0 must also be green on the old backend, and
-this document must be re-checked against the final Core design (**met**, 2026-12-21). The SDK is not a condition (see
-M1). Until the gate opens, M1 to M4 stay
-`blocked` (see "Core-gated work" in "Implementation slicing").
+**Core gate (open).** Core has released the `/v1` file API for complex resources (`0.51.0` and later), it is rolled out
+in every environment we run (confirmed 2026-12-21; a developer with an older local Core upgrades it), and this document
+was re-checked against the release. What a migration PR still needs is track 0 green on the old backend (T1 to T3 and
+T6), so the move has a yardstick. M1 to M4 are `todo` and can be sliced and filed (see "Track M" in "Implementation
+slicing").
 
 | # | Step | Size | Notes |
 |---|---|---|---|
-| M1 | One `FileStorage` over `/v1` for every group replaces `V1FileStorage`, `ProjectFileStorage` and `RoutedFileStorage`, behind an explicit setting. It takes the URL as it is (`/v1/` plus the URL) through aidial-client 0.20.0 for content and metadata (`files.upload`, `download`, `delete`, `get_metadata` accept `skills/` and `projects/`) and a thin hand-written call over `AsyncDial`'s HTTP client for copy and move, which the SDK still limits to `files/` URLs. Decide at slicing whether the SDK path is verified enough (`If-Match`, `If-None-Match`, the `X-Resource-ETag` response header, the multipart part content type) or the whole storage stays on our own client, as `ProjectFilesClient` does today | M | Waits for the Core release and rollout (see the Core gate), not for the SDK. Old and new backends coexist until M3; track 0 runs on both |
+| M1 | One `FileStorage` over `/v1` for every group replaces `V1FileStorage`, `ProjectFileStorage` and `RoutedFileStorage`. It takes the URL as it is (`/v1/` plus the URL) through aidial-client 0.20.0 for content and metadata (`files.upload`, `download`, `delete`, `get_metadata` accept `skills/` and `projects/`) and a thin hand-written call over `AsyncDial`'s HTTP client for copy and move, which the SDK still limits to `files/` URLs. Decide at slicing whether the SDK path is verified enough (`If-Match`, `If-None-Match`, the `X-Resource-ETag` response header, the multipart part content type) or the whole storage stays on our own client, as `ProjectFilesClient` does today | M | No setting: every environment runs the release, so production never holds two backends. M1 switches the routing and M3 deletes what is left; they may merge into one PR if the diff stays small. Track 0 on the old backend is the yardstick |
 | M2 | `FileStorage.metadata`, `download`, `upload` use per-file ETags, the metadata endpoint and the `PUT` response body (metadata plus the new ETag, no follow-up call); the header-only GET goes; create-only outputs (I#725) | S | `If-None-Match: *` replaces the unconditional overwrite where the product wants it |
-| M3 | Delete `ProjectFilesClient`, `RoutedFileStorage`, `V1FileStorage` / `ProjectFileStorage`, the skills `FileSource`, the download and upload part of `_transfer.py` (copy and move go to `/v1/ops/resource/copy` and `move`), and the setting | S | After the rollout of the Core release is complete everywhere we run |
+| M3 | Delete `ProjectFilesClient`, `RoutedFileStorage`, `V1FileStorage` / `ProjectFileStorage`, the skills `FileSource`, the download and upload part of `_transfer.py` (copy and move go to `/v1/ops/resource/copy` and `move`) | S | Right after M2 |
 | M4 | `V1ReadPolicy` answers `True` for project and skill URLs per consumer and is then deleted when every consumer is verified to read them through `/v1` | S | We cannot see a consumer's client, so the answer is explicit configuration until each consumer is checked |
 
 Points that shape these steps:
 
-1. **Explicit gate, not a 404 fallback.** Pods of the previous Core release answer `404` on the new routes, and a `404`
-   is also an ordinary "file not found", so a client cannot fall back on it. The switch is a setting (or a Core version
-   check at startup) that the operator turns on after the rollout. An earlier Core draft suggested falling back to the
-   `/v2` routes on failure; the released documentation only says to finish the rollout first, and we do not fall back,
-   for the reason above.
+1. **No setting, no 404 fallback.** Pods of the previous Core release answer `404` on the new routes, and a `404` is also
+   an ordinary "file not found", so a client cannot fall back on it. The rollout is complete in every environment we run,
+   so no switch is needed either (neither a setting nor a Core version check at startup); a local Core older than
+   `0.51.0` answers `404` on the new routes and has to be upgraded. An earlier Core draft suggested falling back to the
+   `/v2` routes on failure; the released documentation only says to finish the rollout first, and we do not fall back.
 2. **Copy and move go server-side, including across groups.** `POST /v1/ops/resource/copy` and `move` work inside a
    group and across groups, so a copy between personal files and a project is no longer our download and upload. What
    stays ours: a server-side copy or move needs the destination to be an existing resource, so it cannot create a
@@ -632,8 +633,12 @@ Points that shape these steps:
   is multipart and returns the metadata, the destination of a copy or move must already be a resource, and copy and move
   work across groups (`files` ↔ `projects` ↔ `skills`) with an empty response body. Changed: access is checked at the
   resource root, but a file or a folder can be granted or attached on its own.
-- Unified API, rollout: Core shipped it (`0.51.0` and later). Which Core version does each environment we run have, and
-  do we have to support a Core without it? The answer sets the checkpoint after B4 and whether M1 needs a setting at all.
+- Unified API, rollout: **answered (2026-12-21).** Core shipped it (`0.51.0` and later) and it is in every environment we
+  run. A Core without it is not supported, so M1 needs no setting and no fallback; an older local Core is upgraded.
+- Order of track M against the layout (B3a to B7): the document puts the layout first because the API was late. With the
+  API in place, M1 and M2 could come first, which would let `FileLayout` be written against one backend instead of three
+  and shrink B1 and B3 (no `RoutedFileStorage` rules to pin). Or the layout first, as sliced, and M after B4. Decide at
+  slicing; until then waves 1 to 3 do not switch a backend.
 - Where does the skills `FileSource` end up in the meantime: kept as is, or folded into `FileStorage` routing? With
   `/v1` serving `skills/.../files/...`, it can fold into the storage at M1 (the skills reader on `/v2/skills` stays for
   `SKILL.md` and listings).
@@ -656,8 +661,7 @@ Points that shape these steps:
 
 This section is the entry point for a new session: read it, pick a PR id, do only that PR, then update its status here.
 The sections above give the reasoning; this one gives the work. Everything in waves 1 to 3 is independent of the Core
-unified API. Only track M (see "Migration to the unified API") waits for it, and is not started: see "Core-gated work"
-below.
+unified API. Track M (see "Migration to the unified API") used to wait for it; its gate is open now, see "Track M" below.
 
 **Rules for every PR**
 - No behaviour change. Known failures (C4, links to `projects/` files, TODO #445) keep failing the same way and are pinned
@@ -670,7 +674,7 @@ below.
 
 **Gate for waves 1 and 3 (proposal, to confirm).** The track 0 rule "a step starts only when its integration cases are
 green" is relaxed: A1, A2, B1 and B2 go under unit tests (their "Pinned by" column), and track 0 (T1 to T3, T6) must be
-green before B3a starts. B3b, B4 and B5 do not wait for T4 (blocked on PR#729 and a Core release with project support):
+green before B3a starts. B3b, B4 and B5 do not wait for T4 (PR#729 is merged and the Core with project support is rolled out, so T4 waits only for T2 and T3):
 project behaviour is pinned by the B1 matrix alone until then, and each of those PRs says so. T4 is a condition for
 merging B6 and for releasing the layout. If the owner prefers the strict rule, wave 2 moves in front of A1 and A2.
 
@@ -692,7 +696,7 @@ merging B6 and for releasing the layout. If the owner prefers the strict rule, w
 | T3 | Out-1, Out-2 outside a project, and Neg | T1 | todo |
 | T5 | In-5 (deployment attachments) and In-6 (interpreter) | T1 | todo |
 | T6 | Sk, and `skill://` in In-1 and In-2 | T1 | todo |
-| T4 | The same groups inside a project, known C4 and link cases recorded (PR 5/5 of the projects series) | T2, T3, a Core release with project support (PR#729 is merged; the Core side is to confirm) | blocked |
+| T4 | The same groups inside a project, known C4 and link cases recorded (PR 5/5 of the projects series) | T2, T3 (PR#729 is merged and the Core with project support is rolled out) | todo |
 
 ### Wave 3: the layout, after the decisions below and after T1 to T3
 
@@ -727,34 +731,27 @@ Decisions to take first (see Open Questions):
 | B6 | `_MCPTool` `dial_url` parameters (closes TODO #445); the skill file source stops importing `skill_root_of_file_url` into `mcp_tooling`. The current pass-through of a `projects/` URL to the grant changes here: a deliberate behaviour change, call it out in the PR | `mcp_tooling/_mcp_tool.py`, `skills/skill_file_url.py` | B3b, B1d | todo |
 | B7 | Architecture test with the allow-list from "Guard against regression" | new test | B4, B5, B5b, B6 | todo |
 
-### Core-gated work (Core half of the gate is met; rollout to confirm)
+### Track M: migration to the unified API (gate open)
 
-**Update 2026-12-21.** Core released the API (`0.51.0` and later) and the document is re-checked against it (note at the
-top). What remains of the gate is the rollout in every environment we run. M1 to M4 stay `blocked` and are not filed or
-started until the owner confirms that, and the rules below hold until then.
+**Update 2026-12-21.** Core released the API (`0.51.0` and later), it is rolled out in every environment we run, and the
+document is re-checked against it. M1 to M4 are no longer blocked. A local Core older than `0.51.0` answers `404` on the
+new routes: upgrade it.
 
-Moving a consumer from today's backends (`V1FileStorage`, `ProjectFileStorage`, `RoutedFileStorage`,
-`ProjectFilesClient`, the skills `FileSource`, `_transfer.py`) to the extended `/v1` waits for two things, both at once:
-Core has released the `/v1` file API for complex resources, and that release is rolled out in every environment we run.
-The final Core design must also be re-checked first (note at the top of this document). The SDK is not a condition: M1
-uses its own client, as `ProjectFilesClient` does today.
-
-| ID | What | Blocked by | Status |
+| ID | What | Depends on | Status |
 |---|---|---|---|
-| M1 | One `FileStorage` over `/v1` for every group, behind a setting | Core release and rollout | blocked |
-| M2 | Per-file ETags, metadata endpoint, `PUT` response body; create-only outputs (I#725) | M1 | blocked |
-| M3 | Delete the old storages, `ProjectFilesClient`, the skills `FileSource`, the download and upload part of `_transfer.py`, and the setting | M2, rollout complete everywhere | blocked |
-| M4 | `V1ReadPolicy` answers `True` per consumer, then is deleted | M1, per-consumer check | blocked |
+| M1 | One `FileStorage` over `/v1` for every group, no setting | T1 to T3, T6 (the yardstick on the old backend) | todo |
+| M2 | Per-file ETags, metadata endpoint, `PUT` response body; create-only outputs (I#725) | M1 | todo |
+| M3 | Delete the old storages, `ProjectFilesClient`, the skills `FileSource`, the download and upload part of `_transfer.py` | M2 | todo |
+| M4 | `V1ReadPolicy` answers `True` per consumer, then is deleted | M1, per-consumer check | todo |
 
-While these are blocked:
-- Do not file M1 to M4 as issues or branches, and do not write code that targets the new routes, not even behind a
-  setting.
-- A PR from waves 1 to 3 must not rely on the new routes, on the per-file ETag of project files, on `X-Resource-ETag`, or
-  on server-side cross-group copy and move. Track 0 cases that Core changes (Cp across groups, Et per-file ETag, reading
-  a project link by a consumer) are recorded with today's outcome, and change status in the M PR that switches the
-  backend.
-- T4 and B6 keep their own gate (a Core release with project support, listed above). Meeting it does not open this one.
-- The project half of C1 stays throw-away work: if Core ships before track C starts, skip C1 to C4 for projects.
+Rules for track M:
+- The order of M against B is an open question (see "Open Questions"). Until it is decided, a PR from waves 1 to 3 does
+  not switch a backend to the new routes and does not rely on the per-file ETag of project files, on `X-Resource-ETag`,
+  or on server-side cross-group copy and move.
+- Track 0 cases that Core changes (Cp across groups, Et per-file ETag, reading a project link by a consumer) are
+  recorded with today's outcome, and change status in the M PR that switches the backend.
+- T4 and B6 are gated by T2 and T3 and by the project integration suite, not by Core any more.
+- The project half of C1 stays throw-away work: skip C1 to C4 for projects.
 
 ### Conditional and not sliced yet
 
@@ -762,7 +759,7 @@ While these are blocked:
 - **Checkpoint after B4**, then **C0 to C4**: C2 to C4 now have to start from the real code (the promoter calls
   `dial_client.files.get_metadata` directly, there is no `ProjectFilesClient.file_metadata`). Rewrite them at the
   checkpoint.
-- **M1 to M4**: see "Core-gated work" above.
+- **M1 to M4**: see "Track M" above.
 
 ### Log
 
@@ -772,6 +769,6 @@ Add one line per finished PR: id, date, link, anything that changed the plan.
   ([PR#790](https://github.com/epam/ai-dial-quickapps-backend/pull/790)). PR#729 (projects 5/5) is merged. The document
   is re-checked against the released Core API: per-file and per-folder grants reopen D-4, the error codes are decided,
   aidial-client 0.20.0 accepts the `skills/` and `projects/` prefixes in the content and metadata calls (B1 pins the
-  pinned version's behaviour, not the 0.19.0 `InvalidDialURLError`). The Core half of the gate is met; the rollout is to
-  be confirmed.
+  pinned version's behaviour, not the 0.19.0 `InvalidDialURLError`). The Core gate is open: the owner confirmed the released
+  Core is in every environment we run, so M1 to M4 are unblocked and need no setting.
 
