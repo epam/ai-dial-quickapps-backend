@@ -1,5 +1,7 @@
 """Unit tests for chat-stream DI sinks."""
 
+from unittest.mock import MagicMock
+
 from aidial_sdk.chat_completion import Attachment
 from openai.types.chat.chat_completion_chunk import ChoiceDeltaToolCall, ChoiceDeltaToolCallFunction
 
@@ -11,6 +13,9 @@ from quickapp.common.chat_completion_stream.models import (
 )
 from quickapp.common.chat_completion_stream.stage_wrapper_ui_stream_sink import StageWrapperUiSink
 from quickapp.common.chat_completion_stream.stream_result import ChatStreamAccumulator
+from quickapp.common.tool_names import INTERNAL_EXECUTE_DEFERRED_TOOL_NAME
+from quickapp.tool_discovery._execute_deferred_tool import _ExecuteDeferredTool
+from quickapp.tool_discovery._tool_configs import EXECUTE_DEFERRED_TOOL_CONFIG
 from tests.unit_tests.stream_test_doubles import DummyStageWrapper, SpyChoice
 
 
@@ -169,3 +174,37 @@ def test_choice_ui_sink_keeps_attachments_without_filter():
     sink = ChoiceUiSink(ChatStreamAccumulator(), destination=choice)
     sink.on_delta(_attachment_delta("https://dial-core/uploads/any.png"))
     assert len(choice.add_attachment_kwargs) == 1
+
+
+def test_choice_ui_sink_opens_no_stage_for_a_deferred_tool_proxy_call():
+    """The wrapped tool opens its own stage; a proxy stage would be adopted and keep its name."""
+    choice = SpyChoice()
+    proxy = _ExecuteDeferredTool(
+        stage_wrapper_builder=MagicMock(),
+        tool_config=EXECUTE_DEFERRED_TOOL_CONFIG,
+        perf_timer=MagicMock(),
+    )
+    sink = ChoiceUiSink(
+        ChatStreamAccumulator(),
+        destination=choice,
+        tools_by_name={INTERNAL_EXECUTE_DEFERRED_TOOL_NAME: proxy},
+    )
+
+    sink.on_delta(
+        NormalizedChoiceDelta(
+            content=None,
+            tool_calls=[
+                ChoiceDeltaToolCall(
+                    index=0,
+                    id="call_1",
+                    type="function",
+                    function=ChoiceDeltaToolCallFunction(
+                        name=INTERNAL_EXECUTE_DEFERRED_TOOL_NAME,
+                        arguments='{"name": "crm_update", "arguments": {}}',
+                    ),
+                )
+            ],
+        )
+    )
+
+    assert choice.created_stages == []

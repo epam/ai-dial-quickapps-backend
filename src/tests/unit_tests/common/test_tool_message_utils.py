@@ -46,3 +46,22 @@ def test_tool_function_name_no_matching_assistant_returns_none() -> None:
     tool_msg = Message(role=Role.TOOL, content="{}", tool_call_id="orphan")
     messages = [tool_msg]
     assert tool_function_name_for_tool_message(messages, 0) is None
+
+
+def test_tool_function_name_resolves_a_proxied_call_to_the_wrapped_tool() -> None:
+    assistant = Message(
+        role=Role.ASSISTANT,
+        content="",
+        tool_calls=[
+            ToolCall(
+                id="call-1",
+                type="function",
+                function=FunctionCall(
+                    name="internal_execute_deferred_tool",
+                    arguments='{"name": "my_tool", "arguments": {}}',
+                ),
+            )
+        ],
+    )
+    tool_msg = Message(role=Role.TOOL, content="{}", tool_call_id="call-1")
+    assert tool_function_name_for_tool_message([assistant, tool_msg], 1) == "my_tool"

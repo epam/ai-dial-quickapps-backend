@@ -4,10 +4,12 @@ from quickapp.common.staged_base_tool import StagedBaseTool
 from quickapp.config.tool_discovery import ToolDiscoveryConfig
 from quickapp.config.tools.base import (
     BaseOpenAITool,
+    OpenAiToolConfig,
     OpenAiToolConfigDict,
     remove_const_schema_params,
     to_llm_tool_dict,
 )
+from quickapp.config.tools.deployment import DialDeploymentTool, append_default_deployment_params
 from quickapp.config.toolsets.base import BaseToolSet
 
 
@@ -55,9 +57,7 @@ class DeferredToolsAccumulator:
                 # Apply the same transform pipeline as the eager path (AgentModule.provide_openai_tools)
                 # so a discovered tool's schema matches what it would have looked like loaded eagerly.
                 name: to_llm_tool_dict(
-                    tool.enrich_openai_tool_schema(
-                        remove_const_schema_params(tool_config.open_ai_tool)
-                    )
+                    tool.enrich_openai_tool_schema(self._prepare_schema(tool_config))
                 )
                 for tool, tool_config, name in entries
             }
@@ -71,6 +71,13 @@ class DeferredToolsAccumulator:
                 "tool_count": len(entries),
             }
         )
+
+    @staticmethod
+    def _prepare_schema(tool_config: BaseOpenAITool) -> OpenAiToolConfig:
+        open_ai_tool = remove_const_schema_params(tool_config.open_ai_tool)
+        if isinstance(tool_config, DialDeploymentTool):
+            open_ai_tool = append_default_deployment_params(open_ai_tool)
+        return open_ai_tool
 
     @property
     def deferred_names(self) -> frozenset[str]:

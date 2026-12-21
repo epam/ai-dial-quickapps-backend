@@ -77,6 +77,7 @@ class TestOffloadConfigResolution:
                 "internal_file_read_chars",
                 "internal_file_search",
                 "internal_skills_read_skill",
+                "internal_tool_search",
             }
         )
 

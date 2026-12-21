@@ -421,8 +421,8 @@ DIAL system prompt:
 When enabled, toolsets withheld from the initial LLM payload
 (see the per-toolset `deferred` field in [Tool sets configuration](#tool-sets-configuration)) are surfaced on demand
 via the `internal_tool_search` meta-tool (referred to as "tool search" below), which routes the query to the matching
-tool schemas through an isolated LLM call. A discovered tool stays loaded for the rest of the conversation, and a
-call to a deferred tool that is not loaded is rejected with a hint to call `internal_tool_search` first.
+tool schemas through an isolated LLM call. The model's tools list stays fixed: discovered tools are called through
+`internal_execute_deferred_tool`, and a direct call to a deferred tool is rejected with a hint to use it.
 
 | Field                  | Required | Type    | Description                                                                                                                                                | Available Values | Default Value |
 |------------------------|----------|---------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------|---------------|
@@ -461,6 +461,8 @@ Every strategy also accepts `top_k` (default `10`, maximum tools returned) and `
 ```
 
 </details>
+
+`internal_tool_search` returns the matching tools as `{name, description, parameters}` objects instead of names, a discovered tool is **not** added to the model's tools list (so it stays the same for the whole conversation, which keeps the thinking-block signatures of Claude models valid and the list below provider tool-count limits), and the model calls it as `internal_execute_deferred_tool({"name": "<tool>", "arguments": {...}})`. A direct call to a deferred tool is rejected with a hint to use the proxy. The tool-search result is never offloaded to a file, so its schemas always reach the model.
 
 See [Dynamic Tool Discovery design doc](docs/designs/dynamic_tool_discovery.md) for the full behavioral reference.
 
@@ -2034,7 +2036,7 @@ behave the same. Use `true` only for apps that make no sense outside a project.
 | `TOOL_CALL_RESULT_OFFLOAD__ENABLED_BY_DEFAULT` | `true`                                                          | No       | Default value of the per-app `enabled` flag (`features.tool_call_result_offload.enabled`). Apps override per-app; `enabled: false` disables offload for that app. |
 | `TOOL_CALL_RESULT_OFFLOAD__SIZE_THRESHOLD` | `40000`                                                         | No       | Default byte threshold above which a tool-call response is offloaded to a DIAL file. Apps override per-app via `features.tool_call_result_offload.size_threshold`. |
 | `TOOL_CALL_RESULT_LIMIT__MAX_CHARS`        | `80000`                                                         | No       | Maximum length, in characters, of any tool response that reaches the model. A longer response (still over the limit after offload) is replaced by a "response too large" error. Must be at least `TOOL_CALL_RESULT_OFFLOAD__SIZE_THRESHOLD`, and at least any per-app `size_threshold`. |
-| `TOOL_CALL_RESULT_OFFLOAD__EXCLUDED_TOOLS` | `[]`                                                            | No       | Default JSON list of **additional** tool names exempt from offloading. The read-back tools (`internal_file_read_lines`, `internal_file_read_chars`, `internal_file_search`) and `read_skill` are always excluded regardless of this value, so a large read-back slice is never re-offloaded. Apps add more per-app via `features.tool_call_result_offload.excluded_tools`. |
+| `TOOL_CALL_RESULT_OFFLOAD__EXCLUDED_TOOLS` | `[]`                                                            | No       | Default JSON list of **additional** tool names exempt from offloading. The read-back tools (`internal_file_read_lines`, `internal_file_read_chars`, `internal_file_search`), `read_skill` and `internal_tool_search` are always excluded regardless of this value, so a large read-back slice is never re-offloaded. Apps add more per-app via `features.tool_call_result_offload.excluded_tools`. |
 | **External URL Egress**                    |                                                                 |          |                                                                                                              |
 | `EXTERNAL_URL_FETCH_ENABLED`                 | `false`                                                         | No       | Admin cap on fetching external (non-DIAL) URLs. When `false` (default), no app may fetch external URLs regardless of its manifest; the deployment-handoff branch (deployments with `features.url_attachments`) is unaffected. Apps can opt out per-app via `features.external_url_fetch.enabled=false` even when the admin allows. |
 | `EXTERNAL_URL_FETCH_HOST_ALLOWLIST`        | —                                                               | No       | Comma-separated allowlist of host patterns for external URL fetches. Unset (default) means no admin-level host restriction. Patterns: exact host (`example.com`) or `*.example.com` for any subdomain. Re-checked on every redirect hop. Per-app `features.external_url_fetch.host_allowlist` narrows further (intersection) but never expands. |
