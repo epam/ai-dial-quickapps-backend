@@ -9,6 +9,8 @@ DIAL_API_KEY = Annotated[SecretStr, "DIAL_API_KEY"]
 DIAL_BEARER = Annotated[SecretStr | None, "DIAL_BEARER"]
 RESPONSE_FORMAT = Annotated[ResponseFormat | None, "RESPONSE_FORMAT"]
 TOOL_CHOICE = Annotated[ToolChoice | str | None, "TOOL_CHOICE"]
+# The `reasoning_effort` the caller sent in the completion request (orchestrator call only).
+REASONING_EFFORT = Annotated[str | None, "REASONING_EFFORT"]
 EXTERNAL_TOOL_NAMES = Annotated[frozenset[str], "EXTERNAL_TOOL_NAMES"]
 ForwardedHeaders = Annotated[dict[str, str] | None, "ForwardedHeaders"]
 CLIENT_CHANNEL_ID = Annotated[str | None, "CLIENT_CHANNEL_ID"]

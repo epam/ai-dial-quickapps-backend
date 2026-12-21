@@ -62,3 +62,23 @@ def test_no_cache_breakpoints_when_cache_not_advertised(features: SimpleNamespac
     caps = OrchestratorCapabilities(deployment=_deployment(features=features))  # type: ignore[arg-type]
 
     assert caps.supports_cache_breakpoints is False
+
+
+def test_reasoning_efforts_are_the_advertised_values():
+    caps = OrchestratorCapabilities(
+        deployment=_deployment(features=Features(reasoning_efforts=["low", "high"]))  # type: ignore[arg-type]
+    )
+
+    assert caps.reasoning_efforts == ["low", "high"]
+    assert caps.supports_reasoning_effort("high") is True
+    assert caps.supports_reasoning_effort("medium") is False
+
+
+@pytest.mark.parametrize(
+    "features", [Features(reasoning_efforts=[]), None], ids=["empty_list", "no_features"]
+)
+def test_no_reasoning_effort_is_supported_when_none_are_advertised(features: Features | None):
+    caps = OrchestratorCapabilities(deployment=_deployment(features=features))  # type: ignore[arg-type]
+
+    assert caps.reasoning_efforts == []
+    assert caps.supports_reasoning_effort("low") is False

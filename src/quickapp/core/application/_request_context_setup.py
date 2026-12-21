@@ -87,6 +87,8 @@ class _RequestContextSetup:
             context.response_format = inputs.response_format
         if inputs.tool_choice is not None:
             context.tool_choice = inputs.tool_choice
+        if inputs.reasoning_effort is not None:
+            context.reasoning_effort = inputs.reasoning_effort
         if inputs.extra_tools:
             context.extra_tools = inputs.extra_tools
         context.tool_allowlist = inputs.tool_allowlist

@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, SkipValidation
 
 from quickapp.common._di_types import (
     ACCEPT_LANGUAGE,
+    REASONING_EFFORT,
     TIMEZONE_HEADER,
     TIMEZONE_HEADER_VALUE,
     TOOL_CHOICE,
@@ -40,6 +41,8 @@ class CompletionInputs(BaseModel):
     timezone_header_value: TIMEZONE_HEADER_VALUE = None
     response_format: ResponseFormat | None = None
     tool_choice: TOOL_CHOICE = None
+    # Overrides the manifest value on the orchestrator call only; a delegated task never sets it.
+    reasoning_effort: REASONING_EFFORT = None
     extra_tools: list[Tool] = Field(default_factory=list)
     # Only a completion request can carry a pick; a configuration request runs on the default.
     orchestrator_model: str | None = None
@@ -77,6 +80,7 @@ class CompletionInputs(BaseModel):
             timezone_header_value=request.headers.get(TIMEZONE_HEADER),
             response_format=request.response_format,
             tool_choice=request.tool_choice,
+            reasoning_effort=request.reasoning_effort.value if request.reasoning_effort else None,
             extra_tools=[t for t in request.tools or [] if isinstance(t, Tool)],
             orchestrator_model=_consume_orchestrator_model_pick(request),
         )
