@@ -397,6 +397,12 @@ classifies. Track C is conditional.
 
 ### Track 0: file-transfer integration suite (before any refactor)
 
+The case catalogue below is filed as [#857](https://github.com/epam/ai-dial-quickapps-backend/issues/857) (a separate
+task, which may grow into an epic). The existing integration tests run the app with a cached or live LLM and assert on
+the model's answer, so they do not fit "the bytes arrived intact through this path": T1 builds a deterministic harness
+of its own and reuses only what fits (the Core connection config, the MCP test server, the project helpers).
+
+
 **Purpose.** Cover every way a file moves through QuickApps with integration tests against a real DIAL Core, so that
 "no behaviour change" is checked by running them, not by reading a diff. The suite is the success criterion of every PR
 below: a step may start only when the cases it touches are green on the unchanged tree, and it must keep them green.
@@ -465,8 +471,8 @@ A case changes status only in the PR that intentionally changes the behaviour, a
 | T5 | In-5 and In-6: deployment attachments and the interpreter | M | T1 |
 | T6 | Sk, and `skill://` in In-1 and In-2 | S | T1 (skills branch merged) |
 
-The suite needs a live Core. Decision D-7: it runs on the author's machine against a real Core, through the existing
-proxy-based integration tests, and is not a CI gate. A PR that is gated on Track 0 (B3a to B6) states in its description
+The suite needs a live Core. Decision D-7: it runs on the author's machine against a real Core, with the harness of T1,
+and is not a CI gate. A PR that is gated on Track 0 (B3a to B6) states in its description
 which groups were run and that they were green; the reviewer checks that statement. A nightly or docker-based job is
 possible later and is not part of this design.
 
@@ -708,7 +714,7 @@ Decisions to take first (see Open Questions):
   `shared/file_layout/` package.
 - **D-6** (decided) C4 ("can the v1 client read this URL?") lives in a separate `V1ReadPolicy` service next to the layout,
   not on `FileLayout`. It takes a `DialPathKind` and is replaced by a per-consumer capability setting in M4.
-- **D-7** (decided) Track 0 runs locally against a real Core (the existing proxy-based integration tests), not in CI. A
+- **D-7** (decided) Track 0 runs locally against a real Core (with its own harness, T1), not in CI. A
   gated PR states in its description which groups ran green.
 - **D-4** (decided, a stop-gap until Core consent) A project file reaches a `dial_url` parameter by link, with a grant on
   the `artifacts/` folder of the current project only; other project paths are rejected for `dial_url`. Core most likely
