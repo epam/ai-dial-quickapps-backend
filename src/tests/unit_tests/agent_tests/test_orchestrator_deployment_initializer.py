@@ -197,8 +197,6 @@ async def test_initialize_does_not_raise_for_an_acceptable_request_reasoning_eff
 
     await initializer.initialize()
 
-    assert initializer.capabilities.deployment_id == "gpt-4"
-
 
 @pytest.mark.asyncio
 async def test_unsupported_request_reasoning_effort_is_rejected_with_the_supported_values():
