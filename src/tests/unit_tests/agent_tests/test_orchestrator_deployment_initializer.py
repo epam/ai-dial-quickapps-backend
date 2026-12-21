@@ -180,24 +180,24 @@ async def test_unsupported_parameter_is_logged_once_per_request(
 
 
 @pytest.mark.asyncio
-async def test_supported_request_reasoning_effort_passes():
+@pytest.mark.parametrize(
+    ("reasoning_efforts", "request_reasoning_effort"),
+    [(["low", "high"], "low"), ([], None)],
+    ids=["advertised_value", "absent_value_and_no_advertised_efforts"],
+)
+async def test_initialize_does_not_raise_for_an_acceptable_request_reasoning_effort(
+    reasoning_efforts: list[str], request_reasoning_effort: str | None
+):
     initializer, _resolver, _fetch = _make_initializer(
-        fetch_metadata=AsyncMock(return_value=_make_deployment(reasoning_efforts=["low", "high"])),
-        request_reasoning_effort="low",
+        fetch_metadata=AsyncMock(
+            return_value=_make_deployment(reasoning_efforts=reasoning_efforts)
+        ),
+        request_reasoning_effort=request_reasoning_effort,
     )
 
     await initializer.initialize()
 
-    assert initializer.capabilities.supports_reasoning_effort("low")
-
-
-@pytest.mark.asyncio
-async def test_request_reasoning_effort_is_not_required():
-    initializer, _resolver, _fetch = _make_initializer(
-        fetch_metadata=AsyncMock(return_value=_make_deployment(reasoning_efforts=[])),
-    )
-
-    await initializer.initialize()
+    assert initializer.capabilities.deployment_id == "gpt-4"
 
 
 @pytest.mark.asyncio

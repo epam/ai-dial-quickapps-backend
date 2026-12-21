@@ -57,9 +57,10 @@ class _OrchestratorDeploymentInitializer(CompletionInitializer):
         Unlike the manifest value, which is dropped with a warning, this one came from the
         caller, so the caller gets the error.
         """
-        value = self.__reasoning_effort
         capabilities = self.capabilities
-        if value is None or capabilities.supports_reasoning_effort(value):
+        if self.__reasoning_effort is None or capabilities.supports_reasoning_effort(
+            self.__reasoning_effort
+        ):
             return
         supported = capabilities.reasoning_efforts
         detail = (
@@ -68,7 +69,7 @@ class _OrchestratorDeploymentInitializer(CompletionInitializer):
             else "the model does not support reasoning effort"
         )
         message = (
-            f"reasoning_effort '{value}' is not supported by orchestrator model "
+            f"reasoning_effort '{self.__reasoning_effort}' is not supported by orchestrator model "
             f"'{capabilities.deployment_id}' ({detail})"
         )
         raise InvalidRequestError(message=message, display_message=message)

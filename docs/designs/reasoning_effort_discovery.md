@@ -30,7 +30,8 @@ way to declare it, so the listing carries no `features.reasoningEfforts` for a Q
 - **Not yet verified:** whether a schema-rich application created by a user (the editor's path, stored in a bucket) may
   carry `features`, or whether Core only honors them for applications of the admin config. This decides which option
   below is feasible without Core work; ask in `epam/ai-dial-core` before choosing.
-- An unsupported request value is rejected by the backend (400), so a wrong guess by the chat is visible, not silent.
+- An unsupported request value is rejected by the backend with `InvalidRequestError` (an error event for streaming
+  clients, since it is raised after the response stream opened), so a wrong guess by the chat is visible, not silent.
 - `aidial_sdk`'s `ReasoningEffort` enum is `none|minimal|low|medium|high`. Core already has `xhigh` and `max` in its
   tests; such values are refused by SDK request parsing before the backend sees them. A separate SDK concern.
 

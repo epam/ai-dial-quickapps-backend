@@ -31,6 +31,10 @@ def _temperature_rule(features: Features, _value: Any) -> bool:
 
 
 def is_reasoning_effort_supported(features: Features, value: Any) -> bool:
+    """Whether `features` advertises `value` as an accepted `reasoning_effort`.
+
+    `value` is typed `Any` only to match `_Rule`; callers pass the effort string.
+    """
     # An empty `reasoningEfforts` means no value is supported: a deployment that takes the
     # parameter is expected to list the values it takes.
     return value in features.reasoning_efforts
