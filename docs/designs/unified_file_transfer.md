@@ -1,26 +1,30 @@
 # Design: Unified file transfer
 
-- **Status:** Draft. Code references verified against branch `chore/file_transfer_refactoring` on 2026-11-23. The projects stack up to PR 4/5 ([PR#727](https://github.com/epam/ai-dial-quickapps-backend/pull/727)) and `feat/420-skill-script-transfer` are in that tree; PR 5/5 ([PR#729](https://github.com/epam/ai-dial-quickapps-backend/pull/729)) is not. The work is sliced in "Implementation slicing" at the end of this document, which is the entry point for a new session.
+- **Status:** Draft. Code references verified against branch `chore/file_transfer_refactoring` on 2026-11-23. The projects stack up to PR 4/5 ([PR#727](https://github.com/epam/ai-dial-quickapps-backend/pull/727)) and `feat/420-skill-script-transfer` are in that tree; PR 5/5 ([PR#729](https://github.com/epam/ai-dial-quickapps-backend/pull/729)) is not, and has since been merged into `development`. The work is sliced in "Implementation slicing" at the end of this document, which is the entry point for a new session.
 - **Issue:** TBD
 - **Related:** [`projects.md`](projects.md) (D3-D8, C4), [I#725](https://github.com/epam/ai-dial-quickapps-backend/issues/725) (output name collisions)
 
 Code references are to the `chore/file_transfer_refactoring` tree (projects stack up to PR 4/5, skills branch merged,
 `file_transfer/` now in `shared/file_transfer/`). Line numbers drift: find a symbol by name first.
 
-> **Before this draft becomes the final design:** everything this document says about the Core file API for complex
-> resources (called "the unified API" below) comes from a Core draft (`design/universal_file_api.md`), which is itself
-> not final. The document must be re-checked against the **final** version of that Core design before it leaves draft.
-> Walk through "Context: the Core universal file API", "Migration to the unified API" and the Core-related open
-> questions, and update at least: the route shapes, the ETag and `PUT` response semantics, the authorization model
-> (resource root only) and what it means for grants to external consumers, the copy and move rules, the error codes,
-> the rollout and compatibility behaviour, and whether folder listings carry sizes. Any decision here that rests on a
-> point the final Core design changes (for example the by-value default for project files, the single canonical URL
-> form, skipping C1 to C4) is to be reopened, not carried over.
+> **Re-checked against the released Core API on 2026-12-21.** Core released the file API for complex resources (Core
+> PR #2405 `feat: universal file API`, merged 2026-11-27, documented in Core's `docs/universal-file-api.md`; the
+> document is present in the tags `0.51.0` and `0.51.1`). What this document calls "the unified API" is now that
+> released API, and the sections that were assumptions on a Core draft are statements on it. Three things differ from
+> the draft and reopen decisions below:
 >
-> Last compared with the Core draft on 2026-11-26. The direction changed since the previous comparison (2026-11-24):
-> Core extends the existing `/v1` API instead of adding a `/v2/files` family. A file of a complex resource keeps its
-> DIAL URL with the reserved `files` segment, so there is no second URL form, no legacy-link fallback and no
-> `/v2/ops/files` route. Copy and move now also work across groups. The Core draft is still not final.
+> 1. **Access is no longer "resource root only".** Read and write are still checked at the resource root, but a file or
+>    a folder inside a project or a skill can also be attached or granted on its own (`per-request-permissions/grant`
+>    on the file or on a folder above it). This answers the grant-scope question and reopens D-4 and the "by value or by
+>    link" rule.
+> 2. **The error codes the draft left open are decided** (see "Migration to the unified API", point 5).
+> 3. **aidial-client 0.20.0** (pinned in `development`) accepts `skills/` and `projects/` URLs in `files.upload`,
+>    `download`, `delete` and `get_metadata`; `copy_to` and `move_to` still accept only `files/`. It changes what B1 has
+>    to pin for C4 and the "own client" choice of M1.
+>
+> Still not verified: the rollout of the Core release in every environment we run (the second half of the Core gate),
+> whether each consumer reading by DIAL URL accepts the prefixes, and whether folder listings carry sizes (Core's spec
+> says only "the v1 folder shape"). Any decision here that rests on one of these is to be reopened when it is known.
 
 ## Problem Statement
 
@@ -49,8 +53,9 @@ Consequences:
 - The "project files can't reach v1 consumers" limitation (C4) is a doc note, not code. `DialFilePromoter`,
   `AttachmentResolver` and `InputFileHandler` call the v1 client directly, bypassing `FileStorage`. Only
   `AttachmentResolver` has its own `projects/` branch; the promoter and the input handler have none, so a project URL
-  reaches the v1 client, and aidial-client rejects it before any request (`InvalidDialURLError`, "Invalid resource
-  type"; B1 pins the exact behaviour). A new consumer that forgets the check fails the same way.
+  reaches the v1 client, and aidial-client 0.19.0 rejected it before any request (`InvalidDialURLError`, "Invalid
+  resource type"). Since 0.20.0 (pinned in `development`) the client accepts the prefix, so the call may now reach Core;
+  B1 pins the exact behaviour of the pinned version. A new consumer that forgets the check fails the same way.
 - Lifting C4 (deployments and the interpreter reading `projects/` URLs) and I#725 (collision-safe output names) will
   each touch 6-7 of these places.
 
@@ -90,12 +95,12 @@ survey of the `development` baseline reported is already gone after the projects
 
 ## Context: the Core universal file API
 
-Core is preparing an additive file API for the files of complex resources (`skills`, `projects`) in the `/v1` space. The
-Core spec is **not final** and the API has not shipped, so everything below is an assumption to re-check against the
-released API. The direction is settled: Core extends `/v1`. Its earlier option of a separate `/v2/files/{group}/...`
+Core has released an additive file API for the files of complex resources (`skills`, `projects`) in the `/v1` space
+(Core `docs/universal-file-api.md`, PR #2405, in `0.51.0` and later). What follows is re-checked against that release
+(2026-12-21); a point that differs from the earlier draft is marked **(changed)**. Core extends `/v1`. Its earlier option of a separate `/v2/files/{group}/...`
 family with segment-free logical URLs was rejected by Core (alternatives H and I of its design), because the server
 would have to walk up the path to find the resource root and links stored in the segment form would become ambiguous.
-What the current Core draft says:
+What the released API says:
 
 - **Routes.** `GET` / `PUT` / `DELETE` on `/v1/{skills|projects}/{bucket}/{resource}/files/{filePath}` and
   `GET /v1/metadata/{skills|projects}/{bucket}/{resource}/files/{filePath}`. Copy and move are the existing
@@ -117,35 +122,46 @@ What the current Core draft says:
   multipart `Content-Type` is `400`). It returns `200` with the metadata of the written file, the new file `ETag` and
   `X-Resource-ETag`. A complex group is written only into an existing resource: without a marker `PUT` is a `404` that
   points to the whole-resource API (creating a project or a skill stays on the whole-resource route). A write is
-  validated by the type handler (`validateFileMutation`), and a delete that breaks the resource (for example
-  `SKILL.md`) is rejected (`409` or `422`, not decided).
+  validated by the type handler (`validateFileMutation`), and a mutation that breaks the resource (for example
+  deleting or moving `SKILL.md`, or invalid manifest content) is rejected with `400` (**decided**). A count over the
+  limit is `400`, a size over the limit `413`. The part `Content-Type` is stored as the file's MIME type. `DELETE`
+  returns `200`, an empty body and `X-Resource-ETag`; deleting the last file of a project is allowed and leaves an empty
+  project. `PUT` with `If-None-Match: *` creates only an absent file.
 - **Metadata.** `url` is the DIAL URL in the segment form. Query parameters `token`, `limit`, `recursive` and
   `permissions`, as in `/v1/metadata/files`; `permissions` is evaluated on the resource root, so every item of a listing
   carries the resource's permissions. A file carries `etag` (the file's), `contentLength`, `contentType` and an
   optional `resource: {url, etag}` for the owning root. Folders inside a resource are listed in the `/v1/metadata/files`
-  folder shape (whether that shape carries sizes is not stated). Resources and grouping folders are still listed on
+  folder shape (whether that shape carries sizes is still not stated: Core's spec says "the v1 folder shape"). Per-file `createdAt`,
+  `updatedAt` and `author` are kept per file and do not change when another file is written (Core PR #2518; the release
+  that carries it is not verified). Resources and grouping folders are still listed on
   `/v2/metadata/{group}/...`.
-- **Authorization.** Checked at the **resource root** with the existing access checks; per-file sharing inside a
-  complex resource is explicitly rejected. A caller who can read a project can read every file in it.
-  `.dial-resource`, `.dial-folder` and `v/` paths are hidden (404).
+- **Authorization (changed).** Read and write are evaluated on the **resource root** with the existing access checks,
+  so a caller who can read a project can read every file in it; shares and publications stay at the resource
+  root. But a file or a folder inside a resource can also be passed on alone, as in a files bucket: an
+  attachment or a `per-request-permissions/grant` entry on `{skills|projects}/{bucket}/{resource}/files/{path}`, or on a
+  folder above it, works as for a plain file, and passing one on needs the same permissions on that path. The resource
+  root itself, other paths and the `/v2` routes are not covered by such a grant. The grant is matched by URL when the
+  file is read (a rewritten file is read with its new content, a deleted one is `404`), and a `403` names the requested
+  URL. `.dial-resource`, `.dial-folder` and `v/` paths are hidden (404), including encoded and nested forms.
 - **Copy and move.** `POST /v1/ops/resource/copy` and `/move` copy and move **single files** inside a group and across
   groups: `files` ↔ `skills`, `files` ↔ `projects`, `skills` ↔ `projects`. Both sides name a file; a folder or a resource
   root on either side is `400`, and so is a whole resource mixed with a file. A complex destination must already be an
   existing resource (copy and move never create one: `404` otherwise). The type handler validates every complex side
   that changes, so a file copied from plain storage into a skill is checked like any write, and a move that would delete
   `SKILL.md` is rejected before anything is written. `overwrite` defaults to `false`, and an existing destination is then
-  `409` (to be confirmed). A move inside one resource is one new version (a rename, atomic). A move between resources or
+  `409` (**confirmed**; a missing source is `400`, identical source and destination `400`). A move inside one resource is one new version (a rename, atomic). A move between resources or
   groups is not atomic (the destination commits first), so a failure leaves a duplicate and never loses the file; the
   client can retry with `overwrite: true`. The response is `200` with an empty body, as the ops return today.
 - **Rollout.** Pods of the previous Core release answer `404` on the new routes and fail the extended ops during a
-  rolling deploy, so a client must not use them until the rollout finishes. The Core draft says a client may also fall
-  back to the `/v2` routes on failure; this design does not (see "Migration to the unified API", point 1).
+  rolling deploy, so a client must not use them until the rollout finishes. An earlier Core draft suggested a fallback to
+  the `/v2` routes on failure; the released documentation only says to finish the rollout first, and this design does
+  not fall back (see "Migration to the unified API", point 1).
 
 What it does to the questions this design answers:
 
 | Question | After the unified API |
 |---|---|
-| Which client / API reads or writes this URL (v1, `ProjectFilesClient`, skills reader) | Disappears: the request path is `/v1/` plus the URL for every group, so one storage over `/v1` serves them. `RoutedFileStorage`, `FileSource` and the hand-written project client collapse into one backend. The SDK `files` client rejects `projects/` and `skills/` URLs today (aidial-client 0.19.0 validates the resource type), so M1 does not use it for these groups. It calls `/v1/` plus the URL through the HTTP client of `AsyncDial`, as `ProjectFilesClient` does today, and does not wait for an SDK change (another developer's). |
+| Which client / API reads or writes this URL (v1, `ProjectFilesClient`, skills reader) | Disappears: the request path is `/v1/` plus the URL for every group, so one storage over `/v1` serves them. `RoutedFileStorage`, `FileSource` and the hand-written project client collapse into one backend. aidial-client 0.19.0 rejected `projects/` and `skills/` URLs; 0.20.0 accepts them in `files.upload`, `download`, `delete` and `get_metadata` (by the installed package source; M1 re-verifies the headers), while `copy_to` and `move_to` still accept only `files/`. So M1 can use the SDK for content and metadata and needs its own call, over the HTTP client of `AsyncDial` as `ProjectFilesClient` does today, only for copy and move across groups. It does not wait for an SDK change (another developer's). |
 | Which consumers can read a project or skill file (C4) | Mostly disappears: a consumer that reads by DIAL URL through `/v1` reads them too, once the Core release is rolled out and the consumer's client does not reject the prefix (to verify per consumer). `V1ReadPolicy` stays until then. |
 | Metadata (size, type, ETag) of a file | Disappears as a workaround: `GET /v1/metadata/{group}/...` replaces the header-only GET of `ProjectFileStorage` (Core ignores `Range` on a project file). |
 | Concurrent writes, create-only outputs | Solved by the per-file ETag: no non-atomic project upload, collision-safe output names (I#725) become possible. |
@@ -154,7 +170,7 @@ What it does to the questions this design answers:
 | Is the path allowed in this request (current project vs foreign, `context/` vs `artifacts/`, skills read-only) | Stays. Core authorizes at the resource root, so confinement is ours (D4, D8). |
 | How a model path (relative, appdata-relative, `skill://`) becomes a DIAL URL; where outputs go | Stays. It is a product decision. |
 | A link stored in old history (`.../files/...`) | Disappears as a problem: the segment form is the only form, so a stored link is a request path after `/v1/`, with no conversion and no fallback. |
-| Granting an external consumer access to a file | Stays ours, and gets coarser: a grant on a project or a skill file is a grant on the whole resource. |
+| Granting an external consumer access to a file | Stays ours, and gets finer than the draft promised: Core accepts a grant on the file itself or on a folder above it (see "by value or by link"), so it is no longer a grant on the whole resource. |
 
 So `FileLayout` is the part that survives the migration, and the backend-routing part is what the migration removes.
 This decides the delivery order below: the layout first, the storage-routing step only if the unified API is late.
@@ -209,7 +225,7 @@ class FileLayout(ABC):
 Outside a project, `classify` returns `FOREIGN_PROJECT` for every `projects/` URL. This matches the storage today:
 `RoutedFileStorage._route` refuses any `projects/` URL that is not the request's project (and every one without a
 project) with a 403, "current project only". The consumers that bypass the storage (promoter, input handler) send such a
-URL to the v1 client, where the SDK rejects it (`InvalidDialURLError`); `AttachmentResolver` has its own `projects/`
+URL to the v1 client (aidial-client 0.19.0 rejected it with `InvalidDialURLError`; 0.20.0 does not); `AttachmentResolver` has its own `projects/`
 branch. Each keeps its current
 outcome, and the B1 matrix pins it.
 
@@ -290,29 +306,29 @@ candidate to skip: once Core ships, the v1 metadata call may serve a `projects/`
 
 An MCP toolset receives a file either by value (`file:base64::`, `file:text::`, `file:data::`: QuickApps loads the bytes
 and sends them) or by link (a `dial_url` parameter: QuickApps grants the toolset access and passes the URL, the server
-downloads it). Core authorizes at the resource root and rejects per-file sharing, so a link to a file of a project or a
-skill is a grant on the whole resource (for a project: `context/`, `conversations/`, `PROJECT.md` and every other
-artifact). The D4 and D8 confinement does not constrain an external consumer. For skills the grant is already on the skill root (the skill
-bundle is the unit that is meant to be shared). Once Core ships `/v1` for complex resources, a consumer that downloads
-by DIAL URL through `/v1` can read such a link with the same code as a plain file, so a link to a project file becomes
-useful to external consumers (this lifts C4 for them); the grant question below does not change.
+downloads it). Core evaluates access to a complex file on the resource root, but since the release it also accepts a
+`per-request-permissions/grant` entry on the file itself or on a folder above it (see "Context", Authorization). So a
+link to a file of a project or a skill no longer has to be a grant on the whole resource: QuickApps can grant the file
+(or a folder) and the grant does not expose `context/`, `conversations/`, `PROJECT.md` or the other artifacts of the
+project. The D4 and D8 confinement stays ours, because it also limits what the model may ask for. A consumer that
+downloads by DIAL URL through `/v1` can read such a link with the same code as a plain file, so a link to a project file
+becomes useful to external consumers (this lifts C4 for them, per consumer, see M4).
 
-Decision D-4 (a stop-gap): a project file reaches a `dial_url` parameter by link, and the intended grant is on the
-`artifacts/` folder of the current project, not on the project root (the first bullet below says what is likely to
-happen instead). Only files under `artifacts/` of the current project are
-delivered this way. Any other project path (`context/`, `conversations/`, `PROJECT.md`, a foreign project) is rejected
-for a `dial_url` parameter with an explicit error. By-value delivery (`file:` prefixes) is unchanged.
+Decision D-4 (**reopened by the released API; proposal, to confirm**; it was a stop-gap): a project file reaches a
+`dial_url` parameter by link, with a grant on **the file itself** (or on its folder where a folder is meant). Only files
+under `artifacts/` of the current project are delivered this way, as before. Any other project path (`context/`,
+`conversations/`, `PROJECT.md`, a foreign project) is rejected for a `dial_url` parameter with an explicit error.
+By-value delivery (`file:` prefixes) is unchanged. A skill file gets the same rule: a grant on the file, in place of the
+skill-root mapping in `_MCPTool._grant_resource`, which exists because Core could not grant a single skill file.
 
-- **Likely outcome: a grant on the whole project.** The Core draft authorizes at the resource root only, and the repo
-  already records two refusals to grant inside a complex resource: `_MCPTool._grant_resource` maps a skill file to its
-  skill root because Core cannot grant a single skill file, and `projects.md` notes that Core refuses to share a single
-  project file downstream. Expect the grant on the whole project resource until consent ships, and ask the Core team to
-  confirm. The confinement stays ours either way: only `artifacts/` files of the current project are accepted for
-  `dial_url`, whatever the scope of the grant. B6 does not wait for the answer, and the PR states which grant scope it
+- **Resolved: the grant scope.** The earlier "likely outcome" (a grant on the whole project) and the question to the Core
+  team are closed: Core answered with per-file and per-folder grants. The PR that changes `_MCPTool` states the scope it
   uses.
-- **A consumer can read the file only after the Core `/v1` release.** Until then C4 holds: the grant exists, but the
-  consumer's `/v1` call for a `projects/` URL is not served. D-4 rules (what is accepted and rejected) can ship earlier;
-  the link becomes useful only behind the Core gate.
+- **A consumer can read the file only through `/v1` on a Core that has the release.** Until the rollout is complete in
+  every environment, and while a consumer's client rejects the prefix, C4 holds: the grant exists, but the call is not
+  served. The D-4 rules (what is accepted and rejected) can ship earlier.
+- **To verify against a real Core** (a project-file case in track 0, In-2): the grantor needs the same permissions on the
+  path, a grant on a folder covers the files below it, and the resource root is not granted.
 - **Temporary.** Core is adding consent for the files and resources of toolsets, given by an admin or a user when the
   toolset is configured. When it ships, QuickApps stops granting, and this logic is replaced by showing the consent.
   Reopen D-4 then.
@@ -499,8 +515,8 @@ interpreter reading `projects/`) is needed first. Otherwise skip it and go strai
 | C3 | `AttachmentResolver` uses `FileStorage.metadata` instead of `metadata.get("files", ...)` | S | C1 | B1 matrix, resolver tests |
 | C4 | `InputFileHandler` uses `classify` / `V1ReadPolicy` for the request DIAL side (the dev-DIAL upload stays as is) | S | C1 | B1 matrix, interpreter input tests |
 
-With the unified API on the way, the project half of C1 (the header-only GET) is throw-away work: if the API ships before
-this track starts, skip C1 to C4 for projects and take the `metadata` method straight from the migration (M1, M2).
+The unified API has shipped, so the project half of C1 (the header-only GET) is throw-away work: if the rollout
+completes before this track starts (the checkpoint after B4), skip C1 to C4 for projects and take the `metadata` method straight from the migration (M1, M2).
 
 Follow-ups this makes cheap: lifting C4 (change `V1ReadPolicy` in one place; the read path itself comes from Core's
 `/v1` routes), collision-safe output names ([I#725](https://github.com/epam/ai-dial-quickapps-backend/issues/725): one
@@ -508,17 +524,19 @@ change in `output_url`).
 
 ## Migration to the unified API
 
-The Core spec is not final, so this is the shape of the migration, not a step list to start.
+Core has released the API, so the migration no longer waits on a spec; it waits on the rollout (the gate below). The
+list is the shape of the migration, to be sliced and filed when the gate opens.
 
 **Core gate.** No step here, and no PR that targets the extended `/v1`, starts until both hold: Core has released the
-`/v1` file API for complex resources, and that release is rolled out in every environment we run. Track 0 must also be
-green on the old backend, and this document must be re-checked against the final Core design. The SDK is not a
-condition: the calls go through our own client over `AsyncDial`'s HTTP client (M1). Until the gate opens, M1 to M4 stay
+`/v1` file API for complex resources (**met**: `0.51.0` and later), and that release is rolled out in every environment
+we run (**to confirm**: which Core version each environment runs). Track 0 must also be green on the old backend, and
+this document must be re-checked against the final Core design (**met**, 2026-12-21). The SDK is not a condition (see
+M1). Until the gate opens, M1 to M4 stay
 `blocked` (see "Core-gated work" in "Implementation slicing").
 
 | # | Step | Size | Notes |
 |---|---|---|---|
-| M1 | One `FileStorage` over `/v1` for every group replaces `V1FileStorage`, `ProjectFileStorage` and `RoutedFileStorage`, behind an explicit setting. It takes the URL as it is (`/v1/` plus the URL) through a thin hand-written client over `AsyncDial`'s HTTP client, as `ProjectFilesClient` does today (no SDK change; switching to the SDK later is optional) | M | Waits for the Core release and rollout (see the Core gate), not for the SDK. Old and new backends coexist until M3; track 0 runs on both |
+| M1 | One `FileStorage` over `/v1` for every group replaces `V1FileStorage`, `ProjectFileStorage` and `RoutedFileStorage`, behind an explicit setting. It takes the URL as it is (`/v1/` plus the URL) through aidial-client 0.20.0 for content and metadata (`files.upload`, `download`, `delete`, `get_metadata` accept `skills/` and `projects/`) and a thin hand-written call over `AsyncDial`'s HTTP client for copy and move, which the SDK still limits to `files/` URLs. Decide at slicing whether the SDK path is verified enough (`If-Match`, `If-None-Match`, the `X-Resource-ETag` response header, the multipart part content type) or the whole storage stays on our own client, as `ProjectFilesClient` does today | M | Waits for the Core release and rollout (see the Core gate), not for the SDK. Old and new backends coexist until M3; track 0 runs on both |
 | M2 | `FileStorage.metadata`, `download`, `upload` use per-file ETags, the metadata endpoint and the `PUT` response body (metadata plus the new ETag, no follow-up call); the header-only GET goes; create-only outputs (I#725) | S | `If-None-Match: *` replaces the unconditional overwrite where the product wants it |
 | M3 | Delete `ProjectFilesClient`, `RoutedFileStorage`, `V1FileStorage` / `ProjectFileStorage`, the skills `FileSource`, the download and upload part of `_transfer.py` (copy and move go to `/v1/ops/resource/copy` and `move`), and the setting | S | After the rollout of the Core release is complete everywhere we run |
 | M4 | `V1ReadPolicy` answers `True` for project and skill URLs per consumer and is then deleted when every consumer is verified to read them through `/v1` | S | We cannot see a consumer's client, so the answer is explicit configuration until each consumer is checked |
@@ -527,8 +545,9 @@ Points that shape these steps:
 
 1. **Explicit gate, not a 404 fallback.** Pods of the previous Core release answer `404` on the new routes, and a `404`
    is also an ordinary "file not found", so a client cannot fall back on it. The switch is a setting (or a Core version
-   check at startup) that the operator turns on after the rollout. The Core draft suggests falling back to the `/v2`
-   routes on failure; we do not, for the reason above.
+   check at startup) that the operator turns on after the rollout. An earlier Core draft suggested falling back to the
+   `/v2` routes on failure; the released documentation only says to finish the rollout first, and we do not fall back,
+   for the reason above.
 2. **Copy and move go server-side, including across groups.** `POST /v1/ops/resource/copy` and `move` work inside a
    group and across groups, so a copy between personal files and a project is no longer our download and upload. What
    stays ours: a server-side copy or move needs the destination to be an existing resource, so it cannot create a
@@ -540,16 +559,18 @@ Points that shape these steps:
 3. **Per-file ETag changes edit and upload semantics for projects**, so Et cases in track 0 are the acceptance of M2:
    `If-Match` on edit, create-only outputs, two writers of different files.
 4. **Delivery to external consumers.** The grants for MCP `dial_url` parameters stay ours and, for a project or a
-   skill, become grants on the resource (see "by value or by link" and D-4: for a project, the `artifacts/` folder).
+   skill, become grants on the file itself (see "by value or by link" and D-4, reopened).
    Core's consent feature is expected to take these grants over. `url_attachments` is a model capability, not an API
    one, and does not change. What does change: a link to a project file can be read by a consumer through `/v1`, once
    its client accepts the prefix (M4).
-5. **New error shapes to map:** `404` on a write without a resource marker (a project that does not exist), `409` /
-   `422` on a delete rejected by the type's `validateFileMutation` (to check: whether deleting the last file of a
-   project is rejected, since the project handler accepts only a non-empty file tree), `400` on a folder or a resource
+5. **New error shapes to map:** `404` on a write without a resource marker (a project that does not exist), `400` on a
+   mutation rejected by the type's validation (deleting or moving `SKILL.md`, invalid manifest content, a count over the
+   limit), `413` on a size over the limit, `400` on an invalid multipart request, `412` on a failed `If-Match` or
+   `If-None-Match` (`304` on a matching GET `If-None-Match`); deleting the last file of a project is allowed and leaves
+   an empty project, `400` on a folder or a resource
    root as the target (also on `GET`, `PUT` and `DELETE` of a folder inside a resource), `404` on `.dial-resource`,
    `.dial-folder` and `v/` paths, `409` on an existing destination of a copy with `overwrite` off, `404` on a copy or
-   move whose destination is not an existing resource, `400` on a whole resource mixed with a file URL in the ops.
+   move whose destination is not an existing resource, `400` on a whole resource mixed with a file URL in the ops, and `400` on a missing source or identical source and destination.
 6. **Stored links need no handling.** A link in history is in the segment form and is a request path after `/v1/`, so
    there is no conversion step, no fallback and no second form to test. The Neg cases of track 0 pin the one edge that
    remains: a resource that holds a real `files/` folder.
@@ -591,22 +612,28 @@ Points that shape these steps:
   only pre-step is stripping a leading `/` (`normalize_attachment_url_argument`). Decide in B3a: keep rejecting it (the
   layout classifies by prefix only and the B1 matrix pins the outcome), or add a pre-step at the boundary that strips the
   host and `/v1/`. It does not belong in `classify` either way.
-- Who owns the grant target of a URL (the resource root for `skills/...` and `projects/...`, the file for `files/...`):
-  the layout, or a separate grants component next to `DialFileService.grant_permissions_to_files`?
-- Can Core grant on the `artifacts/` folder of a project alone (D-4)? Ask the Core team. If not, the grant is on the
-  whole project resource until consent ships; B6 does not wait for the answer.
+- Who owns the grant target of a URL: the layout, or a separate grants component next to
+  `DialFileService.grant_permissions_to_files`? The release narrows it: the target is the file (or a folder) for every
+  group, no longer the resource root for `skills/...` and `projects/...`, so what is left is who decides file versus
+  folder.
+- Can Core grant on the `artifacts/` folder of a project alone (D-4)? **Answered by the release: yes**, a grant on a
+  file or on a folder above it. It is checked by a project-file case in track 0 (In-2); B6 does not wait for it.
 - Does each consumer that reads by DIAL URL (adapter-dial, RAG, the code interpreter, the MCP servers we know) accept
   the `projects/` and `skills/` prefixes through `/v1`? It decides when `V1ReadPolicy` can answer `True` for them (M4).
-  The SDK itself rejects both prefixes in aidial-client 0.19.0; that does not block M1, which uses its own client.
-- Unified API, still open in the Core spec: the error codes (`409` or `422` on a rejected delete, internal paths, no
-  resource root on `PUT`, a whole resource mixed with a file URL in the ops); the default of `overwrite` (`false` and
-  `409`, to be confirmed); whether folder listings carry sizes; the rejection of deleting the last file of a project;
-  error bodies we have to map. Answered by the current draft: Core extends `/v1` and the URL keeps its `files` segment
-  (no second form, no legacy fallback), `PUT` is multipart and returns the metadata, access is granted at the resource
-  root only (no per-file grants), the destination of a copy or move must already be a resource, and copy and move work
-  across groups (`files` ↔ `projects` ↔ `skills`) with an empty response body.
-- Unified API, timeline: when does Core ship it, and do we have to support a Core without it? The answer sets the
-  checkpoint after B4 and whether M1 needs a setting at all.
+  aidial-client 0.20.0 no longer rejects both prefixes in `files.upload/download/delete/get_metadata` (0.19.0 did), which
+  removes the client-side rejection that pinned C4 for the promoter and the input handler; the B1 matrix records the
+  behaviour of the pinned version.
+- Unified API, answered by the release: the error codes (`400` on a rejected mutation including `SKILL.md`, an invalid
+  multipart request, a folder, a resource root, a whole resource mixed with a file URL and a missing source; `404` on a
+  missing or deleting resource and on internal paths; `409` on an existing destination with `overwrite: false`; `413`
+  on a size over the limit), the default of `overwrite` (`false`), and the deletion of the last file of a project (allowed,
+  leaves an empty project). Still open: whether folder listings carry sizes, and the shape of the error bodies we map.
+  Settled as before: Core extends `/v1` and the URL keeps its `files` segment (no second form, no legacy fallback), `PUT`
+  is multipart and returns the metadata, the destination of a copy or move must already be a resource, and copy and move
+  work across groups (`files` ↔ `projects` ↔ `skills`) with an empty response body. Changed: access is checked at the
+  resource root, but a file or a folder can be granted or attached on its own.
+- Unified API, rollout: Core shipped it (`0.51.0` and later). Which Core version does each environment we run have, and
+  do we have to support a Core without it? The answer sets the checkpoint after B4 and whether M1 needs a setting at all.
 - Where does the skills `FileSource` end up in the meantime: kept as is, or folded into `FileStorage` routing? With
   `/v1` serving `skills/.../files/...`, it can fold into the storage at M1 (the skills reader on `/v2/skills` stays for
   `SKILL.md` and listings).
@@ -651,8 +678,8 @@ merging B6 and for releasing the layout. If the owner prefers the strict rule, w
 
 | ID | What | Touches | Tests | Status |
 |---|---|---|---|---|
-| A1 | `FileLoaderService.__load_dial` calls `DialFileService.download_file`; delete `DialDownloader`. The "metadata is stored next to the bytes" comment moves into `download_file`. Keep the stored content type `None` for DIAL URLs. Note: `download_file` logs an ERROR with `exc_info` on any failure, which `FileLoaderService` did not; decide whether that is acceptable noise | `shared/file_transfer/_file_loader_service.py`, `dial_core_services/dial_downloader.py` (delete), `dial_core_services/dial_core_services_module.py` (binding), `dial_file_service.py` | Delete `test_dial_downloader.py`. Update `test_file_loader_service.py`, `test_skill_file_reference_wiring.py`, `test_async_dial_http_calls.py`. New: a DIAL load stores the metadata (ETag) | todo |
-| A2 | In-flight map plus result map keyed by the requested URL inside `ExternalUrlFetcher.fetch`; `WebContentFetcher` drops `__fetched_by_url`. The promoter keeps its task map (its value is the upload result). SSRF guard, redirect cap and per-app switches run inside the first fetch; a failed fetch is not cached | `shared/external_fetch/external_url_fetcher.py`, `WebContentFetcher` (find by name) | `test_external_url_fetcher.py`, `test_web_fetch_tool.py`. New: two consumers of one URL cause one HTTP fetch; a failed fetch is retried; cancelling the first caller does not fail the second | todo |
+| A1 | `FileLoaderService.__load_dial` calls `DialFileService.download_file`; delete `DialDownloader`. The "metadata is stored next to the bytes" comment moves into `download_file`. Keep the stored content type `None` for DIAL URLs. Note: `download_file` logs an ERROR with `exc_info` on any failure, which `FileLoaderService` did not; decide whether that is acceptable noise | `shared/file_transfer/_file_loader_service.py`, `dial_core_services/dial_downloader.py` (delete), `dial_core_services/dial_core_services_module.py` (binding), `dial_file_service.py` | Delete `test_dial_downloader.py`. Update `test_file_loader_service.py`, `test_skill_file_reference_wiring.py`, `test_async_dial_http_calls.py`. New: a DIAL load stores the metadata (ETag) | done ([PR#783](https://github.com/epam/ai-dial-quickapps-backend/pull/783)) |
+| A2 | In-flight map plus result map keyed by the requested URL inside `ExternalUrlFetcher.fetch`; `WebContentFetcher` drops `__fetched_by_url`. The promoter keeps its task map (its value is the upload result). SSRF guard, redirect cap and per-app switches run inside the first fetch; a failed fetch is not cached | `shared/external_fetch/external_url_fetcher.py`, `WebContentFetcher` (find by name) | `test_external_url_fetcher.py`, `test_web_fetch_tool.py`. New: two consumers of one URL cause one HTTP fetch; a failed fetch is retried; cancelling the first caller does not fail the second | done ([PR#790](https://github.com/epam/ai-dial-quickapps-backend/pull/790)) |
 | B1a - B1d | Parametrised unit matrix, tests only, one PR per consumer group (the groups are in the B1 row of "Track B"). Axes: consumer x (project / no project) x path kind (relative, `files/`, current `projects/`, foreign `projects/`, `skills/`, host-matched absolute `/v1/projects/`; no normaliser for it exists, record what each consumer does). Consumers: `HomePathResolver` (the file tools, the argument transformer), `AttachmentService`, `RoutedFileStorage`, `AttachmentResolver`, `_GetContentTool`, keep policy, materializer, `DialFilePromoter`, `InputFileHandler`, `_MCPTool._collect_dial_url_files`, `FileLoaderService`, `_SkillFileSource`. Record today's results, including the known C4 failures, a resource with a real `files/` folder, the case and leading-`/` mismatch between `classify_url` and `is_dial_storage_path`, the `skills/` URL classified as `dial_appdir_relative`, and the fact that `_MCPTool` passes a `projects/` URL through `_validate_dial_file` to the grant as is, with no current-project check | new test module(s) next to the consumers | Extend `test_home_path_resolver.py`, `test_file_storage_wiring.py`, `test_project_file_flow.py`, `test_attachment_resolver.py`, `test_get_content_tool.py`, `test_dial_file_promoter.py` | todo |
 | B2 | Test that pins the appdata fallback difference (see the B2 row above) | `AttachmentService`, `HomePathResolver` tests | New test | todo |
 | T1 | Probe servers (`inspect_by_link`, `inspect_by_value`, `produce_file`), fixtures with known bytes and hashes, the read-back helper. Extension points: `src/tests/integration_tests/data_server_for_tests.py` (REST on `:8002`, MCP on `:8003` via `test_runner/mcp_server/mcp_http_test_server.py`), `test_runner/stub_deployment.py` (a stub response only today, no file probes), `make start_test_server`. `local_test_servers/mcp_skill_file_server.py` (untracked, the #420 PoC, `fetch_skill_file`, port 8007) is the base of `inspect_by_link` | `src/tests/integration_tests/` | The probes are exercised by T2 onwards | todo |
@@ -665,7 +692,7 @@ merging B6 and for releasing the layout. If the owner prefers the strict rule, w
 | T3 | Out-1, Out-2 outside a project, and Neg | T1 | todo |
 | T5 | In-5 (deployment attachments) and In-6 (interpreter) | T1 | todo |
 | T6 | Sk, and `skill://` in In-1 and In-2 | T1 | todo |
-| T4 | The same groups inside a project, known C4 and link cases recorded (PR 5/5 of the projects series) | T2, T3, PR#729, a Core release with project support | blocked |
+| T4 | The same groups inside a project, known C4 and link cases recorded (PR 5/5 of the projects series) | T2, T3, a Core release with project support (PR#729 is merged; the Core side is to confirm) | blocked |
 
 ### Wave 3: the layout, after the decisions below and after T1 to T3
 
@@ -700,7 +727,11 @@ Decisions to take first (see Open Questions):
 | B6 | `_MCPTool` `dial_url` parameters (closes TODO #445); the skill file source stops importing `skill_root_of_file_url` into `mcp_tooling`. The current pass-through of a `projects/` URL to the grant changes here: a deliberate behaviour change, call it out in the PR | `mcp_tooling/_mcp_tool.py`, `skills/skill_file_url.py` | B3b, B1d | todo |
 | B7 | Architecture test with the allow-list from "Guard against regression" | new test | B4, B5, B5b, B6 | todo |
 
-### Core-gated work (do not start)
+### Core-gated work (Core half of the gate is met; rollout to confirm)
+
+**Update 2026-12-21.** Core released the API (`0.51.0` and later) and the document is re-checked against it (note at the
+top). What remains of the gate is the rollout in every environment we run. M1 to M4 stay `blocked` and are not filed or
+started until the owner confirms that, and the rules below hold until then.
 
 Moving a consumer from today's backends (`V1FileStorage`, `ProjectFileStorage`, `RoutedFileStorage`,
 `ProjectFilesClient`, the skills `FileSource`, `_transfer.py`) to the extended `/v1` waits for two things, both at once:
@@ -736,3 +767,11 @@ While these are blocked:
 ### Log
 
 Add one line per finished PR: id, date, link, anything that changed the plan.
+
+- 2026-12-21: A1 done ([PR#783](https://github.com/epam/ai-dial-quickapps-backend/pull/783)), A2 done
+  ([PR#790](https://github.com/epam/ai-dial-quickapps-backend/pull/790)). PR#729 (projects 5/5) is merged. The document
+  is re-checked against the released Core API: per-file and per-folder grants reopen D-4, the error codes are decided,
+  aidial-client 0.20.0 accepts the `skills/` and `projects/` prefixes in the content and metadata calls (B1 pins the
+  pinned version's behaviour, not the 0.19.0 `InvalidDialURLError`). The Core half of the gate is met; the rollout is to
+  be confirmed.
+
