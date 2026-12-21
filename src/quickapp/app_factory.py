@@ -21,6 +21,7 @@ from quickapp.orchestrator_attachment_strategies.lazy_on_demand.lazy_on_demand_s
     LazyOnDemandStrategyModule,
 )
 from quickapp.predefined_tooling import PredefinedToolingModule
+from quickapp.project.project_module import ProjectModule
 from quickapp.representation_tooling.representation_tooling_module import (
     RepresentationToolingModule,
 )
@@ -28,6 +29,7 @@ from quickapp.rest_api_tooling import RestApiToolingModule
 from quickapp.shared import shared_module
 from quickapp.skills.skills_di import skills_module
 from quickapp.starters.starters_module import StartersModule
+from quickapp.task_tooling import TaskToolingModule
 from quickapp.timestamp_tooling.timestamp_module import TimestampModule
 from quickapp.tool_discovery.tool_discovery_module import ToolDiscoveryModule
 from quickapp.web_tooling.web_tooling_module import WebToolingModule
@@ -43,6 +45,7 @@ class AppFactory:
         modules: list[Module] = [
             *core_module,
             *shared_module,
+            ProjectModule(),
             PredefinedToolingModule(),
             RestApiToolingModule(),
             DialDeploymentToolingModule(),
@@ -64,6 +67,7 @@ class AppFactory:
             DialFilesToolingModule(),
             WebToolingModule(),
             RepresentationToolingModule(),
+            TaskToolingModule(),
         ]
         if FeatureSettings().enable_preview_features:
             logging.getLogger(__name__).info(

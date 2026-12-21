@@ -10,7 +10,6 @@ from quickapp.core.agent._chat_completion_config_builder import _ChatCompletionC
 from quickapp.core.agent._prompt_cache_breakpoints import _PromptCacheBreakpoints
 from quickapp.core.agent._tool_choice_holder import _ToolChoiceHolder
 from quickapp.core.agent.orchestrator_capabilities import OrchestratorCapabilities
-from tests.unit_tests.common.common import make_tools_holder
 
 
 def _capabilities() -> OrchestratorCapabilities:
@@ -25,19 +24,18 @@ def _make_builder(
     tools=None,
     tool_choice=None,
 ) -> _ChatCompletionConfigBuilder:
-    config = MagicMock()
-    config.orchestrator.deployment.parameters.model_dump.return_value = {}
-    config.orchestrator.deployment.deployment_id = "test-model"
+    deployment = MagicMock()
+    deployment.parameters.model_dump.return_value = {}
+    deployment.deployment_id = "test-model"
     holder = _ToolChoiceHolder(tool_choice=tool_choice)
     return _ChatCompletionConfigBuilder(
-        config=config,
+        orchestrator_deployment=deployment,
         tools=tools if tools is not None else [],
         response_format=None,
         tool_choice_holder=holder,
         pre_invocation_transformers=[],
         presentation_settings=MagicMock(show_usage_statistics=False),
         forwarded_headers=None,
-        lazy_loaded_tools_holder=make_tools_holder(),
         capabilities=_capabilities(),
         agent_settings=AgentSettings(),
         prompt_cache_breakpoints=_PromptCacheBreakpoints(),
@@ -76,18 +74,17 @@ class TestToolChoiceInPayload:
     def test_tool_choice_consumed_only_on_first_build(self):
         tools = [{"type": "function", "function": {"name": "f", "parameters": {}}}]
         holder = _ToolChoiceHolder(tool_choice="required")
-        config = MagicMock()
-        config.orchestrator.deployment.parameters.model_dump.side_effect = lambda **kwargs: {}
-        config.orchestrator.deployment.deployment_id = "model"
+        deployment = MagicMock()
+        deployment.parameters.model_dump.side_effect = lambda **kwargs: {}
+        deployment.deployment_id = "model"
         builder = _ChatCompletionConfigBuilder(
-            config=config,
+            orchestrator_deployment=deployment,
             tools=tools,
             response_format=None,
             tool_choice_holder=holder,
             pre_invocation_transformers=[],
             presentation_settings=MagicMock(show_usage_statistics=False),
             forwarded_headers=None,
-            lazy_loaded_tools_holder=make_tools_holder(),
             capabilities=_capabilities(),
             agent_settings=AgentSettings(),
             prompt_cache_breakpoints=_PromptCacheBreakpoints(),

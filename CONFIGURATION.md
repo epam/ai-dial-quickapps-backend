@@ -35,13 +35,16 @@ The project contains predefined configs of application and predefined tools
 ```json
 {
   "orchestrator": {
-    "deployment": {
-      "deployment_id": "gpt-4o-2024-05-13",
-      "parameters": {
-        "temperature": 1.0,
-        "seed": 820288
+    "deployments": [
+      {
+        "deployment_id": "gpt-4o-2024-05-13",
+        "default": true,
+        "parameters": {
+          "temperature": 1.0,
+          "seed": 820288
+        }
       }
-    },
+    ],
     "system_prompt": {
       "type": "custom",
       "variables": {},
@@ -259,7 +262,8 @@ The project contains predefined configs of application and predefined tools
 
 | Field          | Required | Type    | Description                                                                                              | Available Values | Default Value |
 |----------------|----------|---------|----------------------------------------------------------------------------------------------------------|------------------|---------------|
-| deployment     | Yes      | Object  | The DIAL deployment configuration. See [Deployment configuration](#deployment-configuration)             | -                | -             |
+| deployments    | Yes (or the deprecated `deployment`) | Array | The orchestrator models the app can run on, exactly one marked `"default": true`. See [Orchestrator deployments](#orchestrator-deployments) | - | - |
+| deployment     | No       | Object  | **Deprecated, use `deployments`.** A single orchestrator deployment. Cannot be combined with `deployments`; it is treated as a one-entry `deployments` list. See [Deployment configuration](#deployment-configuration) | - | - |
 | system_prompt  | Yes      | Object  | The configuration for the system prompt. See [System prompt configuration](#system-prompt-configuration) | -                | -             |
 | max_iterations | No       | Integer | The max count of orchestrator(agent) operations                                                            | Integer          | 15            |
 | attachment_strategy | No  | Object  | How the orchestrator receives request-scoped attachments. See [Attachment strategy](#attachment-strategy-configuration) | - | `null` |
@@ -277,13 +281,49 @@ path (USER `image/*` still passes through; other MIMEs appear as XML metadata on
 ```json
 {
   "orchestrator": {
-    "deployment": { "deployment_id": "gpt-4o" },
+    "deployments": [{ "deployment_id": "gpt-4o", "default": true }],
     "attachment_strategy": { "type": "lazy_on_demand" }
   }
 }
 ```
 
 See [docs/agent.md — Orchestrator attachment strategies](./agent.md#orchestrator-attachment-strategies).
+
+#### Orchestrator deployments
+
+`orchestrator.deployments` lists the models the app can run on. Every entry is a
+[Deployment configuration](#deployment-configuration) plus:
+
+| Field          | Required | Type    | Description                                                                                                                   | Default |
+|----------------|----------|---------|-------------------------------------------------------------------------------------------------------------------------------|---------|
+| `default`      | No\*     | Boolean | Marks the model used when a request does not pick one. Exactly one entry must be the default; a single-entry list may omit it. | `false` |
+| `display_name` | No       | String  | Label in the model picker. Falls back to the deployment's display name in DIAL Core, then its id. Unique across entries.      | `null`  |
+
+```json
+{
+  "orchestrator": {
+    "deployments": [
+      { "deployment_id": "gpt-4o", "default": true, "parameters": { "temperature": 0.2 } },
+      { "deployment_id": "claude-sonnet-5-5", "display_name": "Claude Sonnet",
+        "parameters": { "temperature": 0.7, "max_tokens": 8000 } }
+    ]
+  }
+}
+```
+
+- **Parameters are per entry.** Nothing is inherited from another entry: an entry that omits a parameter gets the
+  model's own default, and a parameter configured for one model is never sent to another.
+- **Model picker.** With more than one entry the app's `/configuration` schema advertises an `orchestrator_model`
+  property (`oneOf` of `const`/`title`, defaulting to the default entry), omitting non-default models the user cannot access. Chat
+  sends the pick as `custom_fields.configuration.orchestrator_model`. A single-entry app advertises nothing.
+- **Invalid picks are rejected** with an error naming the value when the model is not listed (streaming clients receive it as an error event). A listed model the user
+  cannot access is refused by DIAL Core on the model call. Without a pick the default is used. An app called as a tool uses its default unless the caller sets
+  `orchestrator_model` in the tool's configuration parameters.
+- **Validation at load.** The manifest is rejected for an empty list, no default, several defaults, a duplicate
+  `deployment_id` or `display_name`, or both `deployment` and `deployments` set.
+- **Migration.** Move the `deployment` object into `deployments` and add `"default": true`.
+
+See [docs/agent.md — Orchestrator model selection](./docs/agent.md#orchestrator-model-selection).
 
 #### Deployment configuration
 
@@ -381,8 +421,8 @@ DIAL system prompt:
 When enabled, toolsets withheld from the initial LLM payload
 (see the per-toolset `deferred` field in [Tool sets configuration](#tool-sets-configuration)) are surfaced on demand
 via the `internal_tool_search` meta-tool (referred to as "tool search" below), which routes the query to the matching
-tool schemas through an isolated LLM call. A discovered tool stays loaded for the rest of the conversation, and a
-call to a deferred tool that is not loaded is rejected with a hint to call `internal_tool_search` first.
+tool schemas through an isolated LLM call. The model's tools list stays fixed: discovered tools are called through
+`internal_execute_deferred_tool`, and a direct call to a deferred tool is rejected with a hint to use it.
 
 | Field                  | Required | Type    | Description                                                                                                                                                | Available Values | Default Value |
 |------------------------|----------|---------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------|---------------|
@@ -409,7 +449,7 @@ Every strategy also accepts `top_k` (default `10`, maximum tools returned) and `
 ```json
 {
   "orchestrator": {
-    "deployment": { "name": "gpt-4o" },
+    "deployments": [{ "deployment_id": "gpt-4o", "default": true }],
     "tool_discovery": {
       "enabled": true,
       "service_model": "gpt-4o-mini",
@@ -421,6 +461,8 @@ Every strategy also accepts `top_k` (default `10`, maximum tools returned) and `
 ```
 
 </details>
+
+`internal_tool_search` returns the matching tools as `{name, description, parameters}` objects instead of names, a discovered tool is **not** added to the model's tools list (so it stays the same for the whole conversation, which keeps the thinking-block signatures of Claude models valid and the list below provider tool-count limits), and the model calls it as `internal_execute_deferred_tool({"name": "<tool>", "arguments": {...}})`. A direct call to a deferred tool is rejected with a hint to use the proxy. The tool-search result is never offloaded to a file, so its schemas always reach the model.
 
 See [Dynamic Tool Discovery design doc](docs/designs/dynamic_tool_discovery.md) for the full behavioral reference.
 
@@ -513,8 +555,9 @@ initialization issues level falls back to `DEFAULT_INITIALIZATION_ISSUES_LEVEL`)
 | `stage_display`          | No       | Object         | Which tool-execution stages appear in the DIAL UI. See [Stage display configuration](#stage-display-configuration).                                                          | `{"level": "info"}`                    |
 | `initialization_issues`  | No       | Object         | Which issue levels the *Initialization issues* stage shows. See [Initialization issues configuration](#initialization-issues-configuration).                            | `{}`                                   |
 | `dial_files`             | No       | Object or null | Built-in DIAL workspace file tools. Omitted (default) exposes all tools, same as `{}`; `null` is accepted for backward compatibility and treated the same. See [DIAL files configuration](#dial-files-configuration). | `{}`                                   |
+| `tool_call_result_offload` | No     | Object         | Offload oversized tool responses to a DIAL file. See [Tool-call result offload](#tool-call-result-offload). | defaults from env |
 | `web_fetch`              | No       | Object or null | Built-in `internal_web_fetch` tool. See [Web fetch configuration](#web-fetch-configuration).                                                                                 | `null`                                 |
-| `representation_tooling` | No       | Object or null | Tools that control how the agent surfaces output (e.g. add attachment to the answer). See [Representation tooling](#representation-tooling-configuration).                   | `null`                                 |
+| `representation_tooling` | No       | Object or null | Tools that control how the agent surfaces output (e.g. add attachment to the answer). See [Representation tooling](#representation-tooling-configuration).                   | `{}`                                   |
 
 #### Timestamp configuration
 
@@ -697,7 +740,7 @@ validating, but it is treated as the default. It used to mean "file tools off"; 
 | `enabled_tools`            | No       | `"all"`, `"read_only"` or Array[String] | Which tools to expose. `"all"` = every tool, `"read_only"` = `list`, `read_lines`, `read_chars`, `search`, `find`. A list restricts to the given short names: `list`, `read_lines`, `read_chars`, `search`, `find`, `write`, `edit`, `delete`, `copy`, `move`. | `"all"` (also when `dial_files` is omitted) |
 | `agent_home_dir`           | No       | String                       | Relative sub-directory under appdata used as the root for relative paths. Must end with `/`; no `files/…`, leading `/`, or `..`. Empty = appdata root. | `""`          |
 | `max_files_scanned`        | No       | Integer (`≥ 1`)              | Folder-mode `search` cap: max files downloaded/scanned per call before truncation.                                                          | `50`          |
-| `tool_call_result_offload` | No       | Object or null               | `[Preview]` Offload oversized tool responses to a DIAL file. See below. Requires `read_lines` and `search` in `enabled_tools`.                          | defaults (see below) |
+| `tool_call_result_offload` | No       | Object or null               | **Deprecated, use [`features.tool_call_result_offload`](#tool-call-result-offload).** Honored only when the new field is not set; a warning is logged. | `null` |
 
 `read_chars(path, offset, length)` reads a file by character offset instead of by line, so a file with
 a few very long lines (for example 20 lines of 400 KB) can still be read page by page. To keep the
@@ -706,12 +749,18 @@ reports the total length and the next offset. `read_lines` and `search` apply th
 and shorten any line longer than 2000 characters with a pointer to `read_chars`. These tools are
 excluded from offload, so the cap is what keeps their output small.
 
-##### Tool-call result offload
+#### Tool-call result offload
 
-Nested under `features.dial_files.tool_call_result_offload`. Requires `ENABLE_PREVIEW_FEATURES=true`.
-An app without a `dial_files` block (or with `"dial_files": null` / `{}`) gets the default block, so
-offload follows the env default below and does not need an explicit `dial_files` entry.
-Env defaults: `TOOL_CALL_RESULT_OFFLOAD__*`.
+`features.tool_call_result_offload`. On by default: a tool response at or above `size_threshold` bytes is
+saved to a DIAL file and the model gets a short notice pointing at it, to be read back with
+`internal_file_read_lines` / `internal_file_search`. This also applies when the `features` section is
+omitted or `null`. Env defaults: `TOOL_CALL_RESULT_OFFLOAD__*`.
+
+Offload needs `read_lines` and `search` in `dial_files.enabled_tools` (both are there by default). If either
+is missing, offload is turned off for the app and an initialization warning is shown.
+
+The old location `features.dial_files.tool_call_result_offload` is deprecated. It is still honored when
+`features.tool_call_result_offload` is not set.
 
 Independently of this feature, a response of any tool that is still longer than 80000 characters after
 offload (offload disabled or unavailable, tool excluded, or upload failed) is not passed to the model:
@@ -729,13 +778,9 @@ never rejected.
 ```json
 {
   "features": {
-    "dial_files": {
-      "enabled_tools": "all",
-      "agent_home_dir": "workspace/",
-      "tool_call_result_offload": {
-        "enabled": true,
-        "size_threshold": 40000
-      }
+    "tool_call_result_offload": {
+      "enabled": true,
+      "size_threshold": 40000
     }
   }
 }
@@ -768,10 +813,52 @@ initialization fails with a hard `ToolInitializationException` — fix the egres
 }
 ```
 
+#### Run task configuration
+
+> **Preview:** requires `ENABLE_PREVIEW_FEATURES=true`; otherwise the field is ignored.
+
+When enabled, exposes `internal_run_task(name, prompt, tools)`. The agent hands a self-contained task to an
+isolated child run and gets back only the final answer, so the task's intermediate tool calls don't fill the
+conversation. The child uses this app's model, contexts, skills and `on_request_start` hooks. Its system
+prompt is a built-in task prompt followed by this app's system prompt, so the app's rules still apply.
+`on_completion` hooks don't run for tasks. The task sees only its prompt, not the conversation or the user's
+attached files.
+
+A tool with a `hard_stop` fallback stops the whole turn even when it fails inside a task. When a task
+succeeds, its token usage is added to the turn's usage statistics.
+
+The agent picks the task's tools per call:
+
+- `["inherit"]` — every tool the agent has, except `internal_run_task` (a task cannot run tasks).
+- A list of tool names — only those tools. Unknown names fail the call. The readers for the app's skills,
+  attachments and MCP resources, and the file readers that large (offloaded) tool results point at, are always
+  added.
+- `[]` — no tools beyond those readers; the task only reasons over its prompt.
+
+Each call renders a `Task: <name>` stage that shows the task's progress. A task that runs out of time or iterations,
+or ends without an answer, returns an error to the agent instead of an empty answer.
+
+| Field             | Required | Type              | Description                                                                                     | Default Value |
+|-------------------|----------|-------------------|-------------------------------------------------------------------------------------------------|---------------|
+| `enabled`         | No       | Boolean           | Expose `internal_run_task`                                                                      | `false`       |
+| `max_iterations`  | No       | Integer (`> 0`)   | Iteration budget for one task                                                                   | `orchestrator.max_iterations` |
+| `timeout_seconds` | No       | Number (`> 0`)    | Time budget for one task, counted once it starts running. Can shorten the `RUN_TASK_TIMEOUT_SECONDS` limit, not extend it | env `RUN_TASK_TIMEOUT_SECONDS` (`600`) |
+
+```json
+{
+  "features": {
+    "run_task": {
+      "enabled": true,
+      "max_iterations": 10
+    }
+  }
+}
+```
+
 #### Representation tooling configuration
 
-Omit or set `null` to disable the whole section.
-Set to `{}` to enable with defaults.
+Enabled by default: omitting the section or setting `{}` exposes all tools.
+Set a sub-field to `false` to disable a single tool, or set the section to `null` to disable it entirely.
 
 | Field            | Required | Type    | Description                                                              | Default Value |
 |------------------|----------|---------|--------------------------------------------------------------------------|---------------|
@@ -863,12 +950,14 @@ model) see [docs/hooks.md](docs/hooks.md); the design is in
 | `tool_name`         | Yes      | String | Tool name within the toolset (or exact function name) | - |
 | `arguments`         | No       | Object | Arguments forwarded to the tool. Rendered as a [JSON-e](https://json-e.js.org) template against the hook context, see [Argument templates](#hook-argument-templates) | `{}` |
 | `name`              | No       | String | Optional hook label used in logs | `null` |
+| `execution`         | No       | String | `"blocking"` awaits the hook before the response closes; `"background"` runs it without delaying the response (no result; a stage with the tool name and arguments is shown at the `debug` stage display level and closed before the response closes; failures only logged). `"background"` is valid for `on_completion` only. See [Background hooks](docs/hooks.md#background-hooks) | `blocking` |
 | `timeout_seconds`   | No       | Number | Per-hook timeout (`> 0`). A hook that times out is logged and skipped. Defaults: 15 s for `on_request_start`, 30 s for `on_completion` | `null` |
 | `frequency`         | No       | String | `on_request_start` only: `"always"` or `"append_if_changed"` | `append_if_changed` |
 | `refresh_condition` | No       | Object | `on_request_start` only: optional TTL refresh (`{"kind":"ttl","ttl_minutes":N}`). Cannot be combined with templated `arguments` | `null` |
 
 `frequency` and `refresh_condition` describe how the injected message pair is kept in the history, so they
-are rejected for `on_completion`. An `on_completion` hook runs for its side effect only: the tool result is
+are rejected for `on_completion`. `execution: background` is rejected for `on_request_start`, whose result
+the model needs before it answers. An `on_completion` hook runs for its side effect only: the tool result is
 discarded and is never shown to the user or added to the conversation. A failing or timed-out hook never
 fails the request: the error is logged and the hook is skipped.
 
@@ -1182,6 +1271,8 @@ have different semantics and will diverge once the deployment-scoped endpoint la
 | attachment             | No       | AttachmentConfig   | Propagated on both branches. See also: [AttachmentConfig](#attachment-configuration)                                                                                                       | -             |
 | fallback_configuration | No       | ToolFallbackConfig | Propagated on both branches. See also: [Tool fallback configuration](#tool-fallback-configuration)                                                                                         | -             |
 | conversation_mode      | No       | Object             | Resumable conversation for the **chat-completion** branch only; ignored (with a warning) on MCP. See [Conversation mode](#conversation-mode)                                              | `null`        |
+| propagate_form_schema_to_choice | No       | Boolean            | Propagate the deployment's `custom_content.form_schema` to the app's answer on the **chat-completion** branch only; ignored (with a warning) on MCP. See [Form schema propagation](#form-schema-propagation) | `null`        |
+| propagate_form_value_to_content | No       | Boolean            | Append the submitted `custom_content.form_value` to the message content as a `<form_value>` block so the orchestrator model can use it. See [Form schema propagation](#form-schema-propagation) | `null`        |
 
 #### MCP per-tool configuration
 
@@ -1345,6 +1436,8 @@ The same as ApiKeyAuthorization but for mcp location is not configurable and alw
 | display                | No                                   | Object | Representation (display) configuration for tool execution results. See [Display configuration](#display-configuration), See [Tool stage configuration](#display-tool-stage-configuration) | -                | `null`        |
 | fallback_configuration | No                                   | Object | Tools fallback configuration. If not present will always raise Error. See [Tool fallback configuration](#tool-fallback-configuration)                                                     | -                | `null`        |
 | propagate_annotations_to_choice | No                          | Boolean | Only for `deployment-tool` and `dial-deployment-simple`. Propagate citation annotations returned by the deployment to the app's answer. See [Citation annotations](#citation-annotations)               | `true`, `false`  | `null`        |
+| propagate_form_schema_to_choice | No                            | Boolean | Only for `deployment-tool`, `dial-deployment-simple`, and `dial-app` (chat-completion branch only). Propagate the deployment's `custom_content.form_schema` to the app's answer. See [Form schema propagation](#form-schema-propagation) | `true`, `false`  | `null`        |
+| propagate_form_value_to_content | No                            | Boolean | Only for `deployment-tool`, `dial-deployment-simple`, and `dial-app` (chat-completion branch only). Append the submitted `custom_content.form_value` to the message content as a `<form_value>` block so the orchestrator model can use it. See [Form schema propagation](#form-schema-propagation) | `true`, `false`  | `null`        |
 | conversation_mode               | No                          | Object  | Resumable subagent conversation. Applies to `deployment-tool`, `dial-deployment-simple`, and `dial-app` (chat-completion branch only). See [Conversation mode](#conversation-mode) | - | `null` |
 | content_propagation             | No                          | Object  | Header / **deprecated** history propagation. Prefer `conversation_mode`. See [Content propagation](#content-propagation-deprecated-history-flag) | - | `null` |
 | system_prompt                   | No                          | Object  | Only for `deployment-tool`. Sent to the deployment as a system message. Accepts `custom` and `dial`, not `predefined`. See [System prompt configuration](#system-prompt-configuration) | - | `null` |
@@ -1403,6 +1496,34 @@ DIAL Chat does not render annotations yet.
   "type": "dial-deployment-simple",
   "deployment_id": "dial-document",
   "propagate_annotations_to_choice": true
+}
+```
+
+#### Form schema propagation
+
+A DIAL application used as a deployment tool can return a form schema under
+`choices[].delta.custom_content.form_schema`. Set `propagate_form_schema_to_choice: true` on that tool
+(or on a `dial-app` toolset, chat-completion branch) to forward the schema to your app's answer via
+`choice.set_form_schema` — the client renders it as an interactive form. The SDK allows sending the
+schema only once per response, so when several tools return one, the first wins.
+
+The schema is kept on the tool message's `custom_content.form_schema` in the conversation history.
+On the next request, when the client submits the form
+(`custom_content.form_value` on a message), QuickApps recovers the form's source tool from the
+history before that message: it takes the first tool message carrying a `form_schema` in the latest
+turn segment that has one, and resolves the tool name via that message's `tool_call_id` and the
+assistant message's `tool_calls`. The value is then routed by that tool, through two independent
+mechanisms: if the tool being called is the source tool, the value is attached to the final user
+message of the deployment request as `custom_content.form_value`; and if the source tool has
+`propagate_form_value_to_content: true`, the value is also appended to the message content as a
+`<form_value>` block so the orchestrator model can use it
+(with the flag unset or false, the value stays only in `custom_content`).
+
+```json
+{
+  "type": "dial-deployment-simple",
+  "deployment_id": "report-generator",
+  "propagate_form_schema_to_choice": true
 }
 ```
 
@@ -1870,7 +1991,17 @@ behave the same. Use `true` only for apps that make no sense outside a project.
 | `DIAL_URL`                                 | —                                                               | Yes      | URL of the DIAL Core API                                                                                     |
 | `DIAL_API_VERSION`                         | `2025-01-01-preview`                                            | No       | API version for DIAL Core API                                                                                |
 | `APP_SCHEMA_ID`                            | `https://mydial.epam.com/custom_application_schemas/quickapps2` | No       | Full application type schema `$id` emitted in the generated app schema. When unset, the built-in default is used. |
-| `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS`   | `120.0`                                                         | No       | Wall-clock timeout (seconds) waiting for the user to complete interactive sign-in when an MCP toolset returns 401 / an external-service sign-in challenge. See [docs/agent.md](./agent.md) (Interactive login). |
+| `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`      | `120.0`                                                         | No       | Wall-clock timeout (seconds) waiting for the user's answer to a client-channel question: interactive sign-in when an MCP toolset returns 401 / an external-service sign-in challenge, and the consent to the app's access to the user's data when Core answers `403 resource_consent_required`. See [docs/agent.md](./docs/agent.md) (Interactive login, Consent to the user's data). |
+| `DIAL_INTERACTIVE_LOGIN_TIMEOUT_SECONDS`   | —                                                               | No       | **Deprecated**, use `DIAL_CLIENT_CHANNEL_TIMEOUT_SECONDS`. Still read when the new variable is unset (a deprecation warning is logged at startup); the new one wins when both are set. |
+| **Server**                                 |                                                                 |          |                                                                                                              |
+| `UVICORN_TIMEOUT_KEEP_ALIVE`               | `310` *(set in the Docker image)*                               | No       | Seconds an idle keep-alive connection stays open before the server closes it. Must stay **above** DIAL Core's upstream `client.idleTimeout` (default 300 s), so Core closes idle pooled connections first; otherwise Core can reuse a connection the server already closed and fail the request with `502`. Raise it whenever Core's `client.idleTimeout` is raised. An explicit `--timeout-keep-alive` flag in the container command wins over this variable. Read only by the `uvicorn` CLI (the image's `CMD`); it has no effect on `python src/quickapp/app.py`. |
+| `CORE_HTTP_POOL_KEEPALIVE_EXPIRY_SECONDS`  | `5.0`                                                           | No       | Seconds an idle connection in the pool shared by the DIAL Core clients stays open before this side closes it. Must stay **below** the idle timeout of DIAL Core and of every proxy, load balancer or service mesh in between, so this side closes an idle connection first; otherwise a request can go out on a connection the other side already closed and fail. Must be greater than 0. The pool is not used when `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` is set: each DIAL Core client then opens its own connections (no reuse across requests), and this variable and `CORE_HTTP_POOL_MAX_KEEPALIVE_CONNECTIONS` have no effect. |
+| `CORE_HTTP_POOL_MAX_KEEPALIVE_CONNECTIONS` | `100`                                                           | No       | Most idle connections to DIAL Core the shared pool keeps open for reuse. Open connections in use are not capped. Must be greater than 0. |
+| **Background hooks**                       |                                                                 |          |                                                                                                              |
+| `BACKGROUND_HOOKS_MAX_CONCURRENT`          | `50`                                                            | No       | Maximum `execution: background` hooks running at once in one process. A hook over the limit is rejected: logged at ERROR level and shown to the user as a failed stage. See [docs/hooks.md](docs/hooks.md#background-hooks). |
+| `BACKGROUND_HOOKS_WARN_THRESHOLD`          | `40`                                                            | No       | Running background hooks above which each newly started hook is logged with a warning. Must be below `BACKGROUND_HOOKS_MAX_CONCURRENT`. |
+| `BACKGROUND_HOOKS_RESPONSE_HOLD_SECONDS`   | `3.0`                                                           | No       | At most how long the response stays open after a turn so background hooks' calls can reach DIAL Core (a call arriving after the response closed gets a 401). A hook ends the wait early by finishing or, when it streams through a DIAL deployment, by its first chunk; MCP and REST hooks release the response only by finishing or at this limit. |
+| `BACKGROUND_HOOKS_SHUTDOWN_GRACE_SECONDS`  | `30.0`                                                          | No       | On shutdown, how long to wait for running background hooks before cancelling them. Keep it below the pod's termination grace period (Kubernetes default: 30 s), or the drain is killed partway. |
 | **Proxy**                                  |                                                                 |          |                                                                                                              |
 | `PROXY_LANGUAGE_HEADER`                    | `accept-language`                                               | No       | Name of the incoming HTTP request header that carries the locale for UI display (stage name localization). Override when a reverse proxy rewrites the standard `Accept-Language` header before forwarding the request. |
 | **Logging**                                |                                                                 |          |                                                                                                              |
@@ -1883,9 +2014,9 @@ behave the same. Use `true` only for apps that make no sense outside a project.
 | `LOG_PAYLOADS_MAX_LENGTH`                  | `2000`                                                          | No       | Per-field character cap applied to each payload value when `LOG_PAYLOADS=true`; longer values are truncated. Inert when `LOG_PAYLOADS=false`. |
 | **Agent**                                  |                                                                 |          |                                                                                                              |
 | `DEFAULT_AGENT_MAX_ITERATIONS`             | `15`                                                            | No       | Maximum number of orchestrator iterations per turn                                                           |
-| `DEFAULT_ORCHESTRATOR_DEPLOYMENT_ID`       | —                                                               | No       | Default DIAL deployment id used as the orchestrator model when a QuickApp manifest omits `orchestrator.deployment`. When unset, every manifest must set `orchestrator.deployment`. Also surfaces as the JSON-schema `default` for that field so DIAL Core can pre-fill new manifests. Apps can override per-app. |
-| `SHOW_USAGE_STATISTICS`                    | `false`                                                         | No       | Show a "Usage Statistics" stage (a row per model with tokens and cost, including models used by nested apps) and request usage from deployment tools |
-| `SHOW_EXECUTION_TIME_STAGE`                | `false`                                                         | No       | Show execution time stage in the UI                                                                          |
+| `DEFAULT_ORCHESTRATOR_DEPLOYMENT_ID`       | —                                                               | No       | Default DIAL deployment id used as the orchestrator model when a QuickApp manifest sets neither `orchestrator.deployments` nor the deprecated `orchestrator.deployment` (it becomes a single default entry). When unset, every manifest must set one of them. Also surfaces as the JSON-schema `default` of `orchestrator.deployments` so DIAL Core can pre-fill new manifests. Apps can override per-app. |
+| `SHOW_USAGE_STATISTICS`                    | `false`                                                         | No       | Show a "Usage Statistics" stage (a row per model with tokens and cost, including models used by nested apps) and request usage from deployment tools. **For non-production environments only.** |
+| `SHOW_EXECUTION_TIME_STAGE`                | `false`                                                         | No       | Show execution time stage in the UI. **For non-production environments only.**                               |
 | `ALLOW_OVERRIDE_SYSTEM_MESSAGE`            | `false`                                                         | No       | Security switch (deployment-wide; apps cannot opt out once enabled). When `false` (default), a request whose `system` message has text is rejected with HTTP 400 so the client knows the application uses its own configured system prompt. When `true`, the inbound system message replaces only the configured prompt; other injected parts (skills, MCP resources, etc.) are still appended. |
 | `PROMPT_CACHE_BREAKPOINTS_ENABLED`         | `true`                                                          | No       | Mark the orchestrator's system message, last message and last function tool with prompt-cache breakpoints (`custom_fields.cache_breakpoint`) when the orchestrator deployment advertises `features.cache` (Core `cacheSupported`). Caches the tool definitions, the system prompt and the conversation history on Claude deployments; no effect elsewhere. Set `false` to stop sending them. See [Prompt caching](docs/agent.md#prompt-caching). |
 | **Python Interpreter**                     |                                                                 |          |                                                                                                              |
@@ -1901,11 +2032,11 @@ behave the same. Use `true` only for apps that make no sense outside a project.
 | `DEFAULT_STAGE_DISPLAY_LEVEL`              | —                                                               | No       | Deployment-wide override for stage visibility threshold (`none`, `error`, `info`, `debug`; case-insensitive). When set, wins over every app's `features.stage_display.level`. Unset (default) defers to the per-app config, which defaults to `info`. |
 | **Initialization Issues**                  |                                                                 |          |                                                                                                              |
 | `DEFAULT_INITIALIZATION_ISSUES_LEVEL`      | `warning`                                                       | No       | Deployment-wide lowest level shown in the *Initialization issues* stage (`warning`, `error`, `critical`; case-insensitive). Apps can override per-app via `features.initialization_issues.level`. |
-| **DIAL Files — Tool-Response Offload**     |                                                                 |          |                                                                                                              |
-| `TOOL_CALL_RESULT_OFFLOAD__ENABLED_BY_DEFAULT` | `true`                                                          | No       | Default value of the per-app `enabled` flag (`features.dial_files.tool_call_result_offload.enabled`). Apps override per-app; `enabled: false` disables offload for that app. |
-| `TOOL_CALL_RESULT_OFFLOAD__SIZE_THRESHOLD` | `40000`                                                         | No       | Default byte threshold above which a tool-call response is offloaded to a DIAL file. Apps override per-app via `features.dial_files.tool_call_result_offload.size_threshold`. |
+| **Tool-Response Offload**                  |                                                                 |          |                                                                                                              |
+| `TOOL_CALL_RESULT_OFFLOAD__ENABLED_BY_DEFAULT` | `true`                                                          | No       | Default value of the per-app `enabled` flag (`features.tool_call_result_offload.enabled`). Apps override per-app; `enabled: false` disables offload for that app. |
+| `TOOL_CALL_RESULT_OFFLOAD__SIZE_THRESHOLD` | `40000`                                                         | No       | Default byte threshold above which a tool-call response is offloaded to a DIAL file. Apps override per-app via `features.tool_call_result_offload.size_threshold`. |
 | `TOOL_CALL_RESULT_LIMIT__MAX_CHARS`        | `80000`                                                         | No       | Maximum length, in characters, of any tool response that reaches the model. A longer response (still over the limit after offload) is replaced by a "response too large" error. Must be at least `TOOL_CALL_RESULT_OFFLOAD__SIZE_THRESHOLD`, and at least any per-app `size_threshold`. |
-| `TOOL_CALL_RESULT_OFFLOAD__EXCLUDED_TOOLS` | `[]`                                                            | No       | Default JSON list of **additional** tool names exempt from offloading. The read-back tools (`internal_file_read_lines`, `internal_file_read_chars`, `internal_file_search`) and `read_skill` are always excluded regardless of this value, so a large read-back slice is never re-offloaded. Apps add more per-app via `features.dial_files.tool_call_result_offload.excluded_tools`. |
+| `TOOL_CALL_RESULT_OFFLOAD__EXCLUDED_TOOLS` | `[]`                                                            | No       | Default JSON list of **additional** tool names exempt from offloading. The read-back tools (`internal_file_read_lines`, `internal_file_read_chars`, `internal_file_search`), `read_skill` and `internal_tool_search` are always excluded regardless of this value, so a large read-back slice is never re-offloaded. Apps add more per-app via `features.tool_call_result_offload.excluded_tools`. |
 | **External URL Egress**                    |                                                                 |          |                                                                                                              |
 | `EXTERNAL_URL_FETCH_ENABLED`                 | `false`                                                         | No       | Admin cap on fetching external (non-DIAL) URLs. When `false` (default), no app may fetch external URLs regardless of its manifest; the deployment-handoff branch (deployments with `features.url_attachments`) is unaffected. Apps can opt out per-app via `features.external_url_fetch.enabled=false` even when the admin allows. |
 | `EXTERNAL_URL_FETCH_HOST_ALLOWLIST`        | —                                                               | No       | Comma-separated allowlist of host patterns for external URL fetches. Unset (default) means no admin-level host restriction. Patterns: exact host (`example.com`) or `*.example.com` for any subdomain. Re-checked on every redirect hop. Per-app `features.external_url_fetch.host_allowlist` narrows further (intersection) but never expands. |
@@ -1914,6 +2045,9 @@ behave the same. Use `true` only for apps that make no sense outside a project.
 | `EXTERNAL_URL_FETCH_USER_AGENT`            | `QuickApps-ExternalFetch/1.0 (+https://github.com/epam/ai-dial-quickapps-backend)` | No       | `User-Agent` header sent on external URL fetches. Some sites (e.g. Wikipedia) reject generic library user agents with `403`. Must not be empty. |
 | **Dynamic Tool Discovery**                 |                                                                 |          |                                                                                                              |
 | `MIN_TOOLS_FOR_DEFERRAL`                   | `10`                                                            | No       | Deployment-wide minimum toolset size for deferral to apply. Toolsets with fewer tools than this threshold are promoted to eager loading even when `deferred=true`. Apps override per-app via `orchestrator.tool_discovery.min_tools_for_deferral`. |
+| **Run Task (preview)**                     |                                                                 |          |                                                                                                              |
+| `RUN_TASK_TIMEOUT_SECONDS`                 | `600`                                                           | No       | Limit on how long one `internal_run_task` call may run. An app's `features.run_task.timeout_seconds` may shorten it, never extend it. |
+| `RUN_TASK_MAX_PER_REQUEST`                 | `4`                                                             | No       | Maximum tasks running at once in one request (one user turn). Extra tasks wait for a slot for up to the task's time budget, then the call fails; the wait doesn't count toward the run's budget. |
 | **Skills**                                 |                                                                 |          |                                                                                                              |
 | `DIAL_SKILLS_FILE_MAX_BYTES`               | `262144`                                                        | No       | Cap on a single file read from a DIAL skill resource, `SKILL.md` included. Must exceed the largest manifest you expect: an over-cap manifest drops the skill. See [docs/skills.md](docs/skills.md). |
 | `DIAL_SKILLS_MAX_FILES`                    | `200`                                                           | No       | Maximum bundled files advertised to the agent per DIAL skill resource; beyond it the listing is truncated     |

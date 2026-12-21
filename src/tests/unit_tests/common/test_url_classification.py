@@ -4,6 +4,7 @@ from quickapp.common.url_classification import (
     UrlScheme,
     classify_url,
     is_appdir_relative,
+    is_dial_attachment_path,
     is_dial_storage_path,
 )
 
@@ -184,3 +185,29 @@ class TestProjectUrls:
 )
 def test_is_dial_storage_path(url: str, expected: bool):
     assert is_dial_storage_path(url) is expected
+
+
+class TestSkillUrls:
+    def test_skill_file_url_keeps_its_classification(self):
+        # classify_url is shared by the file tools; skill files are recognised only where
+        # a URL is handed to a deployment (is_dial_attachment_path).
+        assert classify_url("skills/b/s/files/a.pdf", DIAL_URL) == UrlScheme.DIAL_APPDIR_RELATIVE
+
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            ("files/b/x.md", True),
+            ("projects/b/P/files/x.md", True),
+            ("skills/b/s/files/a.pdf", True),
+            ("skills/b/team/s/files/docs/a.pdf", True),
+            # Not a skill file: no `files/` segment, a root, or dot segments.
+            ("skills/b/s", False),
+            ("skills/b/s/a.pdf", False),
+            ("skills/b/s/files/../../projects/b/P/files/x.pdf", False),
+            ("skills/b/s/files/%2e%2e/x.pdf", False),
+            ("skills/notes.md", False),
+            ("reports/x.md", False),
+        ],
+    )
+    def test_is_dial_attachment_path(self, url: str, expected: bool):
+        assert is_dial_attachment_path(url) is expected

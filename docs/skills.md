@@ -264,6 +264,9 @@ The agent writes the `skill://<skill_name>/<path>` reference from `<skill_files>
   that toolset read access to the **skill root** — DIAL Core rejects a grant on a single file inside a skill.
   Several files of one skill cost one grant. The MCP server then downloads the file itself; see
   [file_transfer.md](./file_transfer.md#mcp-specific-dial_url-permission-grants) for what the server must do.
+  The same URL is also accepted by `internal_attachments_get_content` and by `attachment_urls` of DIAL deployment
+  tools, which hand it to the model or deployment as is; reading it there needs file-level READ in DIAL Core
+  (ai-dial-core#2405).
 - **By content (`text`, `base64`, `data`).** The file is read through the skill's reader, so the inventory
   check, `DIAL_SKILLS_FILE_MAX_BYTES` and the UTF-8 requirement apply.
 - A reference to a file outside the inventory, an unknown skill, or a skill without bundled files (predefined

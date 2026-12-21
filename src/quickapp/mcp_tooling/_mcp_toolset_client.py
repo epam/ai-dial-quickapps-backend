@@ -294,7 +294,7 @@ class _MCPToolsetClient:
         result = await self.__await_live(session.read_resource(_AnyUrl(uri)))
         return result.contents
 
-    async def call_mcp_tool(self, tool_name: str, **kwargs) -> CallToolResult:
+    async def call_mcp_tool(self, tool_name: str, /, **kwargs) -> CallToolResult:
         timeout = self.__timeout_resolver.resolve()
         read_timeout_seconds = timedelta(seconds=timeout)
 

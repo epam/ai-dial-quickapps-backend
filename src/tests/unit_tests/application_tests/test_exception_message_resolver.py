@@ -322,6 +322,39 @@ class TestMessagePatterns:
         assert resolved.retryable is True
 
 
+_TOO_MANY_TOOLS_MESSAGE = (
+    "Invalid 'tools': array too long. Expected an array with maximum length 128, "
+    "but got an array with length 221 instead."
+)
+
+
+class TestTooManyTools:
+    def test_tool_limit_400_resolves_to_tool_message(self) -> None:
+        e = _make_openai_status_error(
+            openai.BadRequestError,
+            400,
+            body={"error": {"code": "array_above_max_length", "message": _TOO_MANY_TOOLS_MESSAGE}},
+        )
+        resolved = resolve_exception(e)
+        assert "more tools than the ai model accepts" in resolved.message.lower()
+        assert resolved.retryable is False
+        assert "221" not in resolved.message
+        assert "array too long" not in resolved.message
+
+    def test_other_oversized_array_stays_invalid_request(self) -> None:
+        e = _make_openai_status_error(
+            openai.BadRequestError,
+            400,
+            body={
+                "error": {
+                    "code": "array_above_max_length",
+                    "message": "Invalid 'messages': array too long. Expected maximum length 2048.",
+                }
+            },
+        )
+        assert "rejected as invalid" in resolve_exception(e).message.lower()
+
+
 class TestStreamFailure:
     def test_plain_api_error_without_body_is_stream_failure(self) -> None:
         resolved = resolve_exception(_make_openai_api_error(body=None))

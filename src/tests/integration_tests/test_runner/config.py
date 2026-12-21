@@ -7,9 +7,14 @@ from pathlib import Path
 from pydantic import SecretStr
 from pydantic.type_adapter import TypeAdapter
 
-from quickapp.config.application import ApplicationConfig, Features, OrchestratorConfig
+from quickapp.config.application import (
+    ApplicationConfig,
+    Features,
+    OrchestratorConfig,
+    OrchestratorDeploymentConfig,
+)
 from quickapp.config.context import Context
-from quickapp.config.dial_deployment import DialDeploymentConfig, DialDeploymentParameters
+from quickapp.config.dial_deployment import DialDeploymentParameters
 from quickapp.config.dial_files import DialFilesConfig
 from quickapp.config.hooks import HookConfig
 from quickapp.config.orchestrator_attachment_strategy import LazyOnDemandAttachmentStrategy
@@ -86,10 +91,13 @@ class TestConfig:
 
         return ApplicationConfig(
             orchestrator=OrchestratorConfig(
-                deployment=DialDeploymentConfig(
-                    deployment_id=model,
-                    parameters=DialDeploymentParameters(temperature=temperature),
-                ),
+                deployments=[
+                    OrchestratorDeploymentConfig(
+                        deployment_id=model,
+                        default=True,
+                        parameters=DialDeploymentParameters(temperature=temperature),
+                    )
+                ],
                 system_prompt=PredefinedSystemPromptConfig(template=template),
                 attachment_strategy=attachment_strategy,
             ),

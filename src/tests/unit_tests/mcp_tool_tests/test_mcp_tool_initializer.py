@@ -74,7 +74,7 @@ def build_side_effect(tool, tool_config):
         perf_timer=MagicMock(),
         file_service=MagicMock(),
         dial_toolset_id=None,
-        login_service=MagicMock(),
+        signin_service=MagicMock(),
         timeout_resolver=noop_timeout_resolver(),
         dial_settings=MagicMock(url="https://dial.example.com"),
     )
@@ -144,7 +144,7 @@ def mcp_tool1(
         perf_timer=Mock(),
         file_service=MagicMock(),
         dial_toolset_id=None,
-        login_service=MagicMock(),
+        signin_service=MagicMock(),
         timeout_resolver=noop_timeout_resolver(),
         dial_settings=MagicMock(url="https://dial.example.com"),
     )
@@ -173,7 +173,7 @@ def mcp_tool2(
         perf_timer=Mock(),
         file_service=MagicMock(),
         dial_toolset_id=None,
-        login_service=MagicMock(),
+        signin_service=MagicMock(),
         timeout_resolver=noop_timeout_resolver(),
         dial_settings=MagicMock(url="https://dial.example.com"),
     )
@@ -210,7 +210,7 @@ def builder_mock():
             perf_timer=Mock(),
             file_service=MagicMock(),
             dial_toolset_id=None,
-            login_service=MagicMock(),
+            signin_service=MagicMock(),
             timeout_resolver=noop_timeout_resolver(),
             dial_settings=MagicMock(url="https://dial.example.com"),
         )
@@ -240,7 +240,7 @@ def initializer_factory(builder_mock, toolset_client_builder):
             toolset_client_builder,
             MagicMock(),  # dial_mcp_cache
             MagicMock(),  # tool_config_service
-            MagicMock(),  # login_service
+            MagicMock(),  # signin_service
             None,  # accept_language
             _make_app_config_mock(),  # app_config
             make_access_filter(),  # access_filter
@@ -329,7 +329,7 @@ async def test_initialize_multiple_toolsets(tool1, tool2, builder_mock):
         toolset_client_builder,
         MagicMock(),  # dial_mcp_cache
         MagicMock(),  # tool_config_service
-        MagicMock(),  # login_service
+        MagicMock(),  # signin_service
         None,  # accept_language
         _make_app_config_mock(),  # app_config
         make_access_filter(),  # access_filter
@@ -420,7 +420,7 @@ async def test_no_exception_if_toolset_list_is_empty():
         MagicMock(),  # toolset_client_builder
         MagicMock(),  # dial_mcp_cache
         MagicMock(),  # tool_config_service
-        MagicMock(),  # login_service
+        MagicMock(),  # signin_service
         None,  # accept_language
         _make_app_config_mock(),  # app_config
         make_access_filter(),  # access_filter
@@ -462,7 +462,7 @@ async def test_inaccessible_dial_toolset_is_skipped_before_any_fetch() -> None:
         conn_builder,
         dial_mcp_cache,
         MagicMock(),  # tool_config_service
-        MagicMock(),  # login_service
+        MagicMock(),  # signin_service
         None,  # accept_language
         _make_app_config_mock(),  # app_config
         access_filter,
@@ -503,6 +503,19 @@ async def test_tool_names_prefixed_with_toolset_name(initializer_factory, builde
     assert len(calls) == 2
     names = [c.kwargs["tool_config"].open_ai_tool.function.name for c in calls]
     assert names == ["mcp-local-toolset_tool1", "mcp-local-toolset_tool2"]
+
+
+@pytest.mark.asyncio
+async def test_long_toolset_name_keeps_tool_names_distinct(initializer_factory, builder_mock):
+    initializer, _ = initializer_factory(protocol=MCPProtocol.streamable_http, name="a" * 64)
+    await initializer.initialize()
+
+    names = [
+        c.kwargs["tool_config"].open_ai_tool.function.name
+        for c in builder_mock.build.call_args_list
+    ]
+    assert len(set(names)) == 2
+    assert all(len(name) <= 64 for name in names)
 
 
 @pytest.mark.asyncio
@@ -672,7 +685,7 @@ async def test_initialize_surfaces_session_terminated_through_nested_exception_g
         conn_builder,
         MagicMock(),  # dial_mcp_cache
         MagicMock(),  # tool_config_service
-        MagicMock(),  # login_service
+        MagicMock(),  # signin_service
         None,  # accept_language
         _make_app_config_mock(),  # app_config
         make_access_filter(),  # access_filter

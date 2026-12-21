@@ -2,14 +2,14 @@
 
 [[package]]
 name = "aidial-client"
-version = "0.19.0"
+version = "0.20.0"
 description = "A Python client library for the AI DIAL API"
 optional = false
 python-versions = "<3.14,>=3.11"
 groups = ["main"]
 files = [
-    {file = "aidial_client-0.19.0-py3-none-any.whl", hash = "sha256:99f2590984946f1a4e2d06ec4687d6db6a0cb533f21fa20b765e69adb88eefaa"},
-    {file = "aidial_client-0.19.0.tar.gz", hash = "sha256:ba1bf54917c656fd74e15ff18c9a0d184e368e460bd69cfa1bc64fbac60a90b1"},
+    {file = "aidial_client-0.20.0-py3-none-any.whl", hash = "sha256:c3c928a8a4e9246b00963fbf201d00a300ec20ab11cfd9c35334ef838711bdad"},
+    {file = "aidial_client-0.20.0.tar.gz", hash = "sha256:262fdedf1f16a2d8579f63eb1e46afdac8c57918fba70b147f6109230beaf4f9"},
 ]
 
 [package.dependencies]
@@ -1256,14 +1256,14 @@ tasks = ["pydocket (>=0.20.0)"]
 
 [[package]]
 name = "filelock"
-version = "4.2.1"
+version = "4.3.0"
 description = "A platform independent file lock."
 optional = false
 python-versions = ">=3.11"
 groups = ["dev", "integration"]
 files = [
-    {file = "filelock-4.2.1-py3-none-any.whl", hash = "sha256:7be2662e9e826b9bba28afc0f843a123280d799a2ea44bb5d35ccec67905ae44"},
-    {file = "filelock-4.2.1.tar.gz", hash = "sha256:c4c937ccac2a813cee448e662a56366cfb374c0f8702e75f295c412cc1c5d5a3"},
+    {file = "filelock-4.3.0-py3-none-any.whl", hash = "sha256:f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979"},
+    {file = "filelock-4.3.0.tar.gz", hash = "sha256:143407310acf479e82d88068e3b9a6486f45fb410c0ed8729fe7359eaabeb6f1"},
 ]
 
 [[package]]
@@ -6034,4 +6034,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.13,<3.14"
-content-hash = "d467dadb25a9821270bbf3055ba09fbeb3724990e359640c0d0c69debe4ab804"
+content-hash = "c8ad7be5b931d330f6181afee9614faabf68f6c7ea4d7ca63f474d6a61a356bf"

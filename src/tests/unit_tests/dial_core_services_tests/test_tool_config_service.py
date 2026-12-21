@@ -382,3 +382,15 @@ def test_deployment_features_are_snapshotted_on_the_tool_config():
     result = ToolConfigCoreService._convert_to_openai_tool_format(deployment)
 
     assert result.deployment._features is features
+
+
+def test_long_deployment_ids_sharing_a_start_get_distinct_tool_names():
+    names = [
+        ToolConfigCoreService._convert_to_openai_tool_format(
+            _make_deployment(deployment_id=f"applications/bucket/{'a' * 64}{suffix}")
+        ).open_ai_tool.function.name
+        for suffix in ("_one", "_two")
+    ]
+
+    assert names[0] != names[1]
+    assert all(name.endswith("_tool") and len(name) <= 64 for name in names)

@@ -290,3 +290,40 @@ class TestHomeRelativeAndProjectUrls:
 
         dial_client.metadata.get.assert_awaited_once_with("files", "files/appbucket/notes.md")
         assert result["url"] == "files/appbucket/notes.md"
+
+
+class TestSkillUrls:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("project", [_PROJECT, None])
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "skills/b/s/files/docs/My%20Report.pdf",
+            "file:url::skills/b/s/files/docs/My%20Report.pdf",
+        ],
+    )
+    async def test_skill_file_url_passes_through_without_metadata(
+        self, url: str, project: ProjectContext | None
+    ):
+        dial_client = MagicMock()
+        dial_client.metadata.get = AsyncMock()
+        resolver = _make_resolver(dial_client=dial_client, project=project)
+
+        result = await resolver._resolve_attachment(url, supports_url_attachments=False)
+
+        assert result == AttachmentParam(
+            type="application/pdf",
+            title="My Report.pdf",
+            url="skills/b/s/files/docs/My%20Report.pdf",
+        )
+        dial_client.metadata.get.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_skill_path_with_dot_segments_is_rejected(self):
+        resolver = _make_resolver(project=_PROJECT)
+
+        with pytest.raises(InvalidToolCallParameterException):
+            await resolver._resolve_attachment(
+                "skills/b/s/files/../../../projects/other/P/files/a.pdf",
+                supports_url_attachments=False,
+            )

@@ -25,6 +25,27 @@ class TestFeaturesConfig:
         assert features.timestamp is not None
 
 
+class TestRepresentationToolingDefault:
+    def test_omitted_section_is_enabled(self):
+        features = Features.model_validate({})
+        assert features.representation_tooling is not None
+        assert features.representation_tooling.add_attachment is True
+
+    def test_empty_dict_is_enabled(self):
+        features = Features.model_validate({"representation_tooling": {}})
+        assert features.representation_tooling is not None
+        assert features.representation_tooling.add_attachment is True
+
+    def test_add_attachment_false_disables_tool(self):
+        features = Features.model_validate({"representation_tooling": {"add_attachment": False}})
+        assert features.representation_tooling is not None
+        assert features.representation_tooling.add_attachment is False
+
+    def test_null_disables_section(self):
+        features = Features.model_validate({"representation_tooling": None})
+        assert features.representation_tooling is None
+
+
 class TestStageDisplayConfig:
     def test_default_level_is_info(self):
         cfg = StageDisplayConfig()

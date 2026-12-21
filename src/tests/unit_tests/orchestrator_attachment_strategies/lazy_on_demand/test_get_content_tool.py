@@ -344,3 +344,29 @@ class TestProjectUrls:
 
         assert result.attachments is not None
         assert result.attachments[0].title == "Q1 report"
+
+
+class TestSkillUrls:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("project", [_PROJECT, None])
+    async def test_skill_file_url_passes_through(self, project: ProjectContext | None):
+        home_resolver = _make_home_resolver()
+        tool = _make_tool(["application/pdf"], home_resolver=home_resolver, project=project)
+
+        result = await tool._run_in_stage_async(
+            stage_wrapper=None, attachment_url="skills/b/s/files/docs/a.pdf"
+        )
+
+        assert result.attachments is not None
+        assert result.attachments[0].url == "skills/b/s/files/docs/a.pdf"
+        assert result.attachments[0].type == "application/pdf"
+        home_resolver.resolve_appdata_url.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_skill_path_with_dot_segments_is_unsupported(self):
+        tool = _make_tool(["application/pdf"])
+
+        with pytest.raises(ToolErrorException):
+            await tool._run_in_stage_async(
+                stage_wrapper=None, attachment_url="skills/b/s/files/../../files/b/a.pdf"
+            )

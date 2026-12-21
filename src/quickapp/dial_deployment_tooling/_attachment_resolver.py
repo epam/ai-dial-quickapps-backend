@@ -15,7 +15,12 @@ from quickapp.common.project_context import (
     PROJECT_CONTEXT,
     current_project_url,
 )
-from quickapp.common.url_classification import UrlScheme, classify_url, unsupported_scheme_error
+from quickapp.common.url_classification import (
+    UrlScheme,
+    classify_url,
+    skill_root_of_file_url,
+    unsupported_scheme_error,
+)
 from quickapp.common.utils import filename_from_url_path
 from quickapp.dial_core_services.dial_file_promoter import DialFilePromoter
 from quickapp.shared.home_path.home_path_resolver import HomePathResolver
@@ -38,6 +43,8 @@ class AttachmentResolver:
     * **Project file** (only the request's project) — emit a ``url=`` attachment as is,
       with no v1 metadata call (v1 can't read ``projects/`` URLs). A deployment that can't
       read ``projects/`` URLs answers with its own error, surfaced as a tool error.
+    * **Skill file** (``skills/<bucket>/<skill>/files/...``) — emitted as is, like a project
+      file but not limited to any skill: Core checks access when the deployment reads it.
     * **External + ``supports_url_attachments``** — emit a ``reference_url=``
       attachment; the deployment fetches the bytes itself, no QuickApps egress.
     * **External + not supported** — materialise via :class:`DialFilePromoter`
@@ -89,6 +96,9 @@ class AttachmentResolver:
         self, file_relative_url: str, supports_url_attachments: bool
     ) -> AttachmentParam:
         bare = strip_file_prefix(file_relative_url)
+        if skill_root_of_file_url(bare) is not None:
+            # A skill file: handed over as is (v1 metadata can't read it); Core checks access.
+            return _pass_through(bare)
         scheme = classify_url(bare, self.__base_url)
 
         if scheme == UrlScheme.DIAL_APPDIR_RELATIVE:
@@ -134,7 +144,7 @@ class AttachmentResolver:
 
 
 def _pass_through(url: str) -> AttachmentParam:
-    """A ``url=`` attachment for a project file, typed and titled from its name."""
+    """A ``url=`` attachment for a project or skill file, typed and titled from its name."""
     return AttachmentParam(
         type=inferred_mime_type_for_file_context_url(url),
         title=filename_from_url_path(url) or url,
