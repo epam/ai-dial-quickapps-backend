@@ -9,8 +9,8 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
-  security-events: write
+  contents: read # checkout
+  security-events: write # Trivy SARIF upload
 
 jobs:
   run_tests:
@@ -21,3 +21,4 @@ jobs:
       poetry-version: "2.3.2"
       trivy-severity: "CRITICAL,HIGH,MEDIUM,LOW"
       trivy-severity-for-sarif: "CRITICAL,HIGH,MEDIUM,LOW"
+      platforms: "linux/amd64,linux/arm64"
