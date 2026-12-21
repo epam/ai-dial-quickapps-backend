@@ -216,6 +216,7 @@ def test_dial_http_client_shares_the_tool_timeout():
         bearer_token=None,
         timeout=timeout,
         recoveries=[_Recovery(RecoveryDecision.REPEAT)],
+        transport=None,
     )
 
     dial = AsyncDial(
@@ -229,6 +230,25 @@ def test_dial_http_client_shares_the_tool_timeout():
 
 
 @pytest.mark.asyncio
+async def test_dial_http_client_sends_through_the_given_transport():
+    core = _Core(httpx.Response(200, json={}))
+    timeout = build_async_dial_timeout(10.0)
+    http_client = recovering_dial_http_client(
+        base_url="http://core",
+        api_key="key",
+        bearer_token=None,
+        timeout=timeout,
+        recoveries=[],
+        transport=core,
+    )
+
+    response = await http_client.internal_http_client.get(_URL)
+
+    assert response.status_code == 200
+    assert [str(r.url) for r in core.requests] == [_URL]
+
+
+@pytest.mark.asyncio
 async def test_given_up_refusal_reaches_aidial_client_as_a_dial_exception_with_the_code():
     """End to end through ``AsyncDial``: the caller's 403 handling sees Core's code."""
     core = _Core(_refusal())
@@ -239,6 +259,7 @@ async def test_given_up_refusal_reaches_aidial_client_as_a_dial_exception_with_t
         bearer_token=None,
         timeout=timeout,
         recoveries=[],
+        transport=None,
     )
     # Swap in the same client class bound to a test transport.
     http_client._internal_http_client = _client(core, _Recovery(RecoveryDecision.GIVE_UP))

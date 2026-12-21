@@ -91,11 +91,13 @@ def recovering_dial_http_client(
     bearer_token: str | None,
     timeout: httpx.Timeout,
     recoveries: list[ResponseRecovery],
+    transport: httpx.AsyncBaseTransport | None,
 ) -> AsyncHTTPClient:
     """Build the ``http_client`` of an ``AsyncDial`` that sends through ``RecoveringHttpClient``.
 
     A prebuilt internal client skips ``AsyncHTTPClient``'s own timeout setup, so the same
-    ``timeout`` goes to both.
+    ``timeout`` goes to both. ``transport`` is the shared connection pool (``CoreHttpPool``);
+    ``None`` lets the client build its own.
     """
     return AsyncHTTPClient(
         base_url,
@@ -103,5 +105,5 @@ def recovering_dial_http_client(
         bearer_token,
         DEFAULT_MAX_RETRIES,
         timeout,
-        internal_http_client=RecoveringHttpClient(recoveries, timeout=timeout),
+        internal_http_client=RecoveringHttpClient(recoveries, timeout=timeout, transport=transport),
     )

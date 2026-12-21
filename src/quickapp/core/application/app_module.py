@@ -41,6 +41,7 @@ from quickapp.core.application._request_context import _RequestContext
 from quickapp.core.application._request_context_setup import _RequestContextSetup
 from quickapp.dial_core_services.recovering_http_client import recovering_dial_http_client
 from quickapp.shared.config_resolvers.tool_timeout_resolver import ToolTimeoutResolver
+from quickapp.shared.core_http_pool import CoreHttpPool
 
 
 class AppModule(Module):
@@ -148,6 +149,7 @@ class AppModule(Module):
         bearer: DIAL_BEARER,
         timeout_resolver: ToolTimeoutResolver,
         recoveries: list[ResponseRecovery],
+        core_http_pool: CoreHttpPool,
     ) -> AsyncDial:
         api_key_value = api_key.get_secret_value()
         bearer_value = bearer.get_secret_value() if bearer else None
@@ -164,6 +166,7 @@ class AppModule(Module):
                 bearer_token=bearer_value,
                 timeout=timeout,
                 recoveries=recoveries,
+                transport=core_http_pool.transport,
             ),
         )
 
