@@ -1,11 +1,15 @@
 # Design: Unified file transfer
 
-- **Status:** Draft. Code references verified against branch `chore/file_transfer_refactoring` on 2026-11-23. The projects stack up to PR 4/5 ([PR#727](https://github.com/epam/ai-dial-quickapps-backend/pull/727)) and `feat/420-skill-script-transfer` are in that tree; PR 5/5 ([PR#729](https://github.com/epam/ai-dial-quickapps-backend/pull/729)) is not, and has since been merged into `development`. The work is sliced in "Implementation slicing" at the end of this document, which is the entry point for a new session.
-- **Issue:** TBD
+- **Status:** Draft. Code references re-verified against `development` on 2026-12-21 (the branch carries the merge of it).
+  The projects stack (PR 1/5 to 5/5) and the skills work (`skill://` references, skill file URLs) are merged. A1 and A2
+  are done. The work is sliced in "Implementation slicing" at the end of this document, which is the entry point for a
+  new session.
+- **Issue:** [Epic #773](https://github.com/epam/ai-dial-quickapps-backend/issues/773); design PR
+  [#782](https://github.com/epam/ai-dial-quickapps-backend/pull/782)
 - **Related:** [`projects.md`](projects.md) (D3-D8, C4), [I#725](https://github.com/epam/ai-dial-quickapps-backend/issues/725) (output name collisions)
 
-Code references are to the `chore/file_transfer_refactoring` tree (projects stack up to PR 4/5, skills branch merged,
-`file_transfer/` now in `shared/file_transfer/`). Line numbers drift: find a symbol by name first.
+Code references are to `development` as of 2026-12-21. There are no line numbers on purpose: they drift, so find a
+symbol by name.
 
 > **Re-checked against the released Core API on 2026-12-21.** Core released the file API for complex resources (Core
 > PR #2405 `feat: universal file API`, merged 2026-11-27, documented in Core's `docs/universal-file-api.md`; the
@@ -43,7 +47,7 @@ After the projects stack, "is this chat in a project?" is answered in many place
   tolerates a leading `/`, knows `projects/` but not `skills/`), `is_dial_storage_path` (no leading `/`),
   `startswith("files/")` literals, and `projects/` branches in `RoutedFileStorage`, `AttachmentResolver` and
   `_GetContentTool`.
-- Skills (`feat/420-skill-script-transfer`, merged into this branch) add a third kind of path: the `skill://` reference and
+- Skills (merged) add a third kind of path: the `skill://` reference and
   `skills/{bucket}/{name}/files/...` URLs, a second extension point (`FileSource`, above `classify_url`) next to
   `FileStorage` (below it), and a skill-root special case for MCP grants in `_MCPTool`.
 - `_MCPTool` rejects appdir-relative `dial_url` paths instead of resolving them (TODO #445), because it has no access to
@@ -62,30 +66,34 @@ Consequences:
 - Lifting C4 (deployments and the interpreter reading `projects/` URLs) and I#725 (collision-safe output names) will
   each touch 6-7 of these places.
 
-### Duplicated I/O seams below the routing
+### I/O seams below the routing
 
-Separate from "where does a path live": a few places still do the same thing twice. Some duplication that an earlier
-survey of the `development` baseline reported is already gone after the projects stack, so this is the verified list.
+Separate from "where does a path live": a few places did the same thing twice. Two of the three duplications of the
+first survey are gone:
+
+- **One DIAL download path (A1, [PR#783](https://github.com/epam/ai-dial-quickapps-backend/pull/783)).**
+  `FileLoaderService` calls `DialFileService.download_file` for DIAL URLs, and `DialDownloader` is deleted. The "metadata
+  is stored next to the bytes" invariant (a cache hit returns a real `FileMetadata`, and the edit tool needs its `etag`
+  for `If-Match`) lives in `download_file` only. The stored content type stays `None` for a DIAL URL, so
+  `load_with_content_type` resolves it as before (stored value, then file name, then the default).
+- **One cache of external bytes (A2, [PR#790](https://github.com/epam/ai-dial-quickapps-backend/pull/790)).**
+  `ExternalUrlFetcher` (request-scoped) holds an in-flight task map and a result map keyed by the requested URL, and
+  `WebContentFetcher` is gone. Callers wait on a shared task through `asyncio.shield`, so cancelling the one that started
+  the fetch does not fail the others; a failed or cancelled fetch is removed and the next call retries. The SSRF guard,
+  redirect cap, size limit, timeout and per-app switches run inside the first fetch. `FileLoaderService` still writes the
+  bytes to the `StateHolder`, and `DialFilePromoter` keeps its own task map because its value is the upload result, not
+  the bytes.
 
 **Still duplicated**
 
-1. **Two DIAL download entry points.** `DialFileService.download_file` (`dial_file_service.py:34`) and
-   `FileLoaderService.__do_load` → `DialDownloader.fetch` (`shared/file_transfer/_file_loader_service.py:91`, the `fetch` call in `__load_dial` at `:108-109`,
-   `dial_downloader.py:30`) both do `StateHolder` lookup, `FileStorage.download`, `StateHolder.store_file_data`. They
-   share the `StateHolder`, so a file is not downloaded twice, but `DialDownloader` is a one-line wrapper whose
-   docstring carries an invariant that belongs to the cache (the metadata must be stored next to the bytes, or the edit
-   tool loses the ETag it needs for `If-Match`), and only `FileLoaderService` de-duplicates concurrent loads of one URL.
-2. **Two sources of the appdata root.** `AttachmentService._appdata_root` (`attachment_service.py:98`) asks
-   `bucket.get_raw()` and builds `files/{appdata or bucket}/`; `HomePathResolver` (`home_path_resolver.py:122`) asks
-   `DialFileService.my_appdata_home()`. Both end in the same Core endpoint (`GET /v1/bucket`, aidial-client
-   `resources/bucket.py`), so they agree on the value. They differ in handling: `AttachmentService` takes
+1. **Two sources of the appdata root.** `AttachmentService._appdata_root` asks `bucket.get_raw()` and builds
+   `files/{appdata or bucket}/`; `HomePathResolver` asks `DialFileService.my_appdata_home()`. Both end in the same Core
+   endpoint (`GET /v1/bucket`), so they agree on the value. They differ in handling: `AttachmentService` takes
    `appdata or bucket`, `HomePathResolver` raises when appdata is missing. The same pattern appears a third time in
-   `input_file_handler.py:70-71` (dev DIAL, intentional).
-3. **Three caches of external bytes.** `FileLoaderService` (`StateHolder` plus an in-flight map),
-   `WebContentFetcher.__fetched_by_url` (`web_content_fetcher.py:36`) and `DialFilePromoter.__cache`
-   (declared at `dial_file_promoter.py:44`, written at `:52`, a task per URL whose result is the uploaded file's metadata). `ExternalUrlFetcher` has
-   no cache. One external URL can be fetched up to three times in a request: via a `file:` prefix, via `web_fetch`,
-   and via promotion (deployment attachment or interpreter input).
+   `InputFileHandler` (dev DIAL, intentional). B2 pins the difference and the layout picks one rule.
+2. **Concurrent DIAL downloads of one file.** Two reads of one URL in the same turn both miss the cache, because the
+   tool calls of a turn run under `asyncio.gather` (`core/agent/tool_executor.py`). The GETs are idempotent, so this
+   is A3, to be done only if a real case shows up.
 
 **Already consolidated (do not redo)**
 
@@ -93,8 +101,8 @@ survey of the `development` baseline reported is already gone after the projects
   (MCP and REST output files, offloads, promoted external files, interpreter display content), `web_fetch`
   `save_path`, the file tools. `AttachmentService` is a thin layer that owns naming and the two roots; the old
   "combine `DialFileService` and `AttachmentService`" TODO is gone.
-- `InputFileHandler` (`input_file_handler.py:69-77`) calls the SDK directly, but uploads to the *dev* DIAL, a different
-  server with its own bucket. Intentional.
+- `InputFileHandler` calls the SDK directly, but uploads to the *dev* DIAL, a different server with its own bucket.
+  Intentional.
 
 ## Context: the Core universal file API
 
@@ -294,7 +302,7 @@ and the layout lives in `shared/file_layout/`). Pure URL syntax (`canonical_url`
 
 ### `FileStorage` gets `metadata(url)` (conditional, Delivery track C)
 
-Today `DialFilePromoter` calls `dial_client.files.get_metadata` directly (`dial_file_promoter.py:62`), and the project
+Today `DialFilePromoter` calls `dial_client.files.get_metadata` directly (`dial_file_promoter.py`), and the project
 side has a module function `project_file_metadata`, not a `ProjectFilesClient` method. Instead,
 `FileStorage.metadata(url)` is added (v1: `files.get_metadata`; project: a header-only GET). `RoutedFileStorage` stays the
 only router. The promoter, the attachment resolver and the interpreter input handler stop touching the v1 client or the
@@ -333,7 +341,8 @@ skill-root mapping in `_MCPTool._grant_resource`, which exists because Core coul
   path, a grant on a folder covers the files below it, and the resource root is not granted.
 - **Temporary.** Core is adding consent for the files and resources of toolsets, given by an admin or a user when the
   toolset is configured. When it ships, QuickApps stops granting, and this logic is replaced by showing the consent.
-  Reopen D-4 then.
+  Reopen D-4 then. (Related but separate: [`resource_consent.md`](resource_consent.md), the app's consent to the
+  user's own data, approved 2026-12-15.)
 
 ### Consumers after the refactor
 
@@ -345,33 +354,13 @@ skill-root mapping in `_MCPTool._grant_resource`, which exists because Core coul
 | `get_content` tool, keep policy, materializer | `classify` | `PROJECT_CONTEXT`, `startswith("files/")`, `is_dial_storage_path` |
 | `_MCPTool` (`dial_url` parameters), skill file source | `classify`, `resolve_read` | appdir-relative gap (TODO #445), `skill_root_of_file_url` import into `mcp_tooling` |
 
-### Download: `DialFileService.download_file` is the only DIAL download-with-cache
+### Download and external bytes (done: A1, A2)
 
-- `FileLoaderService` calls `DialFileService.download_file` for DIAL URLs, and `DialDownloader` is deleted with its DI
-  binding (`dial_core_services_module.py`) and tests. `FileLoaderService` keeps its in-flight map, scheme dispatch and
-  content-type handling; it no longer stores the DIAL result itself, because `download_file` already did.
-- The stored content type is `None` for a DIAL URL today and stays so, so `load_with_content_type` resolves it exactly
-  as before (stored value, then file name, then the default).
-- The "metadata is stored with the bytes" invariant, and its comment, live in `download_file` only.
-- No new import direction: `shared/file_transfer` already imports `dial_core_services` (`DialDownloader`), as do
-  `shared/home_path`, `shared/user_access` and `shared/project`. `dial_core_services` does not import
-  `shared/file_transfer` (checked by import search, direct imports only), so there is no cycle.
-
-### External bytes: one cache inside `ExternalUrlFetcher`
-
-- `ExternalUrlFetcher` is already request-scoped (`external_fetch_module.py:27`). `fetch(url)` gets an in-flight task
-  map and a result map keyed by the requested URL, and returns the same `FetchedBytes` (data, content type, file name)
-  to every caller.
-- `WebContentFetcher` drops its own dict. `FileLoaderService` keeps writing the bytes to the `StateHolder`, and the
-  promoter keeps its task map: its value is the *upload result*, not the bytes.
-- Policy does not change: the SSRF guard, redirect cap and per-app switches run inside the first fetch, a cache hit
-  returns what that fetch produced in the same request, and a failed fetch is not cached. The size limit, the timeout and
-  the egress policy are resolved once per request by `ExternalUrlFetcher` itself (not per consumer), so a hit cannot
-  return a result produced under a different policy.
-- Callers wait on a shared in-flight task through `asyncio.shield`, so cancelling the caller that started the fetch does
-  not cancel it for the others. A failed or cancelled task is removed from the map, so the next call retries.
-- An external URL is fetched once per request instead of up to three times. The bytes are held in the fetcher's cache, and
-  a `file:` load also keeps them in the `StateHolder` (the default, see the open question), so at most two copies.
+Described under "I/O seams below the routing". One import-direction fact is worth keeping: `shared/file_transfer`
+imports `dial_core_services`, as do `shared/home_path`, `shared/user_access` and `shared/project`; `dial_core_services`
+does not import `shared/file_transfer`, so there is no cycle. An external URL is fetched once per request instead of up
+to three times; its bytes sit in the fetcher's cache and, for a `file:` load, also in the `StateHolder` (the default), so
+at most two copies.
 
 ### Appdata root
 
@@ -401,8 +390,8 @@ Every step is its own small PR with no behaviour change, leaves the tree green (
 file-transfer integration suite from track 0) and can be shipped without the steps after it. Sizes: S is a few files,
 M is a package.
 
-Track 0 comes first and gates the rest. After it, tracks A and B do not depend on each other. The projects stack (up to
-PR 4/5) and the skills branch are both merged into the working branch, so no PR below waits for either of them. Track A
+Track 0 comes first and gates the rest. After it, tracks A and B do not depend on each other. The projects stack and the skills
+work are merged, so no PR below waits for either of them. Track A
 needs only `FileStorage`; track B needs both, because the skills URLs and `FileSource` are part of what the layout
 classifies. Track C is conditional.
 
@@ -414,8 +403,8 @@ below: a step may start only when the cases it touches are green on the unchange
 This is the "Core-path integration suite" of the projects series (PR5), widened to all file-transfer cases and moved in
 front of the refactor.
 
-**Probe pattern.** The tests do not check business logic. They use tiny probe servers in the style of the #420 PoC
-(`local_test_servers/mcp_skill_file_server.py`): a probe receives a file by one delivery mechanism and reports what
+**Probe pattern.** The tests do not check business logic. They use tiny probe servers in the style of the #420 PoC (a
+throwaway local script, not in the repo; see T1): a probe receives a file by one delivery mechanism and reports what
 arrived (HTTP status, size, short sha256, content type, file name, a preview), nothing more. The test sends a fixture
 of known bytes and asserts the report (for example `ToolCall(...).add_result_check(contains=<sha256>)`), so a pass means
 "the bytes arrived intact through this path". For output paths a probe returns a known file, and the test reads the
@@ -482,6 +471,11 @@ which groups were run and that they were green; the reviewer checks that stateme
 possible later and is not part of this design.
 
 ### Track A: I/O seams
+
+A1 and A2 are **done** ([PR#783](https://github.com/epam/ai-dial-quickapps-backend/pull/783),
+[PR#790](https://github.com/epam/ai-dial-quickapps-backend/pull/790)); their rows stay as the record of what they
+changed. A3 is conditional.
+
 
 | # | PR | Size | Depends on | Pinned by |
 |---|---|---|---|---|
@@ -643,7 +637,7 @@ Points that shape these steps:
   `/v1` serving `skills/.../files/...`, it can fold into the storage at M1 (the skills reader on `/v2/skills` stays for
   `SKILL.md` and listings).
 - Does `DialFileService.download_file` need in-flight de-duplication (A3)? The code says concurrent downloads of one
-  file are possible: `tool_executor.py:106` runs the tool calls of one turn with `asyncio.gather`, so two reads of one
+  file are possible: `core/agent/tool_executor.py` runs the tool calls of one turn with `asyncio.gather`, so two reads of one
   URL both miss the cache. The harm is small, because the GETs are idempotent. Default: skip A3 unless a real case shows up.
 - Appdata root: `my_appdata_home()` and `bucket.get_raw()` call the same endpoint (`GET /v1/bucket`), so they agree on
   the value (see the duplicated list). What is open is only the fallback: `appdata or bucket` in `AttachmentService`
@@ -686,7 +680,7 @@ merging B6 and for releasing the layout. If the owner prefers the strict rule, w
 | A2 | In-flight map plus result map keyed by the requested URL inside `ExternalUrlFetcher.fetch`; `WebContentFetcher` drops `__fetched_by_url`. The promoter keeps its task map (its value is the upload result). SSRF guard, redirect cap and per-app switches run inside the first fetch; a failed fetch is not cached | `shared/external_fetch/external_url_fetcher.py`, `WebContentFetcher` (find by name) | `test_external_url_fetcher.py`, `test_web_fetch_tool.py`. New: two consumers of one URL cause one HTTP fetch; a failed fetch is retried; cancelling the first caller does not fail the second | done ([PR#790](https://github.com/epam/ai-dial-quickapps-backend/pull/790)) |
 | B1a - B1d | Parametrised unit matrix, tests only, one PR per consumer group (the groups are in the B1 row of "Track B"). Axes: consumer x (project / no project) x path kind (relative, `files/`, current `projects/`, foreign `projects/`, `skills/`, host-matched absolute `/v1/projects/`; no normaliser for it exists, record what each consumer does). Consumers: `HomePathResolver` (the file tools, the argument transformer), `AttachmentService`, `RoutedFileStorage`, `AttachmentResolver`, `_GetContentTool`, keep policy, materializer, `DialFilePromoter`, `InputFileHandler`, `_MCPTool._collect_dial_url_files`, `FileLoaderService`, `_SkillFileSource`. Record today's results, including the known C4 failures, a resource with a real `files/` folder, the case and leading-`/` mismatch between `classify_url` and `is_dial_storage_path`, the `skills/` URL classified as `dial_appdir_relative`, and the fact that `_MCPTool` passes a `projects/` URL through `_validate_dial_file` to the grant as is, with no current-project check | new test module(s) next to the consumers | Extend `test_home_path_resolver.py`, `test_file_storage_wiring.py`, `test_project_file_flow.py`, `test_attachment_resolver.py`, `test_get_content_tool.py`, `test_dial_file_promoter.py` | todo |
 | B2 | Test that pins the appdata fallback difference (see the B2 row above) | `AttachmentService`, `HomePathResolver` tests | New test | todo |
-| T1 | Probe servers (`inspect_by_link`, `inspect_by_value`, `produce_file`), fixtures with known bytes and hashes, the read-back helper. Extension points: `src/tests/integration_tests/data_server_for_tests.py` (REST on `:8002`, MCP on `:8003` via `test_runner/mcp_server/mcp_http_test_server.py`), `test_runner/stub_deployment.py` (a stub response only today, no file probes), `make start_test_server`. `local_test_servers/mcp_skill_file_server.py` (untracked, the #420 PoC, `fetch_skill_file`, port 8007) is the base of `inspect_by_link` | `src/tests/integration_tests/` | The probes are exercised by T2 onwards | todo |
+| T1 | Probe servers (`inspect_by_link`, `inspect_by_value`, `produce_file`), fixtures with known bytes and hashes, the read-back helper. Extension points: `src/tests/integration_tests/data_server_for_tests.py` (REST on `:8002`, MCP on `:8003` via `test_runner/mcp_server/mcp_http_test_server.py`), `test_runner/stub_deployment.py` (a stub response only today, no file probes), `make start_test_server`. The #420 PoC that showed the idea is a local script that is not in the repo (an MCP tool with a `dial_url` parameter that downloads the file from Core by the link with the credential Core forwards, and reports header names, the HTTP status, the size, the sha256 and a preview): ask the author for it or write `inspect_by_link` from this description | `src/tests/integration_tests/` | The probes are exercised by T2 onwards | todo |
 
 ### Wave 2: integration suite (needs a live Core), after T1
 
