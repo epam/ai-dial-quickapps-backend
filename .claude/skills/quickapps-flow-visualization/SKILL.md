@@ -23,6 +23,8 @@ must show, how it is drawn, what makes it unreadable). Short version:
 | **Metrics table** per state (steps, classes, flagged steps, outside requests) | is it simpler | computed from the diagrams |
 | **PR graph** | what depends on what, what shrinks or disappears under each order | the slicing table of the design doc |
 | **Files touched** | the blast radius | counted from the code (regex and `ast`), never from a document |
+| **Architecture before and after** (layers, components at fixed positions, coloured links, a numbers table) | how the structure changes: who talks to whom, which links go around the layers | today's links measured by a scan of the code; later states authored from the design, each link traced to a PR or a sentence |
+| **Alternatives in plain words** (glossary, a card per approach, a scoreboard at each midpoint) | what each way of doing it gives you and costs | the design doc plus the numbers of the views above |
 
 ## Ground rules
 
@@ -36,7 +38,16 @@ must show, how it is drawn, what makes it unreadable). Short version:
    switching and anything interactive were not seen in a headless screenshot: say so.
 4. **Scratch output only.** Everything goes under `docs/temp/flow_viz/<topic>/` (untracked). Do not
    commit pages or traces. Do not edit the user's design doc or code to make a picture work.
-5. **English everywhere in the skill and in the pages it makes** (captions, summaries, verdicts, tab names), like the rest of the repository. Talk to the user in their own language in the chat.
+5. **Plain words first.** A ticket or PR code (`B3a`, `M1`) is never the only label of anything. Every graph node says in words what the PR does (the code is small and grey), the page has a glossary, and every alternative is described by: the idea in one sentence, the steps in order, what you have after the big step (with numbers), what it buys early, what it costs.
+6. **English everywhere in the skill and in the pages it makes** (captions, summaries, verdicts, tab names), like the rest of the repository. Talk to the user in their own language in the chat.
+
+7. **Views must agree, and a script checks it.** A page with two views of one change (flows and architecture) is
+   worthless if they tell different stories. Map each flow class to an architecture box (`CLASS_TO_NODE`) and run
+   `arch_diagram.check_flow` for every flow and state: a call the flow draws must be a link of the picture of the
+   same state, between boxes that exist in it. The build fails otherwise. The reverse is not checked (a flow is one
+   scenario, a link means "can happen"), so mark on every box which flows touch it (`flow_badges`: R / W) and say
+   in the report which boxes no flow covers. Never explain a missing box by hand: if a reader asks "why is X not in
+   the flow", either add a flow that exercises X or show the badge that says it is on no flow.
 
 ## Workflow
 
@@ -95,7 +106,12 @@ Copy `examples/issue773/build_flows_page.py` (traced flows plus aligned diff) or
 - `noise`: helper methods that clutter the flow (cache keys, URL normalisers, properties);
 - `highlight`: the rule for the yellow band - the steps the task is about (here: "asks whether a path
   is in a project"). Count them in the metrics; a number the reader can compare is the point;
-- the PR graph needs the slicing table's dependencies as `(a, b)` edges (`scripts/dag.py`);
+- the PR graph needs the slicing table's dependencies as `(a, b)` edges (`scripts/dag.py`); give every node a plain-language title;
+- for any change to structure (new class, deleted class, moved responsibility) add the architecture view: copy
+  `examples/issue773/architecture_spec.py` (layers, boxes with fixed columns, edges), measure today's consumer links
+  with a regex scan, derive later states from authored per-file fates (`examples/issue773/knowledge_spec.py`;
+  `measure()` fails on a missing or stale fate) and put the PR or design sentence in each `tip`; where the design is
+  silent the link or box is a question;
 - "files touched" comes from `scripts/files_touched.py` patterns over the code, never copied from a doc.
 
 ### 5. Verify by looking
@@ -161,6 +177,8 @@ The user will refine this skill after real use. Where to change what:
 | what the tracer records | `scripts/tracer.py` (`configure`, `_classify`) |
 | the PR graph layout | `scripts/dag.py` |
 | how files touched are counted | `scripts/files_touched.py` |
+| the architecture view (layers, boxes, link colours, hover) | `scripts/arch_diagram.py`; the data in `examples/issue773/architecture_spec.py` |
+| the per-file fates the architecture data is derived from | `scripts/knowledge_map.py` (scan and statuses), `examples/issue773/knowledge_spec.py` |
 | the process, rules, gotchas | this file |
 
 After a change: rerun the worked example end to end (`pytest examples/issue773` then both
@@ -178,3 +196,6 @@ parallel; check authored target states against the code once the change is imple
 |---|---|
 | 2026-12-21 | First version, from the epic #773 session (file transfer): tracer, renderer, aligned diff, PR graph, files touched, worked example. |
 | 2026-12-21 | Everything in the skill is English: docs, code, page UI strings, captions and the worked example. |
+| 2026-12-22 | Knowledge map view (`scripts/knowledge_map.py`) and the 'plain words first' rule: alternatives are described, not just named; graph nodes carry plain titles. |
+| 2026-12-23 | Architecture before/after view (`scripts/arch_diagram.py`) replaces the knowledge map, which readers found unclear; the plan page's numbers now come from it. |
+| 2026-12-23 | Consistency between views: `check_flow` fails the build when a flow calls something the architecture picture has no link for; boxes carry R / W badges for the flows that touch them (ground rule 7). |

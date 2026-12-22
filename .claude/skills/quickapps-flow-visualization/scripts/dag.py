@@ -1,7 +1,8 @@
 """A dependency graph of PRs (or any DAG) as inline SVG, laid out in columns.
 
 ``dag_svg(edges, titles, marks)``: ``edges`` are ``(a, b)`` meaning "b depends on a";
-``titles`` maps a node id to ``"<ID> <short title>"`` (the first word is shown as the id);
+``titles`` maps a node id to ``"<ID> <plain-language title>"`` (the first word is the PR id, shown
+small; the title is what the reader should understand, up to three lines);
 ``marks`` maps a node id to ``"shrink"`` (the PR gets smaller, orange) or ``"drop"``
 (the PR disappears, red, struck). Transitive edges are removed, sources are moved next to their
 first dependant, and each column is ordered by barycentre sweeps so edges stay short.
@@ -11,7 +12,7 @@ Include ``DAG_CSS`` in the page's stylesheet.
 import html
 import textwrap
 
-NODE_W, NODE_H, GAP_X, GAP_Y = 200, 52, 54, 14
+NODE_W, NODE_H, GAP_X, GAP_Y = 214, 68, 50, 14
 
 DAG_CSS = """
 svg.dag{display:block} svg .edge{fill:none;stroke:var(--mut);stroke-width:1.2;opacity:.7}
@@ -19,7 +20,7 @@ svg .edge-drop{stroke-dasharray:4 3;stroke:var(--rem)}
 svg .pr rect{fill:var(--card);stroke:var(--b2s)} svg .pr-shrink rect{stroke:var(--q);stroke-width:2;fill:var(--qbg)}
 svg .pr-drop rect{stroke:var(--rem);stroke-dasharray:4 3;stroke-width:2;fill:var(--rembg)}
 svg .pr-drop text{text-decoration:line-through}
-svg .pr-id{font-size:12px;font-weight:700;fill:var(--acc)} svg .pr-t{font-size:11px;fill:var(--fg)}
+svg .pr-id{font-size:10px;font-weight:700;fill:var(--mut)} svg .pr-t{font-size:11.5px;font-weight:600;fill:var(--fg)}
 """
 
 
@@ -101,9 +102,9 @@ def dag_svg(edges: list[tuple[str, str]], titles: dict[str, str], marks: dict[st
         x, y = pos[n]
         out.append(f'<g class="pr pr-{marks.get(n, "")}"><rect x="{x}" y="{y}" width="{NODE_W}" height="{NODE_H}" rx="8"/>')
         code, _, rest = titles[n].partition(" ")
-        out.append(f'<text class="pr-id" x="{x + 10}" y="{y + 17}">{html.escape(code)}</text>')
-        for k, line in enumerate(textwrap.wrap(rest, 31)[:2]):
-            out.append(f'<text class="pr-t" x="{x + 10}" y="{y + 32 + k * 13}">{html.escape(line)}</text>')
+        out.append(f'<text class="pr-id" x="{x + 10}" y="{y + 14}">{html.escape(code)}</text>')
+        for k, line in enumerate(textwrap.wrap(rest, 33)[:3]):
+            out.append(f'<text class="pr-t" x="{x + 10}" y="{y + 30 + k * 13}">{html.escape(line)}</text>')
         out.append("</g>")
     out.append("</svg>")
     return "".join(out)

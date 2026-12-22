@@ -17,11 +17,16 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import render as rv  # noqa: E402
 from captions import CAPTIONS  # noqa: E402
 from dag import DAG_CSS, dag_svg  # noqa: E402
 from files_touched import files_table  # noqa: E402
+import architecture_spec as aspec  # noqa: E402
+import build_architecture_page as arch_page  # noqa: E402
+from arch_diagram import ARCH_CSS, ARCH_JS, check_flow  # noqa: E402
+from knowledge_spec import SPEC as KSPEC  # noqa: E402
 from render import Row, finalize, load_rows, metrics  # noqa: E402
 
 ROOT = Path.cwd()
@@ -174,23 +179,23 @@ STATE_LEAD = {
 
 # -------------------------------------------------------------------------------- PR graph
 TITLES = {
-    "T0": "T0 Track 0 (T1-T3, T6): cases against a live Core",
-    "B1a": "B1a pin: HomePathResolver, RoutedFileStorage",
-    "B1b": "B1b pin: AttachmentService",
-    "B1c": "B1c pin: AttachmentResolver, get_content, ...",
-    "B1d": "B1d pin: _MCPTool, skill source",
-    "B2": "B2 pin: appdata root",
-    "B3a": "B3a FileLayout (standalone) + V1ReadPolicy",
-    "B3b": "B3b project branch of the layout",
-    "B4": "B4 AttachmentService -> layout",
-    "B5": "B5 literals: get_content, keep, ...",
-    "B5b": "B5b file tools -> layout, delete HomePathResolver",
-    "B6": "B6 _MCPTool dial_url",
-    "B7": "B7 architecture test",
-    "M1": "M1 one FileStorage over /v1",
-    "M2": "M2 per-file ETag, create-only",
-    "M3": "M3 delete the old storages",
-    "M4": "M4 V1ReadPolicy -> setting -> delete",
+    "T0": "T0 Acceptance cases against a live Core: the safety net for every later step",
+    "B1a": "B1a Tests that pin today's behaviour of the path resolver and the storage router",
+    "B1b": "B1b Tests that pin how output files and attachments get their paths",
+    "B1c": "B1c Tests that pin get_content, the attachment resolver, the keep policy and others",
+    "B1d": "B1d Tests that pin MCP tool links and skill files",
+    "B2": "B2 Test that pins the appdata-root rule",
+    "B3a": "B3a Introduce FileLayout: the one owner of path questions (outside projects)",
+    "B3b": "B3b Teach FileLayout about projects",
+    "B4": "B4 Attachments ask the layout for output and appdata paths",
+    "B5": "B5 get_content, keep policy, materializer and resolver stop hard-coding paths",
+    "B5b": "B5b File tools and web_fetch use the layout; delete HomePathResolver",
+    "B6": "B6 MCP tools use the layout for dial_url parameters",
+    "B7": "B7 Architecture test: the build fails on a new hard-coded path",
+    "M1": "M1 One storage class over Core's /v1 API replaces three",
+    "M2": "M2 Per-file ETags and create-only writes",
+    "M3": "M3 Delete the old storages and the project client",
+    "M4": "M4 Remove the temporary V1ReadPolicy",
 }
 COMMON_EDGES = [
     ("B3a", "B3b"), ("B3b", "B4"), ("B1b", "B4"), ("B3b", "B5"), ("B1c", "B5"), ("B5", "B5b"), ("B1a", "B5b"),
@@ -202,15 +207,17 @@ ORDERS = {
         "title": "Layout first (as sliced in the design)",
         "edges": COMMON_EDGES + [("T0", "B3a"), ("B1a", "B3a"), ("B2", "B3a"), ("B4", "M1"), ("T0", "M1"), ("M1", "M4")],
         "marks": {},
-        "note": "The layout is written over three storages, so B1a pins the RoutedFileStorage rules, and "
-                "V1ReadPolicy is needed and deleted later, in M4.",
+        "note": "The layout is written over the three old storage classes, so the pin tests (B1a) record rules "
+                "of the router that the migration deletes later, and a temporary V1ReadPolicy is built and "
+                "removed again (M4).",
     },
     "m-first": {
         "title": "Migration first",
         "edges": COMMON_EDGES + [("T0", "M1"), ("M3", "B3a"), ("B1a", "B3a"), ("B2", "B3a"), ("M1", "M4")],
         "marks": {"B1a": "shrink", "B3a": "shrink", "M4": "drop"},
-        "note": "The layout is written once over one storage: B1a and B3a are smaller (no RoutedFileStorage rules, "
-                "no V1ReadPolicy) and M4 is not needed. The price: M1 goes without the layout (see question 1).",
+        "note": "The layout is written once over one storage class: the pin tests (B1a) and the layout (B3a) are "
+                "smaller (orange) and the temporary V1ReadPolicy (M4, red) is never built. The price: the storage "
+                "is replaced while consumers still check paths themselves (see open question 1).",
     },
 }
 # ---------------------------------------------------------------------------------- the page
@@ -225,6 +232,13 @@ EXTRA_CSS = """
 .two{display:grid;grid-template-columns:1fr 1fr;gap:20px} @media(max-width:1000px){.two{grid-template-columns:1fr}}
 .q{border:1px solid var(--q);border-left-width:5px;border-radius:8px;padding:8px 14px;margin:10px 0;max-width:1000px;background:var(--qbg)}
 .sub{display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap} nav.main{margin-bottom:10px}
+.card{border:1px solid var(--bd);border-radius:10px;padding:6px 18px 12px} .card h3{font-size:16px;margin:10px 0 4px}
+.card .idea{font-weight:600;margin:0 0 8px} ol.stages{padding-left:20px;margin:6px 0} ol.stages li{margin:5px 0}
+.card .gain{border-left:4px solid var(--new);padding:2px 10px;margin:8px 0} .card .cost{border-left:4px solid var(--q);padding:2px 10px;margin:8px 0}
+.gloss{border:1px solid var(--bd);border-radius:10px;padding:4px 18px;background:var(--card);max-width:1100px}
+.gloss dt{font-weight:600;margin-top:8px} .gloss dd{margin:2px 0 6px 0}
+.dtab{border-collapse:collapse;font-size:14px;margin:6px 0} .dtab th,.dtab td{border:1px solid var(--bd);padding:6px 12px;text-align:left}
+.dtab th{color:var(--mut);font-weight:500} .dtab .good{color:var(--new);font-weight:600} .dtab .bad{color:var(--q);font-weight:600}
 """
 
 PLAN_JS = """
@@ -239,7 +253,7 @@ function render(){
 document.querySelectorAll("nav.main button").forEach(b=>b.onclick=()=>{flow=b.dataset.f;render();});
 document.querySelectorAll(".sub button").forEach(b=>b.onclick=()=>{state=b.dataset.s;render();});
 const m=location.hash.slice(1).match(/^(read|write)-(today|b|m|end)$/);
-if(m){flow=m[1];state=m[2];} else if(["overview","questions"].includes(location.hash.slice(1))) flow=location.hash.slice(1);
+if(m){flow=m[1];state=m[2];} else if(["overview","architecture","questions"].includes(location.hash.slice(1))) flow=location.hash.slice(1);
 render();
 """
 
@@ -283,21 +297,137 @@ regression for projects unless Content-Length is used.</div>
 By the design the layout changes path computation for tools and attachments. Reading by <code>file:</code> goes through
 <code>RoutedFileStorage</code>, which stays until M3. The layout's effect on this flow appears only after the migration,
 and only if question 1 is settled in favour of <code>FileLayout.resolve_read</code>.</div>
+<div class="q"><b>4. The architecture test (B7) would flag files the design does not list.</b><br>
+The design's survey of literals names four files (<code>skill_file_url.py</code>, <code>dial_files.py</code>,
+<code>folder_context_urls.py</code>, <code>input_file_handler.py</code>). The scan of the code finds three more that
+hold path literals only as <b>text for the model</b> (the tool descriptions in <code>config/tools/deployment.py</code> and
+two <code>_tool_configs.py</code>). They need an allow-list entry or a rewrite.</div>
+<div class="q"><b>5. 'Every file operation goes through FileStorage' is a goal, but the step that does it is optional.</b><br>
+The promoter and the interpreter input handler call the Core client directly. The design moves them in Track C, which
+it marks conditional ('skip unless lifting C4 is needed'). If Track C is skipped, the goal is not reached and these two
+keep their own idea of a DIAL path (architecture tab: orange dashed links).</div>
+<div class="q"><b>6. M3 deletes two classes that the project feature calls directly.</b><br>
+<code>_ProjectAccessPreflight</code> calls <code>ProjectFilesClient.project_metadata</code> and
+<code>_ProjectInstructions</code> calls <code>ProjectFileStorage.read_instructions</code>. M3 deletes both classes. The
+design puts the project feature out of scope and does not say how it is re-pointed, so M1-M3 grow a step the slicing
+table does not list (architecture tab, 'After the migration only': the orange dashed link from 'Project feature').</div>
 """
+
+
+def _n(table: dict[str, dict[str, int]], state: str, key: str) -> int:
+    return table[state][key]
+
+
+def approaches_html(am: dict[str, dict[str, int]], flows: dict[str, dict[str, list[Row]]]) -> str:
+    """The two orders in plain words. Numbers come from the architecture diagram and from the flow diagrams."""
+    w = {k: metrics(v)["requests"] for k, v in flows["write"].items()}
+    r = {k: metrics(v)["requests"] for k, v in flows["read"].items()}
+    files_to_move = sum(1 for f in KSPEC.fates.values() if any(x.cleared_in == ("l", "end") for x in f.values()))
+    gloss = f"""
+<dl class="gloss">
+<dt>Layer (the PRs named B1 ... B7)</dt>
+<dd>A new class, <code>FileLayout</code>, that becomes the <b>single place that knows what a file path means</b>: is it in
+a project, where is the home folder, what counts as a DIAL path. Today {files_to_move} classes each check
+<code>files/</code> and <code>projects/</code> themselves; after the layer they ask it.</dd>
+<dt>Migration (the PRs named M1 ... M4)</dt>
+<dd>Core released one file API for plain files, projects and skills. The migration moves every file read and write onto
+it, so <b>four storage classes (three storages and the project client) become one</b>.</dd>
+<dt>Safety net (T0 and the 'pin' tests B1, B2)</dt>
+<dd>Tests written first, so each later step can be proved to change nothing: acceptance cases against a live Core, and
+unit tests that record what the code does today. Both orders need it before they start.</dd>
+</dl>"""
+    layout = f"""
+<div class="card"><h3>Approach 1 &middot; Layout first <small>(the order the design slices)</small></h3>
+<p class="idea">Make one class the owner of every path question, move the {files_to_move} classes that answer them
+themselves onto it, and only then replace the storage.</p>
+<ol class="stages">
+<li><b>Safety net</b> (T0, pin tests). No product change.</li>
+<li><b>Introduce the layout</b> (B3a, B3b). <code>FileLayout</code> appears and the old path resolver calls it. Nothing
+visibly changes.</li>
+<li><b>Move the consumers</b> (B4, B5, B5b, B6). Attachments, <code>get_content</code>, the file tools and the MCP links
+ask the layout instead of checking prefixes; the old path resolver is deleted.</li>
+<li><b>Guard</b> (B7). An architecture test fails the build when new code hard-codes a path again.</li>
+<li><b>Replace the storage</b> (M1-M4). Four storage classes become one; the temporary read policy is removed.</li>
+</ol>
+<p><b>After step 3</b> (architecture tab, 'After the layout only'): classes that read <code>PROJECT_CONTEXT</code>
+<b>{_n(am, 'today', 'readers')} &rarr; {_n(am, 'l', 'readers')}</b>; consumers that answer path questions themselves
+<b>{_n(am, 'today', 'own')} &rarr; {_n(am, 'l', 'own')}</b> (the rest wait for undecided PRs); storage classes still
+{_n(am, 'l', 'storage')}; writing a project file still takes {w['b']} requests.</p>
+<p class="gain"><b>Buys early:</b> the spread of path knowledge collapses first. After it, collision-safe output names
+(I#725) and letting deployments read project files become one-place changes. Every PR is small and ships on its own.</p>
+<p class="cost"><b>Costs:</b> the layout is written over four storage classes, so tests pin router rules that the migration
+deletes later and a temporary <code>V1ReadPolicy</code> is built and removed again. The backend stays complicated
+({_n(am, 'l', 'storage')} classes, {w['b']} requests to write) until the end, and the code is touched in two waves.</p></div>"""
+    migration = f"""
+<div class="card"><h3>Approach 2 &middot; Migration first</h3>
+<p class="idea">Replace the four storage classes by one over Core's new API first, then write the layout once on top of it.</p>
+<ol class="stages">
+<li><b>Safety net</b> (T0, pin tests), the same.</li>
+<li><b>Replace the storage</b> (M1-M3). One class over <code>/v1</code> serves files, projects and skills; writes use
+per-file ETags and 'create, do not overwrite' (M2); the old classes and the project client are deleted.</li>
+<li><b>Introduce the layout</b> (B3a, B3b), smaller: no router rules to pin and no temporary read policy.</li>
+<li><b>Move the consumers</b> (B4, B5, B5b, B6), as in approach 1.</li>
+<li><b>Guard</b> (B7).</li>
+</ol>
+<p><b>After step 2</b> (architecture tab, 'After the migration only'): classes that read <code>PROJECT_CONTEXT</code>
+<b>{_n(am, 'today', 'readers')} &rarr; {_n(am, 'm', 'readers')}</b>; consumers that answer path questions themselves
+still <b>{_n(am, 'm', 'own')}</b>; storage classes {_n(am, 'today', 'storage')} &rarr; {_n(am, 'm', 'storage')}; writing a project file {w['today']} &rarr; {w['m']} request;
+reading one {r['today']} &rarr; {r['m']} requests (unless the size comes from Content-Length).</p>
+<p class="gain"><b>Buys early:</b> a simpler backend sooner: one storage class, one request to write, per-file ETags.
+Nothing is built and thrown away, and the pin tests and the layout shrink.</p>
+<p class="cost"><b>Costs:</b> until the layout lands, {_n(am, 'm', 'own')} consumers still answer path questions themselves.
+When the old storages go, nobody enforces 'current project only, context/ and artifacts/' (open question 1), so
+the migration needs a temporary home for that rule. Project write semantics change before the layout exists.</p></div>"""
+    both = f"""
+<p>Both orders end in the same place (the <i>End</i> column below). The difference is <b>which pain goes away first</b>:
+the spread of path knowledge (layout first) or the backend complexity (migration first).</p>"""
+
+    SK = ("today", "l", "m", "end")
+
+    def cls(better: bool) -> str:
+        return "good" if better else "bad"
+
+    rows = [
+        ("Classes that read PROJECT_CONTEXT (goal: one)", [_n(am, s, "readers") for s in SK], True),
+        ("Consumers that answer path questions themselves", [_n(am, s, "own") for s in SK], True),
+        ("Consumers that go around the file service to the Core client", [_n(am, s, "bypass") for s in SK], True),
+        ("Storage classes between the file service and Core", [_n(am, s, "storage") for s in SK], True),
+        ("Requests to write a file in a project (from the flow diagrams)", [w[k] for k in ("today", "b", "m", "end")], True),
+        ("Requests to read a file in a project (from the flow diagrams)", [r[k] for k in ("today", "b", "m", "end")], True),
+        ("Links the design does not decide (architecture tab)", [_n(am, s, "question") for s in SK], True),
+    ]
+    head = ("<tr><th></th><th>Today</th><th>After the layout only<br><small>(layout-first midpoint)</small></th>"
+            "<th>After the migration only<br><small>(migration-first midpoint)</small></th><th>End</th></tr>")
+    body = ""
+    for label, vals, lower_is_better in rows:
+        cells = f"<td>{vals[0]}</td>" + "".join(
+            f"<td class='{cls(v < vals[0]) if v != vals[0] else ''}'>{v}</td>" for v in vals[1:])
+        body += f"<tr><td>{label}</td>{cells}</tr>"
+    score = ("<h3>What each order delivers at its midpoint</h3><p class='hint'>Green is better than today, orange is worse. "
+             "Numbers are computed from the architecture diagram and the flow diagrams.</p>"
+             f"<table class='dtab'>{head}{body}</table>")
+    return gloss + f"<div class='two'>{layout}{migration}</div>" + both + score
 
 
 def main() -> None:
     flows = {"read": read_states(), "write": write_states()}
+    arch = aspec.build()
+    am = {s: arch_page.measure_state(arch, s) for s, _ in aspec.STATES}
+    problems = [m for fname, states in flows.items() for fkey, rows in states.items()
+                for m in check_flow(arch, aspec.FLOW_STATE[fkey], rows, aspec.CLASS_TO_NODE, f"flow {fname}/{fkey}")]
+    if problems:
+        raise SystemExit("Flows and architecture disagree:\n" + "\n".join("  " + m for m in problems))
     panes = []
 
     overview = [
         "<h2>What we are deciding</h2>",
-        "<p class='lead'>Epic #773 has an open question: build the <b>layout</b> (<code>FileLayout</code>, the B series) "
-        "before or after the <b>migration</b> to Core's unified file API (the M series). Below is the same work in two "
-        "orders. The flow states on the 'Reading' and 'Writing' tabs are drawn from the design doc, except the 'today' "
-        "column, which is traced from the real code.</p>",
-        "<h2>PR graph</h2><p class='hint'>An arrow means 'depends on'. Orange: the PR gets smaller, red: it disappears "
-        "(per the design doc, section 'Open Questions'). Done PRs (A1, A2) are not shown.</p>",
+        "<p class='lead'>Epic #773 has an open question: which to do first, the <b>layer</b> or the <b>migration</b>? "
+        "Both must be done. They are described below in plain words, with what each gives you and what it costs. The "
+        "PR codes (B..., M..., T0) are explained in the glossary; every box in the graphs also says what the PR does.</p>",
+        approaches_html(am, flows),
+        "<h2>PR graph</h2><p class='hint'>An arrow means 'must be done before'. The big text of a box says what the PR does; "
+        "the small grey code is its name in the design. Orange: the PR gets smaller, red: it disappears (per the design "
+        "doc, section 'Open Questions'). Finished PRs (A1, A2) are not shown.</p>",
     ]
     for key, order in ORDERS.items():
         overview.append(f"<h3>{order['title']}</h3><p class='hint'>{order['note']}</p>"
@@ -309,6 +439,8 @@ def main() -> None:
                  files_table(FILE_GROUPS, ROOT, SRC, TESTS)]
     panes.append(f'<section class="pane" id="pane-overview" hidden>{"".join(overview)}</section>')
 
+    panes.append(f'<section class="pane" id="pane-architecture" hidden>{arch_page.pane(arch, flows)}</section>')
+
     for fkey, states in flows.items():
         for skey, rows in states.items():
             panes.append(
@@ -319,19 +451,21 @@ def main() -> None:
     panes.append(f'<section class="pane" id="pane-questions" hidden>{QUESTIONS}</section>')
 
     main_nav = "".join(f'<button data-f="{f}">{t}</button>' for f, t in
-                       (("overview", "Overview and decision"), ("read", "Reading file:"), ("write", "Writing a file"),
+                       (("overview", "The decision"), ("architecture", "Architecture before and after"),
+                        ("read", "Flow: reading file:"), ("write", "Flow: writing a file"),
                         ("questions", "Open questions")))
     sub_nav = "".join(f'<button data-s="{s}">{t}</button>' for s, t in STATE_TITLES.items())
     body = (f"<h1>Epic #773 · the refactoring plan in pictures</h1>"
             f'<nav class="main">{main_nav}</nav><div class="sub">{sub_nav}</div>' + "".join(panes))
     html_page = (f"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
                  f"<meta name='viewport' content='width=device-width,initial-scale=1'><title>Plan #773</title>"
-                 f"<style>{rv.CSS}{DAG_CSS}{EXTRA_CSS}</style></head><body data-level='short'>{body}"
-                 f"<script>{PLAN_JS}</script></body></html>")
+                 f"<style>{rv.CSS}{DAG_CSS}{ARCH_CSS}{EXTRA_CSS}</style></head><body data-level='short'>{body}"
+                 f"<script>{PLAN_JS}{ARCH_JS}</script></body></html>")
     print("wrote", rv.write("plan.html", html_page))
     for fkey, states in flows.items():
         for skey, rows in states.items():
             print(fkey, skey, metrics(rows))
+    print("architecture", am)
 
 
 if __name__ == "__main__":

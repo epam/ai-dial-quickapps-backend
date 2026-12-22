@@ -64,6 +64,44 @@ Columns by dependency depth, edges are "depends on" with transitive edges remove
 next to its first dependant, orange = the PR gets smaller, red struck = the PR disappears. One graph per
 alternative, one short sentence under each saying what changes. Done PRs are not drawn.
 
+## Architecture before and after
+
+Answers "how does the structure change": which classes there are, who talks to whom, and which links go around the layers.
+Components sit in rows (layers: consumers, path layer, path primitives, file service, storage, the server) and **keep the
+same x/y in every picture**, so the reader compares by position. Calls go down. One picture per state: before, after (shown
+first, stacked), then each intermediate state.
+
+| Element | Meaning |
+|---|---|
+| green box | exists in this state but not today |
+| red dashed box | exists in this state, gone at the end |
+| orange dashed box | a duty nobody owns (a gap) |
+| grey line | a normal call to the next layer |
+| amber line | the caller answers a path question itself (reads the request's project, classifies a URL) |
+| red line | the caller goes around the layers to the Core client |
+| blue line | the caller asks the new layer |
+| orange dashed line | the design does not say whether the link stays |
+
+Rules: draw edges behind boxes (a red edge visibly passes the layers it skips); spread edge ends over the box width, ordered
+by the other end, so the lines fan out instead of meeting in a point; hovering a box dims everything not linked to it; every
+box and link has a tooltip (file paths, the PR or sentence it rests on). A table under the pictures gives the numbers per
+state, computed from the same data (readers of the shared context, consumers that decide themselves, bypass consumers,
+classes in a layer, undecided links); better than today is green, worse orange. "Today" links come from a scan of the code;
+later states are authored, and the page says so. The knowledge map (file x concern, dots per state) was tried first and
+dropped: readers could not tell what the dots meant. Prefer this view.
+
+**Flow badges.** A small letter above a box (R, W: the flows of the same state that touch it) says which flow shows that box. A box without a
+badge is on no flow; say so. The state keys of the flow tabs and of the pictures are mapped once (`FLOW_STATE`), and the build checks that
+every call of every flow is a link of the picture of the same state.
+
+## Alternatives in plain words
+
+When the page compares ways of doing the work, each alternative is a card with: the idea in one sentence; the steps in order,
+each in words (the PR codes in brackets); "after the big step" with numbers; **buys early** (green edge); **costs** (orange edge).
+A glossary above explains every code and series. Below the cards, a scoreboard of the midpoint of each alternative (rows = the
+measures, columns = today / midpoint A / midpoint B / end; better than today green, worse orange). PR graph nodes show the plain
+title in bold and the code small and grey, so the graph can be read without the glossary.
+
 ## Files touched
 
 A table: what (symbol or literal pattern) x number of files in the code x number in the tests; each

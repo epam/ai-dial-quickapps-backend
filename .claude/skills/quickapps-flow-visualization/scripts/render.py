@@ -535,3 +535,12 @@ def write(name: str, content: str) -> Path:
     target = OUT / name
     target.write_text(content, encoding="utf-8")
     return target
+
+
+def page_shell(title: str, body: str, extra_css: str = "") -> str:
+    """A plain page (no tabs, no detail switch) with the shared stylesheet; ``extra_css`` is appended."""
+    return (
+        f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        f'<meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)}</title>'
+        f"<style>{CSS}{extra_css}</style></head><body><h1>{html.escape(title)}</h1>{body}</body></html>"
+    )
