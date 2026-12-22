@@ -4,6 +4,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from aidial_client.types.deployment import Features
 from aidial_sdk.chat_completion import Message, Role
 from aidial_sdk.chat_completion.request import Attachment as SdkAttachment
 from aidial_sdk.chat_completion.request import CustomContent, FunctionCall, ToolCall
@@ -19,6 +20,7 @@ from quickapp.config.dial_deployment import (
     StaticFunctionSpec,
     StaticFunctionTool,
 )
+from quickapp.config.prompt import CustomSystemPromptConfig
 from quickapp.config.tools.base import (
     ConfigurableSchemaSimpleType,
     JsonTypeEnum,
@@ -364,6 +366,7 @@ def _make_tool_config(
     configuration_param_names: set[str] | None = None,
     conversation_mode: ConversationMode | None = None,
     propagate_annotations_to_choice: bool | None = None,
+    features: Features | None = None,
 ) -> DialDeploymentTool:
     """Build a real DialDeploymentTool for _pre_process_params tests."""
     deployment = DialDeploymentToolConfig(
@@ -372,6 +375,7 @@ def _make_tool_config(
     )
     if configuration_param_names:
         deployment._configuration_param_names = configuration_param_names
+    deployment._features = features
     return DialDeploymentTool(
         deployment=deployment,
         conversation_mode=conversation_mode,
@@ -483,6 +487,34 @@ async def test_pre_process_params_standard_params_stay_flat():
     assert result["custom_fields"]["configuration"]["size"] == "1024x1024"
 
 
+@pytest.mark.asyncio
+async def test_pre_process_params_drops_parameters_the_deployment_does_not_support():
+    """Configured and model-passed values alike are filtered by the target's features."""
+    tool_config = _make_tool_config(
+        parameters=DialDeploymentToolParameters(temperature=0.2, seed=7),
+        features=Features(temperature=False, reasoning_efforts=["low"]),
+    )
+    tool = _build_tool_with_config(tool_config)
+
+    result = await tool._pre_process_params(query="draw", reasoning_effort="high")
+
+    assert "temperature" not in result
+    assert "reasoning_effort" not in result
+    assert result["seed"] == 7
+    # The drop runs on the locally built payload; the shared tool config is untouched.
+    assert tool_config.deployment.parameters.temperature == 0.2
+
+
+@pytest.mark.asyncio
+async def test_pre_process_params_sends_parameters_unchanged_without_features():
+    tool_config = _make_tool_config(parameters=DialDeploymentToolParameters(temperature=0.2))
+    tool = _build_tool_with_config(tool_config)
+
+    result = await tool._pre_process_params(query="draw")
+
+    assert result["temperature"] == 0.2
+
+
 # ---------------------------------------------------------------------------
 # _extract_tool_history: empty content with state
 # ---------------------------------------------------------------------------
@@ -544,6 +576,29 @@ def _make_mock_completion_service() -> Any:
         content="ok", content_type="text/plain"
     )
     return svc
+
+
+@pytest.mark.asyncio
+async def test_system_prompt_content_passed_to_service():
+    svc = _make_mock_completion_service()
+    tool = _build_tool_with_propagation(messages=[], dial_completion_service=svc)
+    tool.tool_config.system_prompt = CustomSystemPromptConfig(content="Be brief", variables={})
+
+    await tool._run_in_stage_async(stage_wrapper=None, query="hello")
+
+    _, kwargs = svc.complete_request_async.call_args
+    assert kwargs["system_prompt"] == "Be brief"
+
+
+@pytest.mark.asyncio
+async def test_no_system_prompt_passes_none_to_service():
+    svc = _make_mock_completion_service()
+    tool = _build_tool_with_propagation(messages=[], dial_completion_service=svc)
+
+    await tool._run_in_stage_async(stage_wrapper=None, query="hello")
+
+    _, kwargs = svc.complete_request_async.call_args
+    assert kwargs["system_prompt"] is None
 
 
 @pytest.mark.asyncio
@@ -957,3 +1012,247 @@ async def test_pre_process_params_llm_kwargs_do_not_replace_static_tools():
     assert result["tools"] == [
         {"type": "static_function", "static_function": {"name": "web_search"}}
     ]
+
+
+@pytest.mark.asyncio
+async def test_extract_preserves_response_form_value():
+    """TOOL message with custom_content.form_value → AssistantMessageParam carries form_value."""
+    messages: list[Message] = [
+        Message(role=Role.USER, content=StrictStr("Hello")),
+        _make_assistant_with_tool_calls(
+            [
+                _make_tool_call("tc1", "my_tool", "continue"),
+            ]
+        ),
+        _make_tool_result(
+            "tc1",
+            "partial result",
+            custom_content=CustomContent.model_validate(
+                {"state": {"k": 1}, "form_value": {"field": "val"}}
+            ),
+        ),
+    ]
+
+    tool = _build_tool(messages)
+    history = await tool._extract_tool_history("my_tool")
+
+    assert len(history) == 2
+    cc = history[1]["custom_content"]
+    assert cc["form_value"] == {"field": "val"}
+    assert cc["state"] == {"k": 1}
+
+
+def _history_with_form_schema(tool_name="test_tool", tool_call_id="tc-1", schema=None):
+    """assistant(tool_call) + tool(result with form_schema) pair."""
+    assistant = Message.model_validate(
+        {
+            "role": "assistant",
+            "content": "calling",
+            "tool_calls": [
+                {
+                    "id": tool_call_id,
+                    "type": "function",
+                    "function": {"name": tool_name, "arguments": "{}"},
+                }
+            ],
+        }
+    )
+    tool_msg = Message.model_validate(
+        {
+            "role": "tool",
+            "tool_call_id": tool_call_id,
+            "content": "result",
+            "custom_content": {"form_schema": schema or {"type": "object"}},
+        }
+    )
+    return [assistant, tool_msg]
+
+
+def _user_msg_with_form_value(form_value) -> Message:
+    return Message.model_validate(
+        {"role": "user", "content": "submitted", "custom_content": {"form_value": form_value}}
+    )
+
+
+class TestFormValueForThisTool:
+    def test_returns_form_value_when_this_tool_is_form_source(self):
+        messages = [*_history_with_form_schema(), _user_msg_with_form_value({"a": 1})]
+        tool = _build_tool_with_propagation(messages, conversation_mode=None)
+
+        assert tool._form_value_for_this_tool(tool.tool_config) == {"a": 1}
+
+    def test_returns_form_value_even_when_resumable(self):
+        messages = [*_history_with_form_schema(), _user_msg_with_form_value({"a": 1})]
+        tool = _build_tool_with_propagation(messages)
+
+        assert tool._form_value_for_this_tool(tool.tool_config) == {"a": 1}
+
+    def test_none_when_form_source_is_another_tool(self):
+        messages = [
+            *_history_with_form_schema(tool_name="other_tool"),
+            _user_msg_with_form_value({"a": 1}),
+        ]
+        tool = _build_tool_with_propagation(messages)
+
+        assert tool._form_value_for_this_tool(tool.tool_config) is None
+
+    def test_none_when_no_form_schema_in_history(self):
+        messages = [_user_msg_with_form_value({"a": 1})]
+        tool = _build_tool_with_propagation(messages)
+
+        assert tool._form_value_for_this_tool(tool.tool_config) is None
+
+    def test_none_when_user_message_has_no_form_value(self):
+        messages = [*_history_with_form_schema(), Message(role=Role.USER, content="hi")]
+        tool = _build_tool_with_propagation(messages)
+
+        assert tool._form_value_for_this_tool(tool.tool_config) is None
+
+    def test_uses_first_form_schema_tool_call_in_turn(self):
+        # orchestrator sends only the FIRST form of a turn to the client (SDK: one per
+        # choice), so the form the user fills is the first one — not the last
+        messages = [
+            *_history_with_form_schema(tool_name="test_tool", tool_call_id="tc-1"),
+            *_history_with_form_schema(tool_name="other_tool", tool_call_id="tc-2"),
+            _user_msg_with_form_value({"a": 1}),
+        ]
+        tool = _build_tool_with_propagation(messages)
+
+        assert tool._form_value_for_this_tool(tool.tool_config) == {"a": 1}
+
+    def test_no_form_value_when_first_form_in_turn_is_other_tool(self):
+        messages = [
+            *_history_with_form_schema(tool_name="other_tool", tool_call_id="tc-1"),
+            *_history_with_form_schema(tool_name="test_tool", tool_call_id="tc-2"),
+            _user_msg_with_form_value({"a": 1}),
+        ]
+        tool = _build_tool_with_propagation(messages)
+
+        assert tool._form_value_for_this_tool(tool.tool_config) is None
+
+
+class TestFormValueSentOncePerRequest:
+    def test_second_call_in_same_request_gets_no_form_value(self):
+        """form_value is forwarded to at most one call of the source tool per request."""
+        messages = [*_history_with_form_schema(), _user_msg_with_form_value({"a": 1})]
+        tool = _build_tool_with_propagation(messages)
+
+        first = tool._form_value_for_this_tool(tool.tool_config)
+        second = tool._form_value_for_this_tool(tool.tool_config)
+
+        assert first == {"a": 1}
+        assert second is None
+
+    def test_no_form_value_in_user_message_does_not_set_flag(self):
+        messages = [*_history_with_form_schema(), Message(role=Role.USER, content="hi")]
+        tool = _build_tool_with_propagation(messages)
+
+        assert tool._form_value_for_this_tool(tool.tool_config) is None
+        # flag not set → a later call with form_value would still get it
+        assert tool._form_value_for_this_tool(tool.tool_config) is None
+
+
+class TestFormValueSourceCutoff:
+    def test_source_resolved_before_current_request_tool_results(self):
+        """tool_C returned a new form_schema earlier in THIS request; the user submitted
+        tool_B's form. tool_B must still be recognized as the source (cutoff = last user
+        message with form_value, not len(messages))."""
+        messages = [
+            *_history_with_form_schema(tool_name="test_tool", tool_call_id="tc-1"),
+            _user_msg_with_form_value({"a": 1}),
+            # same-request iteration: orchestrator called another tool which returned a form
+            *_history_with_form_schema(tool_name="other_tool", tool_call_id="tc-2"),
+        ]
+        tool = _build_tool_with_propagation(messages)
+
+        assert tool._form_value_for_this_tool(tool.tool_config) == {"a": 1}
+
+
+class TestFormValueFromWorkingMessages:
+    def test_reads_form_value_from_messages_mixin_not_raw(self):
+        """After dropping request_messages, form_value is read from the working message
+        list (messages_mixin.messages) — last USER with form_value is not None."""
+        messages = [
+            *_history_with_form_schema(),
+            Message.model_validate(
+                {"role": "user", "content": "no value", "custom_content": {"state": {"k": 1}}}
+            ),
+            _user_msg_with_form_value({"a": 1}),
+        ]
+        tool = _build_tool_with_propagation(messages)
+
+        assert tool._form_value_for_this_tool(tool.tool_config) == {"a": 1}
+
+    def test_trailing_user_without_form_value_means_no_current_value(self):
+        """Last USER message has no form_value → nothing to forward (current value only)."""
+        messages = [
+            *_history_with_form_schema(),
+            _user_msg_with_form_value({"a": 1}),
+            Message.model_validate(
+                {"role": "user", "content": "later", "custom_content": {"state": {"k": 1}}}
+            ),
+        ]
+        tool = _build_tool_with_propagation(messages)
+
+        assert tool._form_value_for_this_tool(tool.tool_config) is None
+
+
+class TestFormValueFromCurrentMessageOnly:
+    def test_resumable_source_still_gets_form_value(self):
+        """Current form_value is forwarded to the final request message even when the
+        tool is resumable (reconstructed history has no current tool call)."""
+        messages = [*_history_with_form_schema(), _user_msg_with_form_value({"a": 1})]
+        tool = _build_tool_with_propagation(
+            messages, conversation_mode=ConversationMode(resumable=True)
+        )
+
+        assert tool._form_value_for_this_tool(tool.tool_config) == {"a": 1}
+
+    def test_no_form_value_when_last_user_message_lacks_it(self):
+        messages = [
+            *_history_with_form_schema(),
+            _user_msg_with_form_value({"a": 1}),
+            Message(role=Role.USER, content="later, no value"),
+        ]
+        tool = _build_tool_with_propagation(messages)
+
+        assert tool._form_value_for_this_tool(tool.tool_config) is None
+
+
+def _make_proxied_tool_call(
+    tool_call_id: str, name: str, query: str, session_id: str | None = None
+) -> ToolCall:
+    inner: dict[str, Any] = {"query": query}
+    if session_id is not None:
+        inner["session_id"] = session_id
+    return ToolCall(
+        id=tool_call_id,
+        type="function",
+        function=FunctionCall(
+            name="internal_execute_deferred_tool",
+            arguments=json.dumps({"name": name, "arguments": inner}),
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_extract_finds_calls_made_through_the_deferred_tool_proxy():
+    """A proxied first call (anchor) and follow-up (session_id nested in the arguments) form one session."""
+    messages: list[Message] = [
+        Message(role=Role.USER, content=StrictStr("Start")),
+        _make_assistant_with_tool_calls([_make_proxied_tool_call("tc1", "my_tool", "step 1")]),
+        _make_tool_result("tc1", "answer 1"),
+        _make_assistant_with_tool_calls(
+            [
+                _make_proxied_tool_call("tc2", "my_tool", "step 2", session_id="tc1"),
+                _make_proxied_tool_call("tc3", "other_tool", "unrelated"),
+            ]
+        ),
+        _make_tool_result("tc2", "answer 2"),
+        _make_tool_result("tc3", "other"),
+    ]
+
+    tool = _build_tool(messages)
+    history = await tool._extract_tool_history("my_tool", session_id="tc1")
+
+    assert [m["content"] for m in history] == ["step 1", "answer 1", "step 2", "answer 2"]

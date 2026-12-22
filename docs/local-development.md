@@ -101,15 +101,14 @@ Navigation: [Documentation hub](./README.md) · [Configuration / env vars](../CO
 
       | URL                                     | What it is                                                              |
       |-----------------------------------------|-------------------------------------------------------------------------|
-      | http://localhost:3010                   | DIAL Chat (legacy 0.x), which ships the Quick Apps 2.0 editor built in   |
-      | http://localhost:3012                   | DIAL Chat (current), which embeds the editor below as an iframe          |
+      | http://localhost:3012                   | DIAL Chat, which embeds the editor below as an iframe                    |
       | http://localhost:4600                   | Quick Apps 2.0 settings editor ([ai-dial-quickapps-frontend](https://github.com/epam/ai-dial-quickapps-frontend)) |
       | http://localhost:8090                   | DIAL Core                                                               |
       | https://keycloak.localtest.me:8443      | Keycloak (dev users: `admin-dev`/`admin-dev`, `user-dev`/`user-dev`)     |
 
     - Notes on authoring a Quick App through the UI:
         - Set `DEFAULT_ORCHESTRATOR_DEPLOYMENT_ID` in your `.env` to a tool-calling deployment. The
-          backend puts it as the `default` on `orchestrator.deployment` in the generated schema, and
+          backend puts it as the `default` on `orchestrator.deployments` in the generated schema, and
           docker compose passes the same value to the editor as `DEFAULT_DEPLOYMENT` (the editor
           does not read the schema default). Without it the editor pre-selects `gpt-4o`, which the
           local DIAL Core does not mark as tool-capable, so the form fails validation with

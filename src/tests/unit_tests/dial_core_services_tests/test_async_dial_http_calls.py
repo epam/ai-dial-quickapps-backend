@@ -8,9 +8,8 @@ pytest-httpx so no running DIAL server is required.
 Coverage:
   - ToolConfigCoreService: deployments.get, application.get,
     deployments.get_configuration_schema, toolset.get
-  - DialDownloader: files.get_metadata, files.download
-  - DialFileService:  resource_permissions.grant
-  - AttachmentService: bucket.get_raw, files.upload
+  - DialFileService:  files.get_metadata, files.download, resource_permissions.grant
+  - AttachmentService: bucket.get_raw, files.upload; v2 PUT in a project
   - _PricingService:  model.get
 """
 
@@ -24,14 +23,18 @@ from injector import ProviderOf
 from pydantic import SecretStr
 
 from quickapp.common.dial_settings import DialSettings
+from quickapp.common.project_context import ProjectContext
 from quickapp.common.state_holder import StateHolder
 from quickapp.dial_core_services.attachment_service import AttachmentService
-from quickapp.dial_core_services.dial_downloader import DialDownloader
 from quickapp.dial_core_services.dial_file_service import DialFileService
 from quickapp.dial_core_services.exceptions import (
     ToolsetForbiddenException,
     ToolsetNotFoundException,
 )
+from quickapp.dial_core_services.project_files import ProjectFilesClient
+from quickapp.dial_core_services.storage._routed_file_storage import RoutedFileStorage
+from quickapp.dial_core_services.storage._v1_file_storage import V1FileStorage
+from quickapp.dial_core_services.storage.project_file_storage import ProjectFileStorage
 from quickapp.dial_core_services.tool_config_service import ToolConfigCoreService
 from quickapp.shared.config_resolvers.file_loading_size_limit_resolver import (
     FileLoadingSizeLimitResolver,
@@ -273,12 +276,12 @@ class TestToolConfigServiceHttpCalls:
 
 
 # ---------------------------------------------------------------------------
-# DialDownloader / DialFileService – AsyncDial HTTP calls
+# DialFileService – AsyncDial HTTP calls
 # ---------------------------------------------------------------------------
 
 
 class TestDialFileServiceHttpCalls:
-    """Verify the HTTP requests made by DialDownloader / DialFileService via AsyncDial."""
+    """Verify the HTTP requests made by DialFileService via AsyncDial."""
 
     @pytest.mark.asyncio
     async def test_download_file_calls_metadata_then_download(self, httpx_mock):
@@ -293,11 +296,13 @@ class TestDialFileServiceHttpCalls:
             content=b"hello world",
         )
 
-        downloader = DialDownloader(
-            dial_client=_dial_client(),
-            size_limit_resolver=_file_loading_size_limit_resolver(),
+        client = _dial_client()
+        service = DialFileService(
+            dial_client=client,
+            storage=V1FileStorage(client, _file_loading_size_limit_resolver()),
+            state_holder=StateHolder(),
         )
-        data, metadata = await downloader.fetch("files/my-bucket/test.txt")
+        data, metadata = await service.download_file("files/my-bucket/test.txt")
 
         assert data == b"hello world"
         assert metadata is not None
@@ -314,12 +319,14 @@ class TestDialFileServiceHttpCalls:
             json={**large_metadata, "name": "large.bin", "url": "files/my-bucket/large.bin"},
         )
 
-        downloader = DialDownloader(
-            dial_client=_dial_client(),
-            size_limit_resolver=_file_loading_size_limit_resolver(),
+        client = _dial_client()
+        service = DialFileService(
+            dial_client=client,
+            storage=V1FileStorage(client, _file_loading_size_limit_resolver()),
+            state_holder=StateHolder(),
         )
         with pytest.raises(ValueError, match="exceeds the limit"):
-            await downloader.fetch("files/my-bucket/large.bin")
+            await service.download_file("files/my-bucket/large.bin")
 
         requests = httpx_mock.get_requests()
         assert len(requests) == 1, "download must NOT be called when metadata rejects the file"
@@ -333,10 +340,11 @@ class TestDialFileServiceHttpCalls:
             status_code=200,
         )
 
+        client = _dial_client()
         svc = DialFileService(
-            dial_client=_dial_client(),
+            dial_client=client,
+            storage=V1FileStorage(client, _file_loading_size_limit_resolver()),
             state_holder=StateHolder(),
-            size_limit_resolver=_file_loading_size_limit_resolver(),
         )
         await svc.grant_permissions_to_files(
             ["files/my-bucket/a.txt", "files/my-bucket/b.txt"],
@@ -364,7 +372,9 @@ class TestAttachmentServiceHttpCalls:
     """Verify the HTTP requests made by AttachmentService via AsyncDial."""
 
     @pytest.mark.asyncio
-    async def test_upload_attachment_calls_bucket_then_files_upload(self, httpx_mock):
+    async def test_upload_output_attachment_outside_project_calls_bucket_then_files_upload(
+        self, httpx_mock
+    ):
         import base64
 
         from aidial_sdk.chat_completion import Attachment
@@ -387,8 +397,14 @@ class TestAttachmentServiceHttpCalls:
             type="text/plain",
         )
 
-        svc = AttachmentService(dial_client=_dial_client())
-        result = await svc.upload_attachment_to_core(attachment)
+        client = _dial_client()
+        file_service = DialFileService(
+            dial_client=client,
+            storage=V1FileStorage(client, _file_loading_size_limit_resolver()),
+            state_holder=StateHolder(),
+        )
+        svc = AttachmentService(dial_client=client, file_service=file_service, project=None)
+        result = await svc.upload_output_attachment(attachment)
 
         assert result.url == "files/my-bucket/test.txt"
         assert result.data is None
@@ -408,11 +424,50 @@ class TestAttachmentServiceHttpCalls:
             type="text/plain",
         )
 
-        svc = AttachmentService(dial_client=_dial_client())
-        result = await svc.upload_attachment_to_core(attachment)
+        svc = AttachmentService(
+            dial_client=_dial_client(), file_service=MagicMock(spec=DialFileService), project=None
+        )
+        result = await svc.upload_output_attachment(attachment)
 
         assert result.url == "https://already-exists.com/file"
         assert httpx_mock.get_requests() == []
+
+    @pytest.mark.asyncio
+    async def test_upload_output_attachment_in_project_puts_to_v2_artifacts(self, httpx_mock):
+        import base64
+
+        from aidial_sdk.chat_completion import Attachment
+
+        httpx_mock.add_response(
+            method="PUT",
+            url=f"{BASE_URL}/v2/projects/my-bucket/My%20Project/files/artifacts/chart%201.png",
+            status_code=200,
+        )
+        client = _dial_client()
+        project = ProjectContext(url="projects/my-bucket/My Project")
+        size_limit_resolver = _file_loading_size_limit_resolver()
+        storage = RoutedFileStorage(
+            V1FileStorage(client, size_limit_resolver),
+            ProjectFileStorage(ProjectFilesClient(client), size_limit_resolver, project),
+            project,
+        )
+        file_service = DialFileService(
+            dial_client=client, storage=storage, state_holder=StateHolder()
+        )
+        svc = AttachmentService(dial_client=client, file_service=file_service, project=project)
+
+        result = await svc.upload_output_attachment(
+            Attachment(
+                title="chart 1.png", data=base64.b64encode(b"png").decode(), type="image/png"
+            )
+        )
+
+        assert result.url == "projects/my-bucket/My%20Project/files/artifacts/chart%201.png"
+        requests = httpx_mock.get_requests()
+        assert len(requests) == 1
+        assert requests[0].method == "PUT"
+        assert "If-Match" not in requests[0].headers
+        assert "If-None-Match" not in requests[0].headers
 
 
 # ---------------------------------------------------------------------------

@@ -9,15 +9,16 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
-  security-events: write
+  contents: read # checkout
+  security-events: write # Trivy SARIF upload
 
 jobs:
   run_tests:
-    uses: epam/ai-dial-ci/.github/workflows/python_docker_pr.yml@4.13.1
+    uses: epam/ai-dial-ci/.github/workflows/python_docker_pr.yml@6.0.1
     secrets: inherit
     with:
       python-version: "3.13"
       poetry-version: "2.3.2"
       trivy-severity: "CRITICAL,HIGH,MEDIUM,LOW"
       trivy-severity-for-sarif: "CRITICAL,HIGH,MEDIUM,LOW"
+      platforms: "linux/amd64,linux/arm64"

@@ -8,13 +8,18 @@ from fastapi_injector import InjectorMiddleware, RequestScopeOptions, attach_inj
 from injector import Binder, Injector, Module, ProviderOf
 
 from quickapp.common import ToolCallResult
-from quickapp.config.application import ApplicationConfig, OrchestratorConfig
-from quickapp.config.dial_deployment import DialDeploymentConfig, DialDeploymentParameters
+from quickapp.config.application import (
+    ApplicationConfig,
+    OrchestratorConfig,
+    OrchestratorDeploymentConfig,
+)
+from quickapp.config.dial_deployment import DialDeploymentParameters
 from quickapp.config.prompt import CustomSystemPromptConfig
 from quickapp.config.tools.base import AttachmentConfig
 from quickapp.config.toolsets.toolset import ToolSet
 from quickapp.dial_core_services.deployment_names_service import DeploymentNamesCoreService
-from quickapp.shared.user_access import ToolAccessFilter
+from quickapp.dial_core_services.dial_prompt_loader import DialPromptLoader
+from quickapp.shared.user_access import DeploymentAccess, ToolAccessFilter
 from quickapp.skills import ResolvedSkill, SkillFileReader
 from quickapp.skills.skill_metadata import SkillMetadata
 
@@ -79,10 +84,13 @@ def create_request_body(message_content: str) -> dict[str, str]:
 def create_app_configuration(toolsets: list[ToolSet]) -> ApplicationConfig:
     return ApplicationConfig(
         orchestrator=OrchestratorConfig(
-            deployment=DialDeploymentConfig(
-                deployment_id="gpt-4o-mini-2024-07-18",
-                parameters=DialDeploymentParameters(),
-            ),
+            deployments=[
+                OrchestratorDeploymentConfig(
+                    deployment_id="gpt-4o-mini-2024-07-18",
+                    default=True,
+                    parameters=DialDeploymentParameters(),
+                )
+            ],
             system_prompt=CustomSystemPromptConfig(
                 type="custom", content="test", variables={"test": "test"}
             ),
@@ -108,6 +116,12 @@ def make_deployment_names_service(names: list[str] | Exception) -> MagicMock:
     return service
 
 
+def make_prompt_loader(content: str | None = None, error: Exception | None = None) -> MagicMock:
+    loader = MagicMock(spec=DialPromptLoader)
+    loader.load = AsyncMock(return_value=content, side_effect=error)
+    return loader
+
+
 def make_access_filter(
     app_config: ApplicationConfig | None = None,
     deployment_names_service: MagicMock | None = None,
@@ -115,7 +129,9 @@ def make_access_filter(
     """Real `ToolAccessFilter`; inert unless ``app_config`` enables ``features.tool_access_filter``."""
     return ToolAccessFilter(
         app_config=app_config or create_app_configuration([]),
-        deployment_names_service=deployment_names_service or make_deployment_names_service([]),
+        deployment_access=DeploymentAccess(
+            deployment_names_service or make_deployment_names_service([])
+        ),
     )
 
 
@@ -152,3 +168,24 @@ def make_resolved_skill(
         files=files,
         reader=reader,
     )
+
+
+def make_tool_double(name: str, result: ToolCallResult) -> MagicMock:
+    """A `StagedBaseTool` stand-in for `ToolExecutor` tests: `arun` records its kwargs and returns `result`."""
+    tool = MagicMock()
+    tool_config = MagicMock()
+    open_ai_tool = MagicMock()
+    function = MagicMock()
+    function.name = name
+    open_ai_tool.function = function
+    tool_config.open_ai_tool = open_ai_tool
+    tool._tool_config = tool_config
+    tool.openai_function_name = MagicMock(return_value=name)
+    tool.build_argument_stream_presentation = MagicMock(return_value=None)
+
+    async def _arun(*, tool_call_id, **_kwargs):
+        result.tool_call_id = tool_call_id
+        return result
+
+    tool.arun = AsyncMock(side_effect=_arun)
+    return tool

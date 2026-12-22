@@ -12,7 +12,6 @@ from quickapp.core.agent import AssistantInvoker
 from quickapp.core.agent._chat_completion_config_builder import _ChatCompletionConfigBuilder
 from quickapp.core.agent._prompt_cache_breakpoints import _PromptCacheBreakpoints
 from quickapp.core.agent._tool_choice_holder import _ToolChoiceHolder
-from quickapp.core.agent.lazy_loaded_tools_holder import LazyLoadedToolsHolder
 from quickapp.core.agent.orchestrator_capabilities import OrchestratorCapabilities
 
 
@@ -38,36 +37,25 @@ class DummyDeployment:
         self.deployment_id = "test-model"
 
 
-class DummyOrchestrator:
-    def __init__(self):
-        self.deployment = DummyDeployment()
-
-
-class DummyConfig:
-    def __init__(self):
-        self.orchestrator = DummyOrchestrator()
-
-
 mock_filter = Mock()
 mock_filter.transform.side_effect = lambda messages: messages
 
 
 def _make_config_builder(
     *,
-    config: DummyConfig | None = None,
+    orchestrator_deployment: DummyDeployment | None = None,
     tools: list | None = None,
     forwarded_headers=None,
     response_format=None,
     tool_choice=None,
 ) -> _ChatCompletionConfigBuilder:
     return _ChatCompletionConfigBuilder(
-        config=config or DummyConfig(),
+        orchestrator_deployment=orchestrator_deployment or DummyDeployment(),
         tools=tools or [{"name": "t1"}],
         response_format=response_format,
         tool_choice_holder=_ToolChoiceHolder(tool_choice=tool_choice),
         pre_invocation_transformers=[mock_filter],
         forwarded_headers=forwarded_headers,
-        lazy_loaded_tools_holder=LazyLoadedToolsHolder(),
         capabilities=OrchestratorCapabilities(
             deployment=SimpleNamespace(  # type: ignore[arg-type]
                 id="test-model", features=SimpleNamespace(reasoning_efforts=[], cache=None)

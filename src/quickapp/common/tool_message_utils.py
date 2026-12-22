@@ -1,5 +1,7 @@
 from aidial_sdk.chat_completion.request import Message, Role
 
+from quickapp.common.proxy_tool_call import effective_tool_call
+
 
 def after_first_user_idx(messages: list[Message]) -> int:
     """Return the index immediately after the first USER message, or len(messages) if none."""
@@ -26,6 +28,6 @@ def tool_function_name_for_tool_message(messages: list[Message], index: int) -> 
             continue
         for tc in prev.tool_calls:
             if tc.id == tool_call_id and tc.function is not None:
-                return tc.function.name
+                return effective_tool_call(tc.function.name, tc.function.arguments)[0]
 
     return None

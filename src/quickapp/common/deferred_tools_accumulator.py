@@ -1,11 +1,15 @@
+from quickapp.common.deferred_tool_types import DeferredToolCatalogEntry, DeferredToolsetSummary
 from quickapp.common.localized_string import resolve_localized
 from quickapp.common.staged_base_tool import StagedBaseTool
 from quickapp.config.tool_discovery import ToolDiscoveryConfig
 from quickapp.config.tools.base import (
     BaseOpenAITool,
+    OpenAiToolConfig,
     OpenAiToolConfigDict,
     remove_const_schema_params,
+    to_llm_tool_dict,
 )
+from quickapp.config.tools.deployment import DialDeploymentTool, append_default_deployment_params
 from quickapp.config.toolsets.base import BaseToolSet
 
 
@@ -17,9 +21,9 @@ class DeferredToolsAccumulator:
     """
 
     def __init__(self) -> None:
-        self._catalog: list[dict[str, str]] = []
+        self._catalog: list[DeferredToolCatalogEntry] = []
         self._definitions: dict[str, OpenAiToolConfigDict] = {}
-        self._toolset_summaries: list[dict[str, str | int | None]] = []
+        self._toolset_summaries: list[DeferredToolsetSummary] = []
         self._registered: set[tuple[str, tuple[str, ...]]] = set()
 
     def register_deferred_tools(self, toolset: BaseToolSet, tools: list[StagedBaseTool]) -> None:
@@ -29,11 +33,12 @@ class DeferredToolsAccumulator:
             if isinstance(t.tool_config, BaseOpenAITool)
             and (name := t.tool_config.open_ai_tool.function.name)
         ]
+        toolset_name = resolve_localized(toolset.name)
         # Providers that call this are unscoped and re-run several times per request, so
         # registration must be idempotent. Toolset names may collide, so the key also
         # includes the tool names.
         registration_key = (
-            resolve_localized(toolset.name),
+            toolset_name,
             tuple(sorted(name for _, _, name in entries)),
         )
         if registration_key in self._registered:
@@ -43,6 +48,7 @@ class DeferredToolsAccumulator:
             {
                 "name": name,
                 "description": tool_config.open_ai_tool.function.description or "",
+                "toolset": toolset_name,
             }
             for _, tool_config, name in entries
         )
@@ -50,15 +56,15 @@ class DeferredToolsAccumulator:
             {
                 # Apply the same transform pipeline as the eager path (AgentModule.provide_openai_tools)
                 # so a discovered tool's schema matches what it would have looked like loaded eagerly.
-                name: tool.enrich_openai_tool_schema(
-                    remove_const_schema_params(tool_config.open_ai_tool)
-                ).model_dump(mode="json", exclude_none=True)
+                name: to_llm_tool_dict(
+                    tool.enrich_openai_tool_schema(self._prepare_schema(tool_config))
+                )
                 for tool, tool_config, name in entries
             }
         )
         self._toolset_summaries.append(
             {
-                "name": resolve_localized(toolset.name),
+                "name": toolset_name,
                 "description": (
                     resolve_localized(toolset.description) if toolset.description else None
                 ),
@@ -66,18 +72,25 @@ class DeferredToolsAccumulator:
             }
         )
 
+    @staticmethod
+    def _prepare_schema(tool_config: BaseOpenAITool) -> OpenAiToolConfig:
+        open_ai_tool = remove_const_schema_params(tool_config.open_ai_tool)
+        if isinstance(tool_config, DialDeploymentTool):
+            open_ai_tool = append_default_deployment_params(open_ai_tool)
+        return open_ai_tool
+
     @property
     def deferred_names(self) -> frozenset[str]:
         return frozenset(self._definitions.keys())
 
     # Sorted: toolsets may register in parallel, in completion order.
     @property
-    def catalog(self) -> list[dict[str, str]]:
+    def catalog(self) -> list[DeferredToolCatalogEntry]:
         return sorted(self._catalog, key=lambda e: e["name"])
 
     @property
-    def toolset_summaries(self) -> list[dict[str, str | int | None]]:
-        return sorted(self._toolset_summaries, key=lambda e: str(e["name"]))
+    def toolset_summaries(self) -> list[DeferredToolsetSummary]:
+        return sorted(self._toolset_summaries, key=lambda e: e["name"])
 
     def get_definition(self, name: str) -> OpenAiToolConfigDict | None:
         return self._definitions.get(name)

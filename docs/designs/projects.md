@@ -17,8 +17,7 @@
   - doesn't see the project instructions or context files;
   - keeps its files in its own appdata, so chats in one project share nothing;
   - writes tool outputs to appdata, so Chat's project **Outputs** section (`artifacts/`) stays empty.
-- Project files are a Core v2 resource (`projects/…`). `DialFileService` and aidial-client only speak the v1 `files/…`
-  API.
+- Project files are a Core v2 resource (`projects/…`). aidial-client only speaks the v1 `files/…` API.
 - Without a grant, a file tool reports Core's 403 as an invalid parameter (`_DialFileTool._check_permission_denied` in
   `dial_files_tooling/_base_file_tool.py`, worded "try to call the tool again" by `common/staged_base_tool.py`), so the
   agent retries other paths for 30+ steps before it gives up.
@@ -28,7 +27,7 @@
 - `x-project-id` is the only link to the project. No app-config switch is needed.
 - In a project the agent sees the project instructions and the list of context files, and works in the project's
   `artifacts/` folder. The ten file tools and `web_fetch` keep their interfaces.
-- The agent can't modify `PROJECT.md`, `context/` or `conversations/`.
+- The agent can't modify `PROJECT.md`, `context/` or `conversations/`, and reads only `context/` and `artifacts/`.
 - Files that tools produce for the user land in `artifacts/` and show up in Chat's Outputs.
 - No access to the project → the turn fails within one call, with a message that names the fix.
 - Without the header, or with `ENABLE_PREVIEW_FEATURES=false`, behaviour is unchanged, except for the changes listed
@@ -41,9 +40,10 @@
 ### UC-1: Instructions and context in a project chat
 
 **Trigger:** The user chats with a QuickApp inside a project that has instructions and `tickets.csv` in its context.
-**Behavior:** QuickApps reads `PROJECT.md` and lists `context/`, then adds both as a system-prompt section.
-**Outcome:** The answer follows the instructions. If the app has file tools, the agent reads `tickets.csv` by its path
-when needed.
+**Behavior:** QuickApps reads `PROJECT.md` and adds it, with the working and `context/` folder names, as a
+system-prompt section.
+**Outcome:** The answer follows the instructions. If the app has file tools, the agent lists `context/` and reads
+`tickets.csv` by its path when needed.
 
 ### UC-2: Files shared across the project's chats
 
@@ -71,8 +71,16 @@ deleted or renamed) ends it with its own message.
 **Trigger:** The agent calls `write_file` / `edit_file` / `delete_file` on `projects/{b}/{p}/files/PROJECT.md` or
 `context/…`.
 **Behavior:** Home confinement rejects the absolute path before calling Core.
-**Outcome:** The tool says the file is read-only and writes go to the working folder (a relative path). The agent
-reports it or writes a copy under `artifacts/`.
+**Outcome:** The tool asks for a relative path, which resolves under the working folder. The agent reports it or
+writes a copy under `artifacts/`.
+
+### UC-6: Agent tries to read the project's chats
+
+**Trigger:** The agent lists the project folder, or reads a `conversations/…` or `PROJECT.md` URL (a file tool, a
+`file:text::` argument, `copy_file`).
+**Behavior:** The project folder lists only `context/` and `artifacts/`, without calling Core; `ProjectFileStorage`
+refuses a read or a listing of any other project path (`FileAccessDeniedError`, a 403) before calling Core.
+**Outcome:** An "access denied" tool error. The agent reads only `context/` and `artifacts/` (D10).
 
 ---
 
@@ -87,7 +95,7 @@ flowchart LR
   PC --> P3[3. agent home = artifacts/]
   PC --> P4[4. user outputs → artifacts/]
   PC --> P5[5. forward x-project-id downstream]
-  P3 --> FS[DialFileService<br/>current project → v2, else v1]
+  P3 --> FS[FileStorage router<br/>files/ → v1, current project → v2, other projects refused]
 ```
 
 ### Decisions
@@ -99,10 +107,11 @@ flowchart LR
 | D3 | Agent home in a project = `artifacts/`, shared by every app in the project. `agent_home_dir` is ignored. | Chat shows `artifacts/` as Outputs and keeps it out of its `contentVersion`, so agent writes don't make the user's edit fail with 409 ([PR#9692](https://github.com/epam/ai-dial-chat/pull/9692)). |
 | D4 | The agent writes only under `artifacts/`, enforced by the existing home confinement (write-side tools accept relative paths only, no `..`). No separate guard. | Core grants WRITE on the whole project, so it won't protect `PROJECT.md` / `context/` / `conversations/`. Home confinement already blocks every write path outside the home. |
 | D5 | User-facing tool outputs keep today's naming and overwrite behaviour. Only the root changes: `artifacts/` instead of the appdata root. | Parity with non-project behaviour. Collision-safe names are a separate change. |
-| D6 | Large-result offloads and promoted external URLs stay in appdata. | Offloads are internal context. Promoted URLs feed deployments and the interpreter, which can't read `projects/` URLs (C4). |
+| D6 | Large-result offloads and promoted external URLs stay in appdata. | Offloads are internal context: in `artifacts/` they would clutter the project's Outputs. Promoted URLs feed deployments and the interpreter, which can't read `projects/` URLs (C4). |
 | D7 | Permissions come from Core (#1930 resource dependencies). QuickApps never grants itself anything. Phase 1 = static dependencies with admin consent. | The header carries no permission. Core forwards it but grants nothing from it. |
-| D8 | `projects/` URLs are recognised only when the request has a project, and only under **that** project's root. Any other `projects/…` string behaves as today. | Keeps non-project chats unchanged (`projects/notes.md` stays a valid relative path). Also narrows the phase-1 grant, which opens all of the user's projects, to the current one on QuickApps' side. |
+| D8 | A `projects/…` path is an absolute URL, like `files/…`, in every chat; only URLs of the request's project resolve, any other is rejected. What the agent may read inside the project is D10. | One prefix rule everywhere, no project needed to classify a URL. A `projects/…` string the model meant as a project URL never lands silently in `artifacts/`. Like `files`, a home folder named `projects` is then not reachable by a relative path. Also narrows the phase-1 grant, which opens all of the user's projects, to the current one on QuickApps' side. |
 | D9 | No access → hard fail (UC-4). Projects stay on the shared `ENABLE_PREVIEW_FEATURES` flag; no project-only switch. Environments whose Core lacks C1 keep the flag off (owner: the deployment's config). | A degraded mode would answer without the project and hide the missing grant. Accepted cost: the flag off also disables the other preview features there (tool-result offload, MCP per-tool config). |
+| D10 | Inside the project the agent reads only `context/` and `artifacts/` (`ProjectContext.can_read`). `ProjectFileStorage` is the agent's view: listing the project folder returns only those two, without a request, and any other project path (`PROJECT.md`, `conversations/`) is refused with `FileAccessDeniedError` (a 403 of the `FileStorage` contract, reported as "access denied") before any request, whether it exists or not. `PROJECT.md` for the prompt is read through `ProjectFileStorage.read_instructions()`. MCP `dial_url` grants are unchanged: Core checks a project file read on the project root, so a grant on one file gives nothing (open: route grants through the storage once Core honours them). Deployment attachments and `get_content` still check only D8 (open: they should check through the storage, where they read). `files/…` URLs are unaffected. | A project adds two read sources and changes the home; chats and instructions aren't sources. Core grants READ on the whole project, so it won't hide `conversations/`. One rule in the storage that owns project semantics keeps the file tools, `DialFileService` and `FileLoaderService` generic and covers every read, `file:` arguments included. `read_instructions` keeps `PROJECT.md` out of the bytes cache that `file:` arguments read from. |
 
 ### Gating
 
@@ -110,28 +119,38 @@ flowchart LR
 |---|---|
 | `PROJECT_CONTEXT` | `None` when `ENABLE_PREVIEW_FEATURES` is off |
 | `ProjectModule` (prompt section, preflight) | module filter (`@preview_module`) |
-| `projects/` routing in `DialFileService` / `DialDownloader`, `projects/` in the path transformer, `reject_absolute_path`, `web_fetch`, `classify_url`, home = `artifacts/`, output root | `PROJECT_CONTEXT is not None` and the URL is under its root |
+| `projects/` routing in `RoutedFileStorage`, home = `artifacts/`, output root | `PROJECT_CONTEXT is not None` and the URL is under its root |
+| Read scope: `ProjectFileStorage` view (D10) | `PROJECT_CONTEXT is not None` (outside a project `RoutedFileStorage` refuses every `projects/` URL, D8) |
+| `projects/` prefix = absolute (`HomePathResolver.is_absolute`, `classify_url`) | ungated (D8) |
 | File-tool 403 → non-retryable permission error | ungated (a secondary fix, see [Secondary Fixes](#secondary-fixes)) |
-| `x-project-id` stripped from REST API tool calls | ungated (the header only exists in project chats) |
-| `x-project-id` to nested apps and MCP | unchanged: the existing `X-*` catch-all, raw header value |
+| `x-project-id` to nested apps, MCP and REST API tools | unchanged: the existing `X-*` catch-all, raw header value |
 
 ### Project context (PR1)
 
 - **What:** `ProjectContext` (frozen model): canonical project URL, plus `instructions_url`, `context_root`,
   `artifacts_root`. Rejects empty, `.`, `..` and `files` segments.
 - **Owner:** `ProjectContext` and the `PROJECT_CONTEXT` key live in `common/project_context.py`, so `common/` code
-  (`classify_url`) can use them. `AppModule` provides `PROJECT_CONTEXT` from the request context, the same way as
+  can use them. `AppModule` provides `PROJECT_CONTEXT` from the request context, the same way as
   `CLIENT_CHANNEL_ID` and `TIMEZONE_HEADER_VALUE`. It is `None` when the preview flag is off. `ProjectModule`
   (`@preview_module`) holds only the prompt provider and the preflight (PR2).
 - **Semantics:** no header, a malformed header, or the flag off → `None` → every consumer behaves as today.
 
 ### Project storage (PR1)
 
-- **What:** `DialFileService` routes URLs under the current project's root to a small v2 client
-  (`dial_core_services/_project_files.py`). It covers read, list, write, delete, and copy/move (download + upload).
-  `DialDownloader` routes the same way. Everything else, including other `projects/…` URLs, takes the v1 path.
-- **Reads:** projects have no per-file metadata call, so the size limit is checked after the download. A streamed GET
-  (check `Content-Length` first) replaces it once aidial-client's `stream()` maps error statuses.
+- **What:** file I/O goes through a `FileStorage` interface (`dial_core_services/storage/`): download, upload, delete,
+  list a level, copy, move.
+
+  | Class | Role |
+  |---|---|
+  | `V1FileStorage` | `files/…` through the v1 API (native conditional upload, copy, move) |
+  | `ProjectFileStorage` | current-project files through a small v2 client (`project_files.py`), as the agent may read them (D10); `read_instructions` for the prompt; copy/move = download + upload |
+  | `RoutedFileStorage` | the file tools' current-project check: `files/…` → v1, current-project URLs → project storage (canonical), any other `projects/…` URL → refused with `FileAccessDeniedError` (403), which the file tools report as "access denied"; copy/move between the two = download + upload |
+
+  DI always returns `RoutedFileStorage`, so a `projects/…` URL is refused outside a project chat too. `DialFileService` (cache, write
+  semantics) sits on top and don't know about projects.
+- **Reads:** projects have no per-file metadata call, so a project file is read as a streamed GET: the size limit is
+  checked from `Content-Length` before the body is read, or while reading when the header is missing (needs
+  aidial-client ≥ 0.19, which maps error statuses on streamed requests).
 - **Writes:** Core checks `If-Match` / `If-None-Match` against the **project** ETag, which every write anywhere in the
   project changes (Chat saving `conversations/`, parallel tool calls). So QuickApps checks the file's own state and
   then sends a plain `PUT`, with no project ETag and no 412 loop.
@@ -151,25 +170,25 @@ flowchart LR
 
 ### Agent home and prompt (PR2)
 
-- **Home:** `HomePathResolver` returns `artifacts_root` when a project is present, and appdata otherwise. URLs under the
-  current project's root are accepted as absolute next to `files/` in the path transformer, `reject_absolute_path`,
-  `web_fetch` and `classify_url` (D8). `classify_url` stays a pure function with a new optional `project` argument;
-  its callers inject `PROJECT_CONTEXT`. A current-project URL is `UrlScheme.DIAL`:
+- **Home:** `HomePathResolver` returns `artifacts_root` when a project is present, and appdata otherwise. It owns the
+  path rules: `files/` and `projects/` are absolute (`is_absolute`) and `resolve_appdata_url` returns them unchanged
+  (it only maps a relative path to a URL), and write targets (file tools, `web_fetch` `save_path`) resolve only through
+  `resolve_write_url`, which rejects any absolute URL. `classify_url` matches the same prefixes, so it needs no project. A `projects/` URL is
+  `UrlScheme.DIAL`:
 
-  | Call site | Current-project URL |
+  | Call site | `projects/` URL |
   |---|---|
   | file tools, `web_fetch`, file loader | v2 through `DialFileService` (PR1) |
-  | `dial_file_promoter.py` (DIAL branch) | v2 metadata (PR3) |
-  | `_attachment_resolver.py` | passes through (PR3) |
-  | `input_file_handler.py` (interpreter input) | fast tool error: "project files can't be passed to the interpreter yet" (PR3) |
-- **Read-only files:** for a project URL outside `artifacts/`, `reject_absolute_path` says "read-only project file; write
-  under the working folder with a relative path" instead of the generic message (D4, UC-5).
+  | `_attachment_resolver.py`, lazy `get_content` | current project only (`current_project_url`); passes through (PR4) |
+  | `dial_file_promoter.py` | never reached: its callers pass only external URLs |
+  | `input_file_handler.py` (interpreter input) | passed as is; the interpreter answers with its own error (C4) |
+- **Read-only files:** write targets accept relative paths only, so nothing outside `artifacts/` is written (D4, UC-5).
 - **Prompt:** a `PromptPartProvider` adds sections after the app's own system prompt:
 
   | Section | Content | Defaults and limits |
   |---|---|---|
-  | Project instructions | `PROJECT.md` body, frontmatter stripped | missing or empty → no section; malformed frontmatter → the whole file is the body; capped at 32 000 characters with a truncation note; framed as user context: the app's system prompt wins on conflict |
-  | Project files | the working folder **named** (not listed; "holds files from earlier chats"), then `context/` files by full path, read-only | only when the app has file tools (`features.dial_files`); recursive, capped at 100 entries with "and N more" |
+  | Project instructions | `PROJECT.md` body, frontmatter stripped | missing or empty → no section; malformed frontmatter → the whole file is the body; capped at `PROJECT_INSTRUCTIONS_MAX_CHARS` (env, default 32 000) with a truncation note; framed as user context: the app's system prompt wins on conflict; not loaded → no section and a warning in the Initialization issues stage |
+  | Project files | the project root, `context/` and the working folder **named**, not listed (read-only `context/`; "list the root", which shows both folders) | always; the section stays the same between turns, so it doesn't reset the prompt cache |
 
 - **Appdata in a project:** not the home; reachable only by full URL.
 
@@ -182,35 +201,46 @@ flowchart LR
 
   | Core | Wire | Message |
   |---|---|---|
-  | 403 | 403 `project_access_denied` | "An administrator must approve the app's access to projects (resource dependencies)." |
+  | 403 | 403 `project_access_denied` | "The app has no access to your projects. Send the request again and allow access, or ask an administrator to approve it." |
   | 404 | 404 `project_not_found` | "The project was not found. It may have been deleted or renamed." |
   | 401, other | as today | the generic error |
 
-### Downstream propagation (PR3)
+- `PROJECT.md` is loaded by the prompt provider (`_ProjectInstructions`, once per request, through
+  `ProjectFileStorage.read_instructions`), not the preflight. Over the file-loading size limit or a Core error → an
+  `error`-level `ProjectInstructionsException` in the **Initialization issues** stage (rendered after the system prompt
+  is built) and a WARNING log; the turn continues without the instructions.
 
-- Nested DIAL apps and MCP toolsets keep receiving `x-project-id` through the existing `X-*` catch-all (raw value).
-- Strip it from REST API tool calls (`rest_api_tooling/_rest_api_tool.py`): it carries the user's bucket and project
-  name to external hosts. The orchestrator model call goes through Core and keeps it.
-- Nested apps declare and get their own grants (#1930 resolves dependencies at every hop of a chain).
-- `AttachmentResolver`: home-relative and current-project URLs pass through without the v1 metadata call. A deployment
-  that can't read `projects/` URLs (anything but a QuickApp, C4) returns its own error, surfaced as a tool error.
-- Remove the remaining `files/`-only assumptions: lazy `get_content`, `config/dial_files.py`, the attachment
-  strategies, the promoter's DIAL branch (`dial_file_promoter.py`, v1 `files.get_metadata`).
+### User outputs into `artifacts/` (PR3)
 
-### User outputs into `artifacts/` (PR4)
-
-- Split the upload API by root:
+- Split the upload API by root (`AttachmentService.upload_output_*` / `upload_appdata_*`):
 
   | Caller | Root |
   |---|---|
-  | MCP tool files (`_mcp_tool.py` → `upload_attachment_to_core`) | output root: `artifacts/` in a project, the appdata root otherwise (as today) |
+  | MCP tool files (`_mcp_tool.py` → `upload_output_attachment`) | output root: `artifacts/` in a project, the appdata root otherwise (as today) |
   | REST response files (`_rest_api_tool.py`) | output root |
-  | Interpreter charts (`_publish_to_bucket`, folded into `AttachmentService`) | output root |
+  | Interpreter charts (`display_content_processor.py` → `upload_output_bytes`) | output root |
   | Offloads (`_offload_processor.py`) | appdata (D6) |
   | Promoted external URLs (`dial_file_promoter.py`) | appdata (D6) |
 
+- Both roots write through `DialFileService.write_bytes` (unconditional). `FileStorage.upload` returns the file's
+  metadata: Core's for v1; for a project file it is built from the write, because Core's v2 `PUT` returns only the
+  project's ETag.
 - **Trade-off:** in a project chat, MCP/REST outputs saved to `artifacts/` can't be forwarded to a non-QuickApps
   deployment or to the interpreter (C4). Outside projects they still can.
+
+### Downstream propagation (PR4)
+
+- Nested DIAL apps, MCP toolsets and REST API tools keep receiving `x-project-id` through the existing `X-*` catch-all
+  (raw value, [I#67](https://github.com/epam/ai-dial-quickapps-backend/issues/67)). It is context, not a credential;
+  limiting what reaches external hosts is a policy for all `X-*` headers, out of scope here.
+- Nested apps declare and get their own grants (#1930 resolves dependencies at every hop of a chain).
+- `AttachmentResolver`: home-relative paths resolve through `HomePathResolver` in every chat, as in `get_content`.
+  `projects/` URLs pass `current_project_url` (D8: the current project only, canonical form), then go out without the
+  v1 metadata call;
+  a deployment that can't read `projects/` URLs (anything but a QuickApp, C4) returns its own error, surfaced as a
+  tool error.
+- Remove the remaining `files/`-only assumptions: lazy `get_content` (current project only, like the resolver),
+  `config/dial_files.py`, the attachment strategies. The promoter needs no change: its callers pass only external URLs.
 
 ### External dependencies
 
@@ -218,7 +248,7 @@ Status checked on 2026-11-05.
 
 | # | Owner | Need | Status | Blocks |
 |---|---|---|---|---|
-| C1 | Core | #1930: `projects` as a declarable target type (`projects/{current-user}/`) | The stack is not on `development`: rd/1–rd/3 are open ([PR#1940](https://github.com/epam/ai-dial-core/pull/1940)–[1942](https://github.com/epam/ai-dial-core/pull/1942)), rd/4–rd/9 are merged into rd/3. `projects` is not declarable until the stack is rebased ([PR#1946](https://github.com/epam/ai-dial-core/pull/1946)). | Any project access through Core: PR2 end to end, PR4 |
+| C1 | Core | #1930: `projects` as a declarable target type (`projects/{current-user}/`) | The stack is not on `development`: rd/1–rd/3 are open ([PR#1940](https://github.com/epam/ai-dial-core/pull/1940)–[1942](https://github.com/epam/ai-dial-core/pull/1942)), rd/4–rd/9 are merged into rd/3. `projects` is not declarable until the stack is rebased ([PR#1946](https://github.com/epam/ai-dial-core/pull/1946)). | Any project access through Core: PR2 end to end, PR3 |
 | C2 | Admin UI | Resource Dependencies tab + `projects` targets | [admin-frontend PR#5313](https://github.com/epam/ai-dial-admin-frontend/pull/5313) open. Consent works only for apps the admin can see (public). | Rollout |
 | C3 | Core | Per-file `If-Match` / `If-None-Match` on project file writes (today checked against the project ETag) | Issue drafted, not filed | Atomic conditional writes (one `PUT` instead of check + `PUT`) |
 | C4 | Ecosystem | `projects/` v2 URLs in adapter-dial, RAG, code interpreter, aidial-client | Nothing started | Sub-agents and interpreter on project files (out of scope) |
@@ -241,8 +271,8 @@ Status checked on 2026-11-05.
 
 `_DialFileTool._check_permission_denied` raises `InvalidToolCallParameterException` on a Core 403, which tells the
 model to "try to call the tool again". Raise a new `DialFilePermissionException` instead. It goes through the tool's
-`fallback_configuration.strategies` (default `ContinueStrategyModel`) with "access denied; don't retry with other
-paths". Applies in every chat (ungated).
+`fallback_configuration.strategies` (default `ContinueStrategyModel`) with "access denied; the app has no permission
+for it". Applies in every chat (ungated).
 
 ---
 
@@ -285,9 +315,17 @@ Paths in a project `projects/{b}/My%20Project`:
 | Agent says | Resolves to |
 |---|---|
 | `notes.md` | `projects/{b}/My%20Project/files/artifacts/notes.md` |
-| `projects/{b}/My%20Project/files/context/tickets.csv` | read ✅, write ❌ ("read-only project file") |
-| `projects/{b}/Other/files/x.md` (another project) | not a project URL: home-relative, as today, so it resolves under `artifacts/` (read → 404) |
+| `projects/{b}/My%20Project/files/context/tickets.csv` | read ✅, write ❌ ("must be a relative path") |
+| `projects/{b}/Other/files/x.md` (another project) | rejected: "only files of the current project" |
 | `files/{bucket}/appdata/…/x.md` (app context) | unchanged, v1 |
+
+The model sees project paths decoded (`My Project`): the prompt's folders, `list_files` output and stage titles. A
+name that wouldn't decode back (a literal `%41`) stays encoded.
+
+Spelling: Core decodes any spelling of a URL, so paths resolve as typed; only `x-project-id` (decoded, from Chat) and
+the model's own names differ from Core's encoded URLs. Code that compares URLs compares them in canonical form: the
+current-project rule, the `find` / `search` root, the per-request file cache, `get_content`'s attachment match, and the
+copy/move same-file check. URLs sent to Core in a request body (project attachments) are canonical.
 
 ---
 
@@ -297,7 +335,7 @@ Paths in a project `projects/{b}/My%20Project`:
 |---|---|
 | L0 `docs/README.md` | Preview row "Projects" |
 | L1 `CONFIGURATION.md` | The `resourceDependencies` declaration admins add for project access |
-| L2 `docs/projects.md` (new) | How projects work, plus `### Known issues`: shared projects end in UC-4; the phase-1 grant opens all of the user's projects; project files can't go to deployments or the interpreter; MCP `dial_url` grants on `projects/` are unverified; after a project rename, files attached in earlier turns keep the old URL and return 404; the system-prompt cache is one entry per project, rewritten when `PROJECT.md` or `context/` changes. Troubleshooting row: 403 `project_access_denied` → an admin approves the app's resource dependencies |
+| L2 `docs/projects.md` (new) | How projects work, plus `### Known issues`: shared projects end in UC-4; the phase-1 grant opens all of the user's projects; project files can't go to deployments or the interpreter; MCP `dial_url` grants on `projects/` are unverified; after a project rename, files attached in earlier turns keep the old URL and return 404; the system-prompt cache is one entry per project, rewritten when `PROJECT.md` changes. Troubleshooting row: 403 `project_access_denied` → an admin approves the app's resource dependencies |
 
 ---
 
@@ -310,16 +348,15 @@ None for non-project chats. Project behaviour is preview-gated and triggered onl
 ### Non-breaking changes
 
 - File tools report Core 403 as a non-retryable permission error, in every chat ([Secondary Fixes](#secondary-fixes)).
-- `x-project-id` is no longer sent to REST API tools.
 
 ## Delivery
 
 | PR | Scope | Depends on | Merge-safe without Core |
 |---|---|---|---|
-| 1 | `ProjectContext` / `PROJECT_CONTEXT`, v2 client, `DialFileService` / `DialDownloader` routing, write flows | — | yes (no header → no-op) |
-| 2 | Home = `artifacts/`, prompt section, read-only message, preflight, 403 secondary fix, L0–L2 docs | PR1 | yes, with preview off where Core lacks C1 (D9) |
-| 3 | REST header strip, attachment resolver, interpreter input error, remaining `files/` assumptions | PR2 | yes |
-| 4 | Split upload roots; user outputs into `artifacts/` | PR2 | yes, useful after C1 |
+| 1 | `ProjectContext` / `PROJECT_CONTEXT`, v2 client, `FileStorage` routing, write flows, streamed reads | — | yes (no header → no-op) |
+| 2 | Home = `artifacts/`, `projects/` prefix rule, prompt section + `PROJECT.md` warning, preflight, 403 secondary fix, L0–L2 docs | PR1 | yes, with preview off where Core lacks C1 (D9) |
+| 3 | Split upload roots; user outputs into `artifacts/` | PR2 | yes, useful after C1 |
+| 4 | Attachment resolver, remaining `files/` assumptions | PR2 | yes |
 | 5 | Core-path integration suite (per-request key) in CI | PR1–4, C1 released | n/a |
 
 ## Summary of Changes
@@ -327,10 +364,10 @@ None for non-project chats. Project behaviour is preview-gated and triggered onl
 | Component | Change |
 |---|---|
 | `common/project_context.py` (new), `core/application/` (`AppModule`, request context) | `ProjectContext`, `PROJECT_CONTEXT` |
-| `shared/project/` (new, PR2) | `ProjectModule` (`@preview_module`): project prompt provider, access preflight |
+| `project/` (new, PR2) | `ProjectModule` (`@preview_module`, registered right after `core_module` and `shared_module`): project prompt provider, access preflight |
 | `shared/home_path/` | home = `artifacts/` in a project |
-| `dial_core_services/` | `_project_files.py` (v2 client); write flows in `DialFileService`; `PartialMoveException` in `exceptions.py`; current-project routing in `DialFileService`, `DialDownloader`; `AttachmentService` split into home-rooted and appdata-rooted uploads |
-| `dial_files_tooling/` (`_base_file_tool.py`, `_utils.py`, `_path_argument_transformer.py`), `web_tooling/`, `common/url_classification.py` | current-project URLs as absolute; read-only message; `DialFilePermissionException` on 403 |
-| `rest_api_tooling/`, `dial_deployment_tooling/_attachment_resolver.py`, `dial_core_services/dial_file_promoter.py`, `internal_tooling/…/input_file_handler.py` | REST strip; project URLs pass through; interpreter input error |
-| `internal_tooling/py_interpreter_tooling/handlers/display_content_processor.py` | `_publish_to_bucket` folded into `AttachmentService` |
+| `dial_core_services/` | `project_files.py` (v2 client); `storage/` (`FileStorage`, v1 and project storages, `RoutedFileStorage` = current-project routing); `PartialMoveException` in `exceptions.py`; `AttachmentService` split into output-root and appdata-root uploads |
+| `shared/home_path/home_path_resolver.py`, `dial_files_tooling/` (`_base_file_tool.py`, write tools), `web_tooling/`, `common/url_classification.py` | `projects/` prefix as absolute; `require_relative`; `DialFilePermissionException` on 403 |
+| `dial_deployment_tooling/_attachment_resolver.py`, `orchestrator_attachment_strategies/lazy_on_demand/` | current-project URLs pass through |
+| `internal_tooling/py_interpreter_tooling/handlers/display_content_processor.py` | own upload replaced by `AttachmentService.upload_output_bytes` |
 | `docs/README.md`, `CONFIGURATION.md`, `docs/projects.md` | L0–L2 |

@@ -8,6 +8,15 @@ class AccumulatedToolCall:
         self._name: str | None = None
         self._arguments: str | None = None
 
+    @classmethod
+    def of(cls, tool_call_id: str, name: str, arguments: str) -> "AccumulatedToolCall":
+        """A complete tool call, for code that rewrites a call the model made."""
+        call = cls()
+        call._id = tool_call_id
+        call._name = name
+        call._arguments = arguments
+        return call
+
     def __str__(self) -> str:
         return f"AccumulatedToolCall(id={self._id}, name={self._name}, arguments={self._arguments})"
 

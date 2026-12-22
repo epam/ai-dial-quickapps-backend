@@ -13,6 +13,7 @@ from quickapp.common.hook_context.context import (
 )
 from quickapp.common.message_text import message_text
 from quickapp.common.messages_mixin import MessagesMixin
+from quickapp.common.proxy_tool_call import effective_tool_call
 from quickapp.config.hooks import HookEvent
 
 
@@ -50,9 +51,8 @@ def _to_hook_message(message: Message) -> HookMessage:
 
 
 def _to_hook_tool_call(call: ToolCall) -> HookToolCall:
-    return HookToolCall(
-        id=call.id, name=call.function.name, arguments=_parse_arguments(call.function.arguments)
-    )
+    name, arguments = effective_tool_call(call.function.name, call.function.arguments)
+    return HookToolCall(id=call.id, name=name, arguments=_parse_arguments(arguments))
 
 
 def _parse_arguments(raw: str | None) -> dict[str, Any]:

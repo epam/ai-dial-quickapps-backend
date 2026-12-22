@@ -17,7 +17,11 @@ def _stage_hook_from_tool_message(wrapper: BaseStageWrapper, msg: Message) -> Ca
 
 
 class DeferredStageCloseRegistry:
-    """Defers stage wrapper exit until orchestrator finishes the tool-execution phase (parallel tools)."""
+    """Defers stage wrapper exit until the orchestrator flushes it.
+
+    Holds the stages of parallel tool calls until the tool-execution phase ends, and the marker stages
+    of ``background`` completion hooks until the request teardown (after the response hold).
+    """
 
     def __init__(self) -> None:
         self._pending: dict[int, tuple[BaseStageWrapper, list[Callable[[], None]]]] = {}
@@ -45,6 +49,21 @@ class DeferredStageCloseRegistry:
 
     def defer_close(self, stage_wrapper: BaseStageWrapper) -> None:
         self._pending.setdefault(id(stage_wrapper), (stage_wrapper, []))
+
+    def close_now(self, stage_wrapper: BaseStageWrapper) -> None:
+        """Close a deferred stage right away; no-op if it was already closed or never deferred."""
+        entry = self._pending.pop(id(stage_wrapper), None)
+        if entry is None:
+            return
+        for fn in entry[1]:
+            try:
+                fn()
+            except Exception:
+                logger.exception("Failed while applying deferred stage UI before close")
+        try:
+            stage_wrapper.__exit__(None, None, None)
+        except Exception:
+            logger.exception("Failed while closing deferred stage wrapper")
 
     def sync_deferred_stage_ui_with_tool_messages(self, messages: list[Message]) -> None:
         """Replace keyed deferred hooks so flush applies add_result matching current TOOL rows.

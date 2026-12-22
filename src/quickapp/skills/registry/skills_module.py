@@ -7,6 +7,7 @@ from quickapp.common import StagedBaseTool
 from quickapp.common.abstract.base_prompt_provider import PromptPartProvider
 from quickapp.common.abstract.base_transformer import MessagesTransformer
 from quickapp.common.exceptions import InitializationException
+from quickapp.common.multibind_request_scope import multibind_request_scope
 from quickapp.skills.registry._inject_file_transfer_instruction_transformer import (
     _InjectFileTransferInstructionTransformer,
 )
@@ -32,6 +33,7 @@ class SkillsModule(Module):
         )
 
     @multiprovider
+    @multibind_request_scope
     def _provide_internal_tools(
         self,
         skill_reader_builder: AssistedBuilder[_SkillReaderTool],
@@ -41,6 +43,9 @@ class SkillsModule(Module):
                 tool_config=SKILL_READER_TOOL_CONFIG,
                 name=SKILL_READER_TOOL_NAME,
                 description=SKILL_READER_TOOL_CONFIG.open_ai_tool.function.description,
+                # read_skill takes `skill://` references verbatim; the global transformers
+                # would rewrite them to storage URLs before the tool runs.
+                argument_transformers=[],
             )
         ]
 

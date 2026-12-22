@@ -13,8 +13,9 @@ from quickapp.common.deferred_tool_types import (
 )
 from quickapp.common.deferred_tools_accumulator import is_toolset_deferred
 from quickapp.common.localized_string import resolve_localized
+from quickapp.common.multibind_request_scope import multibind_request_scope
 from quickapp.common.oauth_token_fetcher import OAuthTokenFetcher
-from quickapp.common.utils import sanitize_toolname
+from quickapp.common.utils import prefixed_toolname
 from quickapp.config.application import ApplicationConfig
 from quickapp.config.tools.rest_api import RestApiTool
 from quickapp.config.toolsets.rest_api import RestApiToolSet
@@ -40,6 +41,7 @@ class RestApiToolingModule(Module):
         logger.debug("RestApiTooling module configuration completed")
 
     @multiprovider
+    @multibind_request_scope
     def __provide_rest_api_tools(
         self,
         app_config: ApplicationConfig,
@@ -131,8 +133,9 @@ class RestApiToolingModule(Module):
                             update={
                                 "function": tool_config.open_ai_tool.function.model_copy(
                                     update={
-                                        "name": sanitize_toolname(
-                                            f"{resolve_localized(rest_api_toolset.name)}_{tool_config.open_ai_tool.function.name}"
+                                        "name": prefixed_toolname(
+                                            resolve_localized(rest_api_toolset.name),
+                                            tool_config.open_ai_tool.function.name,
                                         )
                                     }
                                 )

@@ -1,7 +1,7 @@
 import re
 from enum import Enum
 from functools import lru_cache
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from quickapp.common.exceptions import InvalidToolCallParameterException
 from quickapp.common.url_sanitization import sanitize_url
@@ -14,7 +14,7 @@ class UrlScheme(str, Enum):
     UNSUPPORTED = "unsupported"
 
 
-_DIAL_RELATIVE_PATH = re.compile(r"^/*files/", re.IGNORECASE)
+_DIAL_RELATIVE_PATH = re.compile(r"^/*(?:files|projects)/", re.IGNORECASE)
 
 # Characters the DIAL UI forbids in resource names (ui-kit NOT_ALLOWED_SYMBOLS,
 # minus '/' which is the path separator); control chars are rejected separately.
@@ -72,8 +72,9 @@ def _dial_host(dial_base_url: str) -> str:
 def classify_url(url: str, dial_base_url: str) -> UrlScheme:
     """Classify a file reference URL against the configured DIAL base URL.
 
-    A bare DIAL relative path (e.g. ``files/bucket/foo.pdf``) or an absolute URL
-    whose host matches the configured DIAL host is :attr:`UrlScheme.DIAL`. Any
+    A bare DIAL relative path (e.g. ``files/bucket/foo.pdf`` or
+    ``projects/{bucket}/{path}/files/...``) or an absolute URL whose host matches the
+    configured DIAL host is :attr:`UrlScheme.DIAL`. Any
     other ``http(s)://`` URL is :attr:`UrlScheme.EXTERNAL`. A schemeless path
     matching :func:`is_appdir_relative` (e.g. ``reports/img.png``, ``some_dir/``)
     is :attr:`UrlScheme.DIAL_APPDIR_RELATIVE` — the agent-home-relative convention
@@ -109,6 +110,38 @@ def classify_url(url: str, dial_base_url: str) -> UrlScheme:
         return UrlScheme.DIAL
 
     return UrlScheme.EXTERNAL
+
+
+def is_dial_storage_path(url: str) -> bool:
+    """Whether ``url`` is a relative DIAL storage path: ``files/...`` or ``projects/...``."""
+    return url.startswith(("files/", "projects/"))
+
+
+# Lazy root, so the first `/files/` after the bucket separates the skill root from the file path.
+_SKILL_FILE_URL = re.compile(r"^(skills/[^/]+/.+?)/files/.+$")
+
+
+def skill_root_of_file_url(value: str) -> str | None:
+    """The ``skills/<bucket>/<path>`` root when *value* is a skill file URL, else ``None``.
+
+    Dot segments (also percent-encoded) disqualify the value, so a crafted path cannot
+    borrow the grant issued for the root it claims.
+    """
+    match = _SKILL_FILE_URL.match(value)
+    if match is None:
+        return None
+    if any(segment in (".", "..") for segment in unquote(value).split("/")):
+        return None
+    return match.group(1)
+
+
+def is_dial_attachment_path(url: str) -> bool:
+    """Whether ``url`` is a relative DIAL path a deployment can be handed as an attachment:
+    a storage path (see :func:`is_dial_storage_path`) or a skill file URL."""
+    # Not folded into is_dial_storage_path: that one also drives the file tools, which
+    # can't read skills until Core serves them on v1 (ai-dial-core#2405) and the client
+    # library accepts them (ai-dial-client-python#163).
+    return is_dial_storage_path(url) or skill_root_of_file_url(url) is not None
 
 
 def unsupported_scheme_error(url: str, parameter_name: str) -> InvalidToolCallParameterException:

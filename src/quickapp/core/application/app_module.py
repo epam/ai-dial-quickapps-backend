@@ -15,26 +15,33 @@ from quickapp.common import (
     TOOL_CHOICE,
     ForwardedHeaders,
 )
+from quickapp.common.abstract.completion_runner import BaseCompletionRunner
+from quickapp.common.abstract.response_recovery import ResponseRecovery
 from quickapp.common.dial_settings import DialSettings
+from quickapp.common.feature_settings import FeatureSettings
 from quickapp.common.messages_mixin import MessagesMixin
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.presentation_settings import PresentationSettings
+from quickapp.common.project_context import PROJECT_CONTEXT
+from quickapp.common.tool_allowlist import ToolAllowlist
 from quickapp.common.tool_timeout_utils import build_async_dial_timeout
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConfig
 from quickapp.config.predefined_content_provider import (
     PredefinedContentProvider,
     PredefinedSettings,
 )
+from quickapp.core.application._completion_runner import CompletionRunner
+from quickapp.core.application._initialization_error_handler import _InitializationErrorHandler
+from quickapp.core.application._messages_setup import _MessagesSetup
+from quickapp.core.application._otel_settings import _OtelSettings
+from quickapp.core.application._proxy_settings import ProxySettings
+from quickapp.core.application._quick_app_application import _QuickAppApplication
+from quickapp.core.application._quick_app_completion import _QuickAppCompletion
+from quickapp.core.application._request_context import _RequestContext
+from quickapp.core.application._request_context_setup import _RequestContextSetup
+from quickapp.dial_core_services.recovering_http_client import recovering_dial_http_client
 from quickapp.shared.config_resolvers.tool_timeout_resolver import ToolTimeoutResolver
-
-from ._initialization_error_handler import _InitializationErrorHandler
-from ._messages_setup import _MessagesSetup
-from ._otel_settings import _OtelSettings
-from ._proxy_settings import ProxySettings
-from ._quick_app_application import _QuickAppApplication
-from ._quick_app_completion import _QuickAppCompletion
-from ._request_context import _RequestContext
-from ._request_context_setup import _RequestContextSetup
+from quickapp.shared.core_http_pool import CoreHttpPool
 
 
 class AppModule(Module):
@@ -53,9 +60,11 @@ class AppModule(Module):
         binder.bind(ChatCompletion, to=_QuickAppCompletion, scope=singleton)  # type: ignore[type-abstract]
         binder.bind(DialSettings, to=DialSettings, scope=singleton)
         binder.bind(ProxySettings, to=ProxySettings, scope=singleton)
+        binder.bind(FeatureSettings, to=FeatureSettings, scope=singleton)
         binder.bind(_OtelSettings, to=_OtelSettings, scope=singleton)
         binder.bind(_RequestContext, to=_RequestContext, scope=request_scope)
         binder.bind(_RequestContextSetup, to=_RequestContextSetup, scope=request_scope)
+        binder.bind(CompletionRunner, to=CompletionRunner, scope=request_scope)
         binder.bind(_MessagesSetup, to=_MessagesSetup, scope=request_scope)
         binder.bind(PresentationSettings, to=PresentationSettings, scope=singleton)
         binder.bind(PredefinedSettings, to=PredefinedSettings, scope=singleton)
@@ -64,6 +73,14 @@ class AppModule(Module):
         binder.bind(
             _InitializationErrorHandler, to=_InitializationErrorHandler, scope=request_scope
         )
+
+    @provider
+    def __provide_base_completion_runner(self, runner: CompletionRunner) -> BaseCompletionRunner:
+        return runner
+
+    @provider
+    def __provide_tool_allowlist(self, context: _RequestContext) -> ToolAllowlist:
+        return context.tool_allowlist
 
     @provider
     def __provide_bearer(self, context: _RequestContext) -> DIAL_BEARER:
@@ -102,6 +119,10 @@ class AppModule(Module):
         return context.client_channel_id
 
     @provider
+    def __provide_project_context(self, context: _RequestContext) -> PROJECT_CONTEXT:
+        return context.project_context
+
+    @provider
     def __provide_accept_language(self, context: _RequestContext) -> ACCEPT_LANGUAGE:
         return context.accept_language
 
@@ -110,23 +131,43 @@ class AppModule(Module):
         return context.timezone_header_value
 
     @provider
+    def __provide_orchestrator_deployment(
+        self, context: _RequestContext
+    ) -> ORCHESTRATOR_DEPLOYMENT:
+        return context.orchestrator_deployment
+
+    @provider
     def __provide_stage(self, choice: Choice) -> Stage:
         return choice.create_stage()
 
     @provider
+    @request_scope
     def __provide_async_dial(
         self,
         dial_settings: DialSettings,
         api_key: DIAL_API_KEY,
         bearer: DIAL_BEARER,
         timeout_resolver: ToolTimeoutResolver,
+        recoveries: list[ResponseRecovery],
+        core_http_pool: CoreHttpPool,
     ) -> AsyncDial:
+        api_key_value = api_key.get_secret_value()
+        bearer_value = bearer.get_secret_value() if bearer else None
+        timeout = build_async_dial_timeout(timeout_resolver.resolve())
         return AsyncDial(
             base_url=dial_settings.url,
-            api_key=api_key.get_secret_value(),
+            api_key=api_key_value,
             api_version=dial_settings.api_version,
-            bearer_token=bearer.get_secret_value() if bearer else None,
-            timeout=build_async_dial_timeout(timeout_resolver.resolve()),
+            bearer_token=bearer_value,
+            timeout=timeout,
+            http_client=recovering_dial_http_client(
+                base_url=dial_settings.url,
+                api_key=api_key_value,
+                bearer_token=bearer_value,
+                timeout=timeout,
+                recoveries=recoveries,
+                transport=core_http_pool.transport,
+            ),
         )
 
     @provider

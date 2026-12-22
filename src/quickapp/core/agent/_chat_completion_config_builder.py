@@ -8,13 +8,13 @@ from injector import inject
 
 from quickapp.common import RESPONSE_FORMAT, ForwardedHeaders
 from quickapp.common.abstract.base_transformer import PreInvocationTransformer
+from quickapp.common.deployment_parameter_support import remove_unsupported_parameters
 from quickapp.common.dial_request_fields import CUSTOM_FIELDS, EXTRA_BODY, to_custom_fields_payload
 from quickapp.common.payload_logging import log_payload, payloads_enabled, summarize_roles
 from quickapp.config.agent_settings import AgentSettings
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT
 from quickapp.core.agent._prompt_cache_breakpoints import _PromptCacheBreakpoints
 from quickapp.core.agent._tool_choice_holder import _ToolChoiceHolder
-from quickapp.core.agent.lazy_loaded_tools_holder import LazyLoadedToolsHolder
 from quickapp.core.agent.models import (
     STATE_KEY_CONTEXT_USAGE,
     STATE_KEY_ORCHESTRATOR,
@@ -24,48 +24,44 @@ from quickapp.core.agent.orchestrator_capabilities import OrchestratorCapabiliti
 
 logger = logging.getLogger(__name__)
 
-REASONING_EFFORT_PARAM = "reasoning_effort"
-
 
 @inject
 class _ChatCompletionConfigBuilder:
     def __init__(
         self,
-        config: ApplicationConfig,
+        orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT,
         tools: list[OpenAiToolConfigDict],
         response_format: RESPONSE_FORMAT,
         tool_choice_holder: _ToolChoiceHolder,
         pre_invocation_transformers: list[PreInvocationTransformer],
         forwarded_headers: ForwardedHeaders,
-        lazy_loaded_tools_holder: LazyLoadedToolsHolder,
         capabilities: OrchestratorCapabilities,
         agent_settings: AgentSettings,
         prompt_cache_breakpoints: _PromptCacheBreakpoints,
     ) -> None:
-        self.__config: ApplicationConfig = config
+        self.__orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT = orchestrator_deployment
         self.__tools: list[OpenAiToolConfigDict] = tools
         self.__response_format = response_format
         self.__tool_choice_holder = tool_choice_holder
         self.__pre_invocation_transformers = pre_invocation_transformers
         self.__forwarded_headers = forwarded_headers
-        self.__lazy_loaded_tools_holder = lazy_loaded_tools_holder
         self.__capabilities: OrchestratorCapabilities = capabilities
         self.__agent_settings: AgentSettings = agent_settings
         self.__prompt_cache_breakpoints = prompt_cache_breakpoints
 
     def build(self, messages: list[Message]) -> dict[str, Any]:
-        chat_completion_config = self.__config.orchestrator.deployment.parameters.model_dump(
+        chat_completion_config = self.__orchestrator_deployment.parameters.model_dump(
             exclude_none=True
         )
-        self._drop_unsupported_reasoning_effort(chat_completion_config)
+        remove_unsupported_parameters(chat_completion_config, self.__capabilities.features)
         self._move_custom_fields_to_extra_body(chat_completion_config)
         prepared_messages = self._prepare_messages(messages)
-        all_tools = self._merge_tools()
+        all_tools = self._sort_tools()
         self._place_cache_breakpoints(prepared_messages, all_tools)
         payload: dict[str, Any] = {
             "messages": prepared_messages,
             "stream": True,
-            "model": self.__config.orchestrator.deployment.deployment_id,
+            "model": self.__orchestrator_deployment.deployment_id,
             "tools": all_tools,
         }
 
@@ -95,18 +91,10 @@ class _ChatCompletionConfigBuilder:
             and self.__capabilities.supports_cache_breakpoints
         )
 
-    def _merge_tools(self) -> list[OpenAiToolConfigDict]:
-        eager_names: set[str] = {t.get("function", {}).get("name", "") for t in self.__tools}
-        lazy_tools = [
-            t
-            for t in self.__lazy_loaded_tools_holder.get_all()
-            if t.get("function", {}).get("name", "") not in eager_names
-        ]
+    def _sort_tools(self) -> list[OpenAiToolConfigDict]:
         # Sorted: toolsets may load in parallel, in completion order; a stable order keeps the
-        # prompt-cache prefix byte-stable across requests. Discovered tools stay after the
-        # eager ones, in discovery order, so a discovery only changes the end of the tools block.
-        eager_tools = sorted(self.__tools, key=lambda t: t.get("function", {}).get("name", ""))
-        return eager_tools + lazy_tools
+        # prompt-cache prefix byte-stable across requests.
+        return sorted(self.__tools, key=lambda t: t.get("function", {}).get("name", ""))
 
     def _apply_response_format(self, payload: dict[str, Any]) -> None:
         if not self.__response_format:
@@ -133,13 +121,11 @@ class _ChatCompletionConfigBuilder:
     ) -> None:
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug(
-                "Chat completion config: messages=%d, roles=%s, tools=%d (eager=%d, lazy=%d), response_format=%s, "
+                "Chat completion config: messages=%d, roles=%s, tools=%d, response_format=%s, "
                 "model=%s, forwarded_headers=%s",
                 len(prepared_messages),
                 summarize_roles(prepared_messages),
                 len(all_tools),
-                len(self.__tools),
-                len(all_tools) - len(self.__tools),
                 "response_format" in chat_completion_config,
                 chat_completion_config.get("model"),
                 # Header NAMES only — forwarded X-* header values are never logged, even
@@ -154,20 +140,6 @@ class _ChatCompletionConfigBuilder:
             log_payload(
                 logger, "Chat completion config: %s", json.dumps(loggable, ensure_ascii=False)
             )
-
-    def _drop_unsupported_reasoning_effort(self, chat_completion_config: dict[str, Any]) -> None:
-        """Remove a `reasoning_effort` the deployment does not advertise.
-
-        Sending it anyway is rejected upstream with an opaque `400` that reaches the user as a
-        generic "request was rejected as invalid". `_OrchestratorDeploymentInitializer` reports
-        the same condition in the Initialization issues stage, so the drop is not silent.
-        """
-        reasoning_effort = chat_completion_config.get(REASONING_EFFORT_PARAM)
-        if reasoning_effort is None or self.__capabilities.supports_reasoning_effort(
-            reasoning_effort
-        ):
-            return
-        del chat_completion_config[REASONING_EFFORT_PARAM]
 
     @staticmethod
     def _move_custom_fields_to_extra_body(chat_completion_config: dict[str, Any]) -> None:

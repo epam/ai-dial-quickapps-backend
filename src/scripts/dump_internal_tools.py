@@ -4,6 +4,9 @@
 # ``_provide_mcp_tools``). Each entry includes ``name``, ``description``, and the
 # parameter object schema
 #
+# Note: the string "dump-internal-tools" used throughout this script (deployment ids, keys, URLs,
+# message content) is a dummy placeholder name; it never refers to a real resource.
+#
 # Usage:
 #   python dump_internal_tools.py docs/generated-internal-tools.json
 #   python dump_internal_tools.py docs/generated-internal-tools.json --check
@@ -35,13 +38,15 @@ from quickapp.config.application import (
     ApplicationConfig,
     Features,
     OrchestratorConfig,
+    OrchestratorDeploymentConfig,
     RepresentationToolingConfig,
 )
 from quickapp.config.context import FileContextConfig
-from quickapp.config.dial_deployment import DialDeploymentConfig, DialDeploymentParameters
+from quickapp.config.dial_deployment import DialDeploymentParameters
 from quickapp.config.dial_files import DialFilesConfig
 from quickapp.config.orchestrator_attachment_strategy import LazyOnDemandAttachmentStrategy
 from quickapp.config.prompt import CustomSystemPromptConfig
+from quickapp.config.run_task import RunTaskConfig
 from quickapp.config.timestamp import ToolCallTimestampConfig
 from quickapp.config.tool_discovery import ToolDiscoveryConfig
 from quickapp.config.tools.const import ALL_MIME_TYPES
@@ -62,17 +67,20 @@ def build_dump_application_config() -> ApplicationConfig:
     """Synthetic config so gated multiproviders (e.g. timestamp, lazy_on_demand) materialize tools."""
     return ApplicationConfig(
         orchestrator=OrchestratorConfig(
-            deployment=DialDeploymentConfig(
-                deployment_id="gpt-4o-mini-2024-07-18",
-                parameters=DialDeploymentParameters(),
-            ),
+            deployments=[
+                OrchestratorDeploymentConfig(
+                    deployment_id="gpt-4o-mini-2024-07-18",
+                    default=True,
+                    parameters=DialDeploymentParameters(),
+                )
+            ],
             system_prompt=CustomSystemPromptConfig(
                 type="custom",
                 content="dump-internal-tools",
                 variables={},
             ),
             attachment_strategy=LazyOnDemandAttachmentStrategy(),
-            tool_discovery=ToolDiscoveryConfig(enabled=True),
+            tool_discovery=ToolDiscoveryConfig(enabled=True, service_model="dump-internal-tools"),
         ),
         contexts=[
             FileContextConfig(
@@ -85,6 +93,7 @@ def build_dump_application_config() -> ApplicationConfig:
             dial_files=DialFilesConfig(),
             web_fetch=WebFetchConfig(enabled=True),
             representation_tooling=RepresentationToolingConfig(),
+            run_task=RunTaskConfig(enabled=True),
         ),
     )
 
@@ -156,6 +165,7 @@ async def _gather_internal_tools_manifest() -> list[dict[str, Any]]:
         ctx.api_key = SecretStr("dump-internal-tools")
         ctx.bearer = None
         ctx.application_config = build_dump_application_config()
+        ctx.orchestrator_deployment = ctx.application_config.orchestrator.default_deployment
         # Non-empty: ``MessagesMixin.messages`` treats ``[]`` as unset (falsy guard).
         ctx.messages = [Message(role=Role.USER, content="dump-internal-tools")]
 

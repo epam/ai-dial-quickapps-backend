@@ -12,7 +12,6 @@ from quickapp.dial_app_tooling import DialAppToolingModule
 from quickapp.dial_core_services.dial_core_services_module import DialCoreServicesModule
 from quickapp.dial_deployment_tooling import DialDeploymentToolingModule
 from quickapp.dial_files_tooling.dial_files_tooling_module import DialFilesToolingModule
-from quickapp.file_transfer import FileTransferModule
 from quickapp.internal_tooling.internal_tooling_module import InternalToolModule
 from quickapp.internal_tooling.py_interpreter_tooling._py_interpreter_client import (
     _PyInterpreterClient,
@@ -31,6 +30,7 @@ from quickapp.shared import shared_module
 from quickapp.skills.dial_prompt.dial_prompt_skills_module import DialPromptSkillsModule
 from quickapp.skills.registry.skills_module import SkillsModule
 from quickapp.starters.starters_module import StartersModule
+from quickapp.tool_discovery.tool_discovery_module import ToolDiscoveryModule
 from tests.integration_tests.test_runner.config import TestConfig
 
 
@@ -86,8 +86,8 @@ class TestApp(FastAPI):
                 StartersModule(),
                 ConfigurationSupportApiModule(),
                 DialCoreServicesModule(),
-                FileTransferModule(),
                 AttachmentProcessingModule(),
+                ToolDiscoveryModule(),
                 SkillsModule(),
                 AgentHooksModule(),
                 DialPromptSkillsModule(),

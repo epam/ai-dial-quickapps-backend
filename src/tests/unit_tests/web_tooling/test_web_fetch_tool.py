@@ -5,22 +5,22 @@ from aidial_client._exception import DialException, EtagMismatchError
 
 from quickapp.common import ToolCallResult
 from quickapp.common.exceptions import InvalidToolCallParameterException, ToolErrorException
+from quickapp.common.project_context import ProjectContext
 from quickapp.dial_core_services.dial_file_service import DialFileService
 from quickapp.shared.external_fetch.external_url_fetcher import (
     ExternalFetchDisabledError,
+    ExternalUrlFetcher,
     FetchedBytes,
-)
-from quickapp.shared.external_fetch.web_content_fetcher import (
-    WebContentFetcher,
-    WebContentFetchError,
 )
 from quickapp.shared.home_path.home_path_resolver import HomePathResolver
 from quickapp.web_tooling._tool_configs import WEB_FETCH_TOOL_CONFIG
 from quickapp.web_tooling._truncation import compose_truncated_content, split_truncation_notice
 from quickapp.web_tooling._web_fetch_stage_wrapper import _WebFetchStageWrapper
 from quickapp.web_tooling._web_fetch_tool import _WebFetchTool
+from tests.unit_tests.dial_files_tooling._helpers import make_config, make_service
 
 _HOME = "files/appbucket/agent/"
+_DIAL_URL = "https://dial.example.com"
 
 
 def _make_tool(
@@ -28,26 +28,29 @@ def _make_tool(
     *,
     max_inline_size: int = 40_000,
     write_bytes_side_effect=None,
+    project: ProjectContext | None = None,
 ) -> tuple[_WebFetchTool, MagicMock]:
-    fetcher = MagicMock(spec=WebContentFetcher)
+    fetcher = MagicMock(spec=ExternalUrlFetcher)
     if isinstance(fetched, Exception):
-        fetcher.fetch_external = AsyncMock(side_effect=fetched)
+        fetcher.fetch = AsyncMock(side_effect=fetched)
     else:
-        fetcher.fetch_external = AsyncMock(return_value=fetched)
+        fetcher.fetch = AsyncMock(return_value=fetched)
+    dial_settings = MagicMock()
+    dial_settings.url = _DIAL_URL
 
     dial_file_service = MagicMock(spec=DialFileService)
     dial_file_service.write_bytes = AsyncMock(side_effect=write_bytes_side_effect)
 
-    # Real resolution semantics (home under files/appbucket/agent/), no network.
-    home_resolver = MagicMock(spec=HomePathResolver)
-    home_resolver.resolve_appdata_url = AsyncMock(side_effect=lambda p: f"{_HOME}{p}")
-    home_resolver.to_display_path = AsyncMock(side_effect=lambda u: u.removeprefix(_HOME))
+    # Real resolution (home under files/appbucket/agent/, or artifacts/ in a project), no
+    # network.
+    home_resolver = HomePathResolver(make_service(), make_config("agent/"), project)
 
     tool = _WebFetchTool(
         stage_wrapper_builder=MagicMock(),
         tool_config=WEB_FETCH_TOOL_CONFIG,
         perf_timer=MagicMock(),
-        web_content_fetcher=fetcher,
+        external_fetcher=fetcher,
+        dial_settings=dial_settings,
         dial_file_service=dial_file_service,
         home_resolver=home_resolver,
         max_inline_size=max_inline_size,
@@ -152,13 +155,32 @@ class TestLoadIntoContext:
         assert len(result.content.encode("utf-8")) < 500
 
     @pytest.mark.asyncio
-    async def test_scheme_error_mapped_to_parameter_error(self):
-        # A wrong-kind-of-URL domain error becomes a retryable parameter error.
-        tool, _ = _make_tool(WebContentFetchError("URL files/x is already in DIAL storage."))
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "projects/b/P/files/context/a.md",
+            "files/bucket/doc.md",
+            "reports/img.png",
+            f"{_DIAL_URL}/v1/files/x/doc.md",
+        ],
+    )
+    async def test_dial_url_rejected_as_parameter_error(self, url: str):
+        # A DIAL / agent-home path is the wrong kind of URL: a retryable parameter error.
+        tool, _ = _make_tool()
         with pytest.raises(InvalidToolCallParameterException) as exc:
-            await tool._run_in_stage_async(stage_wrapper=None, url="files/x")
+            await tool._run_in_stage_async(stage_wrapper=None, url=url)
         assert exc.value.parameter_name == "url"
         assert "DIAL storage" in exc.value.message
+        # Guidance must stay tool-neutral: no other tool availability is assumed.
+        assert "internal_file" not in exc.value.message
+
+    @pytest.mark.asyncio
+    async def test_unsupported_scheme_rejected_as_parameter_error(self):
+        tool, _ = _make_tool()
+        with pytest.raises(InvalidToolCallParameterException) as exc:
+            await tool._run_in_stage_async(stage_wrapper=None, url="ftp://example.com/x")
+        assert exc.value.parameter_name == "url"
+        assert "scheme not supported" in exc.value.message
 
     @pytest.mark.asyncio
     async def test_egress_failure_mapped_to_tool_error(self):
@@ -238,6 +260,59 @@ class TestSaveToWorkspace:
             )
         assert exc.value.parameter_name == "save_path"
         assert "access denied" in exc.value.message
+
+
+_PROJECT = ProjectContext(url="projects/user-bucket/My Project")
+_ARTIFACTS = "projects/user-bucket/My%20Project/files/artifacts/"
+
+
+class TestSaveInProject:
+    @pytest.mark.asyncio
+    async def test_relative_save_path_lands_in_artifacts(self):
+        fetched = FetchedBytes(data=b"x", content_type="text/plain", filename="x.txt")
+        tool, service = _make_tool(fetched, project=_PROJECT)
+        result = await tool._run_in_stage_async(
+            stage_wrapper=None, url="https://x.com/x.txt", save_path="docs/x.txt"
+        )
+        assert service.write_bytes.await_args.kwargs["url"] == f"{_ARTIFACTS}docs/x.txt"
+        assert "Saved docs/x.txt" in result.content
+
+    @pytest.mark.asyncio
+    async def test_context_save_path_is_rejected(self):
+        fetched = FetchedBytes(data=b"x", content_type="text/plain", filename="x.txt")
+        tool, service = _make_tool(fetched, project=_PROJECT)
+        with pytest.raises(InvalidToolCallParameterException) as exc:
+            await tool._run_in_stage_async(
+                stage_wrapper=None,
+                url="https://x.com/x.txt",
+                save_path="projects/user-bucket/My Project/files/context/x.txt",
+            )
+        assert "relative path" in exc.value.message
+        service.write_bytes.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_absolute_artifacts_save_path_rejected(self):
+        fetched = FetchedBytes(data=b"x", content_type="text/plain", filename="x.txt")
+        tool, service = _make_tool(fetched, project=_PROJECT)
+        with pytest.raises(InvalidToolCallParameterException) as exc:
+            await tool._run_in_stage_async(
+                stage_wrapper=None, url="https://x.com/x.txt", save_path=f"{_ARTIFACTS}x.txt"
+            )
+        assert exc.value.parameter_name == "save_path"
+        assert "read-only" not in exc.value.message
+        service.write_bytes.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_other_project_save_path_is_rejected(self):
+        fetched = FetchedBytes(data=b"x", content_type="text/plain", filename="x.txt")
+        tool, service = _make_tool(fetched, project=_PROJECT)
+        with pytest.raises(InvalidToolCallParameterException):
+            await tool._run_in_stage_async(
+                stage_wrapper=None,
+                url="https://x.com/x.txt",
+                save_path="projects/user-bucket/Other/files/x.txt",
+            )
+        service.write_bytes.assert_not_awaited()
 
 
 class TestSplitTruncationNotice:

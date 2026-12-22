@@ -32,11 +32,12 @@ from quickapp.common.messages_mixin import MessagesMixin
 from quickapp.common.payload_logging import log_payload, summarize_roles
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.presentation_settings import PresentationSettings
+from quickapp.common.proxy_tool_call import tool_call_log_label
 from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.common.state_holder import StateHolder
 from quickapp.common.url_sanitization import sanitize_url
-from quickapp.config.application import ApplicationConfig
+from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConfig
 from quickapp.core.agent._suppressed_attachment_registry import SuppressedAttachmentRegistry
 from quickapp.core.agent.assistant_invoker import AssistantInvoker
 from quickapp.core.agent.models import (
@@ -58,9 +59,13 @@ def _log_messages(label: str, messages: list[Message]) -> None:
     log_payload(logger, f"{label}: %s", messages)
 
 
+def _tool_call_labels(tool_calls: list[AccumulatedToolCall]) -> list[str]:
+    return [tool_call_log_label(tc.name, tc.arguments) for tc in tool_calls]
+
+
 def _log_tool_calls(label: str, tool_calls: list[AccumulatedToolCall]) -> None:
     """Log tool calls as structure (names) plus a gated payload (arguments)."""
-    logger.debug("%s: %s", label, [tc.name for tc in tool_calls])
+    logger.debug("%s: %s", label, _tool_call_labels(tool_calls))
     log_payload(logger, f"{label}: %s", tool_calls)
 
 
@@ -78,6 +83,7 @@ class Orchestrator:
         assistant_invoker_provider: ProviderOf[AssistantInvoker],
         stream_handler: ChatCompletionStreamHandler,
         app_config: ApplicationConfig,
+        orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT,
         perf_timer: PerformanceTimer,
         deferred_stage_close_registry: DeferredStageCloseRegistry,
         chat_completion_recovery: ChatCompletionRecoveryService,
@@ -99,7 +105,7 @@ class Orchestrator:
         self.__total_tool_calls = 0
         self.__completion_kind = "completed"
         self.__MAX_ITERATIONS_COUNT = app_config.orchestrator.max_iterations
-        self.__orchestrator_deployment_name = app_config.orchestrator.deployment.deployment_id
+        self.__orchestrator_deployment_name = orchestrator_deployment.deployment_id
         self.__propagate_orchestrator_stages: bool = app_config.orchestrator.propagate_stages
         self.__usage_statistics_list: list[DeploymentUsage] = []
         self.__last_context_usage: ContextUsage | None = None
@@ -121,6 +127,7 @@ class Orchestrator:
         )
         self.__propagated_attachment_urls: set[str] = set()
         self.__completion_hook_runners: list[CompletionHookRunner] = completion_hook_runners
+        self.__form_schema_sent = False
 
     @property
     def iteration_count(self) -> int:
@@ -129,6 +136,11 @@ class Orchestrator:
     @property
     def total_tool_calls(self) -> int:
         return self.__total_tool_calls
+
+    @property
+    def usage_statistics(self) -> list[DeploymentUsage]:
+        """Tokens this run spent; empty unless usage statistics are shown."""
+        return list(self.__usage_statistics_list)
 
     @property
     def completion_kind(self) -> str:
@@ -235,7 +247,7 @@ class Orchestrator:
                 deployment=self.__orchestrator_deployment_name,
                 duration=format_duration(model_call_duration),
                 finish="tool_calls" if tool_calls else "stop",
-                tools=[tc.name for tc in tool_calls] if tool_calls else None,
+                tools=_tool_call_labels(tool_calls) if tool_calls else None,
                 content_length=len(stream_result.content),
                 tokens=(f"{usage.prompt_tokens}/{usage.completion_tokens}" if usage else None),
             )
@@ -309,7 +321,7 @@ class Orchestrator:
         )
         self.__perf_timer.add_milestone(period, "tools_executed")
         if not tool_call_results:
-            names = [tc.name for tc in tool_calls]
+            names = _tool_call_labels(tool_calls)
             raise RuntimeError(f"Tool call(s) {names} doesn't return any result.")
 
         logger.debug("Tool call results: count=%d", len(tool_call_results))
@@ -333,6 +345,8 @@ class Orchestrator:
                         self.__suppressed_attachment_registry.suppress(attachment.url)
             if tool_call_result.annotations:
                 self._send_annotations(tool_call_result.annotations)
+            if tool_call_result.form_schema is not None:
+                self._send_form_schema(tool_call_result.form_schema)
             if tool_call_result.usage and self.__SHOW_USAGE_STATISTICS:
                 self.__usage_statistics_list.extend(tool_call_result.usage)
         self.__perf_timer.add_milestone(period, "tool_results_applied")
@@ -352,6 +366,20 @@ class Orchestrator:
                 }
             )
         )
+
+    def _send_form_schema(self, form_schema: dict[str, Any]) -> None:
+        """Send a tool's form schema to the choice. SDK allows set_form_schema only once.
+
+        The schema is also kept on the tool message's custom_content (via
+        ToolCallResult.to_tool_message), so the next request can identify the source
+        tool from history by tool_call_id — no state markers needed.
+        """
+        if self.__form_schema_sent:
+            logger.debug("Skipping form_schema: already sent for this choice")
+            return
+        self.__form_schema_sent = True
+        logger.debug("Propagating form_schema to choice")
+        self.__choice.set_form_schema(form_schema)
 
     def _surface_external_tool_calls(
         self, tool_calls: list[AccumulatedToolCall], period: str

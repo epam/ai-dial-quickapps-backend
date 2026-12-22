@@ -1,5 +1,9 @@
-from quickapp.common.tool_names import INTERNAL_TOOL_SEARCH_TOOL_NAME
+from quickapp.common.tool_names import (
+    INTERNAL_EXECUTE_DEFERRED_TOOL_NAME,
+    INTERNAL_TOOL_SEARCH_TOOL_NAME,
+)
 from quickapp.config.tools.base import (
+    ConfigurableSchemaObject,
     ConfigurableSchemaSimpleType,
     JsonTypeEnum,
     OpenAiToolConfig,
@@ -8,6 +12,13 @@ from quickapp.config.tools.base import (
 )
 from quickapp.config.tools.display.tool import ToolDisplayConfig, ToolStageConfig
 from quickapp.config.tools.internal import InternalTool
+
+# Tells the model how to call a discovered tool.
+PROXY_CALL_RULE = (
+    "Discovered tools are not added to your tool list. Call them only through "
+    f"`{INTERNAL_EXECUTE_DEFERRED_TOOL_NAME}`, passing the tool's name and its arguments as the "
+    "returned schema defines them."
+)
 
 TOOL_SEARCH_TOOL_CONFIG = InternalTool(
     open_ai_tool=OpenAiToolConfig(
@@ -48,4 +59,36 @@ This tool dynamically discovers additional toolsets (including hidden or MCP too
         )
     ),
     display=ToolDisplayConfig(stage=ToolStageConfig(name="Searching tools")),
+)
+
+EXECUTE_DEFERRED_TOOL_CONFIG = InternalTool(
+    open_ai_tool=OpenAiToolConfig(
+        function=OpenAiToolFunction(
+            name=INTERNAL_EXECUTE_DEFERRED_TOOL_NAME,
+            description=(
+                f"Call a tool found by {INTERNAL_TOOL_SEARCH_TOOL_NAME}. Tools found that way are "
+                "called only through this tool: pass the tool's name and its arguments exactly as "
+                "its returned schema defines them. The result is the tool's own result."
+            ),
+            parameters=OpenAiToolFunctionParameters(
+                type=JsonTypeEnum.object,
+                properties={
+                    "name": ConfigurableSchemaSimpleType(
+                        type=JsonTypeEnum.string,
+                        description=f"Name of a tool returned by {INTERNAL_TOOL_SEARCH_TOOL_NAME}.",
+                    ),
+                    "arguments": ConfigurableSchemaObject(
+                        type=JsonTypeEnum.object,
+                        properties={},
+                        description=(
+                            "Arguments of the tool as a JSON object that matches the parameters "
+                            "schema returned for it."
+                        ),
+                    ),
+                },
+                required=["name", "arguments"],
+            ),
+        )
+    ),
+    display=ToolDisplayConfig(stage=ToolStageConfig(name="Executing deferred tool")),
 )

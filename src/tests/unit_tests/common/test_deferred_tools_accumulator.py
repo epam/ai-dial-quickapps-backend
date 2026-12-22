@@ -1,12 +1,15 @@
 from unittest.mock import MagicMock
 
 from quickapp.common.deferred_tools_accumulator import DeferredToolsAccumulator, is_toolset_deferred
+from quickapp.config.dial_deployment import DialDeploymentToolConfig
 from quickapp.config.tool_discovery import ToolDiscoveryConfig
 from quickapp.config.tools.base import (
+    JsonTypeEnum,
     OpenAiToolConfig,
     OpenAiToolFunction,
     OpenAiToolFunctionParameters,
 )
+from quickapp.config.tools.deployment import DialDeploymentTool
 from quickapp.config.tools.rest_api import (
     RestApiEndpointConstParam,
     RestApiEndpointHeaderParamInfo,
@@ -26,7 +29,9 @@ def _make_toolset(deferred: bool | None = None) -> RestApiToolSet:
 def _make_discovery_config(
     enabled: bool = True, min_tools_for_deferral: int = 5
 ) -> ToolDiscoveryConfig:
-    return ToolDiscoveryConfig(enabled=enabled, min_tools_for_deferral=min_tools_for_deferral)
+    return ToolDiscoveryConfig(
+        enabled=enabled, service_model="m", min_tools_for_deferral=min_tools_for_deferral
+    )
 
 
 class TestIsToolsetDeferred:
@@ -111,7 +116,9 @@ class TestRegisterDeferredTools:
         tool_config = _make_rest_api_tool_with_const_param()
         context.register_deferred_tools(_make_toolset(), [_make_staged_tool(tool_config)])
 
-        assert context.catalog == [{"name": "test_tool", "description": "A test tool"}]
+        assert context.catalog == [
+            {"name": "test_tool", "description": "A test tool", "toolset": "my-toolset"}
+        ]
 
     def test_deferred_names_reflects_registered_tools(self):
         context = DeferredToolsAccumulator()
@@ -136,6 +143,20 @@ class TestRegisterDeferredTools:
         assert "query" in properties
         assert "api_key" not in properties
 
+    def test_definition_hides_quickapps_param_settings(self):
+        """QuickApps-only parameter settings (here the REST `parameter_info`) are not JSON
+        Schema, so strict model endpoints reject them; the definition must not carry them.
+        """
+        context = DeferredToolsAccumulator()
+        tool_config = _make_rest_api_tool_with_const_param()
+        context.register_deferred_tools(_make_toolset(), [_make_staged_tool(tool_config)])
+
+        definition = context.get_definition("test_tool")
+
+        assert definition is not None
+        query = definition["function"]["parameters"]["properties"]["query"]
+        assert query == {"type": "string", "description": "Query param"}
+
     def test_definition_applies_enrich_openai_tool_schema(self):
         """The per-tool enrich_openai_tool_schema hook runs for deferred tools too."""
 
@@ -153,6 +174,40 @@ class TestRegisterDeferredTools:
         definition = context.get_definition("test_tool")
         assert definition is not None
         assert definition["function"]["description"] == "enriched"
+
+    def test_deployment_tool_definition_gets_the_default_params_like_the_eager_path(self):
+        context = DeferredToolsAccumulator()
+        tool_config = DialDeploymentTool(
+            deployment=DialDeploymentToolConfig(deployment_id="my-app"),
+            open_ai_tool=OpenAiToolConfig(
+                function=OpenAiToolFunction(
+                    name="my_app",
+                    description="A deployment tool",
+                    parameters=OpenAiToolFunctionParameters(
+                        type=JsonTypeEnum.object, properties={}
+                    ),
+                )
+            ),
+        )
+        context.register_deferred_tools(_make_toolset(), [_make_staged_tool(tool_config)])
+
+        definition = context.get_definition("my_app")
+
+        assert definition is not None
+        properties = definition["function"]["parameters"]["properties"]
+        assert set(properties) == {"query", "attachment_urls"}
+        assert all("display" not in param for param in properties.values())
+
+    def test_non_deployment_tool_definition_gets_no_default_params(self):
+        context = DeferredToolsAccumulator()
+        context.register_deferred_tools(
+            _make_toolset(), [_make_staged_tool(_make_rest_api_tool_with_const_param())]
+        )
+
+        definition = context.get_definition("test_tool")
+
+        assert definition is not None
+        assert "attachment_urls" not in definition["function"]["parameters"]["properties"]
 
     def test_get_definition_returns_none_for_unknown_name(self):
         context = DeferredToolsAccumulator()
