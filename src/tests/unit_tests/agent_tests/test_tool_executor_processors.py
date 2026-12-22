@@ -1,11 +1,14 @@
 from unittest.mock import MagicMock
 
 import pytest
+from aidial_sdk.chat_completion import Status
 
 from quickapp.common.abstract.tool_call_result_processor import (
     ProcessingContext,
     ToolCallResultProcessor,
 )
+from quickapp.common.chat_completion_stream.adopted_tool_stage import AdoptedToolStage
+from quickapp.common.chat_completion_stream.tool_call import AccumulatedToolCall
 from quickapp.common.tool_allowlist import ToolAllowlist
 from quickapp.common.tool_call_result import ToolCallResult
 from quickapp.common.tool_names import INTERNAL_EXECUTE_DEFERRED_TOOL_NAME
@@ -13,12 +16,8 @@ from quickapp.core.agent.tool_executor import ToolExecutor
 from tests.unit_tests.common.common import make_tool_double
 
 
-def _make_tool_call(name: str, tc_id: str = "id1", arguments: str = "{}") -> MagicMock:
-    tc = MagicMock()
-    tc.name = name
-    tc.id = tc_id
-    tc.arguments = arguments
-    return tc
+def _make_tool_call(name: str, tc_id: str = "id1", arguments: str = "{}") -> AccumulatedToolCall:
+    return AccumulatedToolCall.of(tc_id, name, arguments)
 
 
 class _DoubleProcessor(ToolCallResultProcessor):
@@ -182,6 +181,42 @@ class TestToolExecutorProcessors:
         assert "missing_tool" in results[0].content
         assert results[1].tool_call_id == "k1"
         assert results[1].content == "ok"
+
+    @pytest.mark.parametrize("arguments", ['{"x": 1', "[]", "null"])
+    @pytest.mark.asyncio
+    async def test_malformed_arguments_are_answered_and_other_calls_still_run(self, arguments):
+        good = make_tool_double(
+            "good_tool", ToolCallResult(content="ok", content_type="text/plain")
+        )
+        bad = make_tool_double("bad_tool", ToolCallResult(content="no", content_type="text/plain"))
+        executor = ToolExecutor(
+            tools=[good, bad],
+            model_hidden_tools=[],
+            enrichers=[],
+            perf_timer=MagicMock(),
+            processors=[],
+            deferred_tool_names=[],
+            allowlist=ToolAllowlist(),
+        )
+        stage = MagicMock()
+        adopted = {"b1": AdoptedToolStage(stage, 0.0)}
+
+        results = await executor.execute(
+            [
+                _make_tool_call("good_tool", tc_id="g1", arguments='{"x": 1}'),
+                _make_tool_call("bad_tool", tc_id="b1", arguments=arguments),
+            ],
+            adopted_tool_stages=adopted,
+        )
+
+        good.arun.assert_awaited_once_with(tool_call_id="g1", adopted_stage=None, x=1)
+        bad.arun.assert_not_called()
+        assert results[0].content == "ok"
+        assert results[1].tool_call_id == "b1"
+        assert "malformed or cut off" in results[1].content
+        assert "Malformed arguments for 'bad_tool'" in stage.append_content.call_args.args[0]
+        stage.close.assert_called_once_with(status=Status.FAILED)
+        assert adopted == {}
 
 
 class TestToolExecutorModelHiddenTools:
