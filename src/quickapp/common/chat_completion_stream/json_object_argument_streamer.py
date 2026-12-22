@@ -41,9 +41,10 @@ class _StringDecode(Enum):
 class JsonObjectArgumentStreamer:
     """Feed partial JSON object text; emit events for top-level key/values.
 
-    String values emit ``StringChars`` as decoded characters arrive, then
-    ``ValueComplete`` with the full string. Nested objects/arrays and scalars
-    emit only ``ValueComplete`` once the value is fully buffered and parsed.
+    String values emit one ``StringChars`` per fed chunk with the characters
+    decoded from it, then ``ValueComplete`` with the full string. Nested
+    objects/arrays and scalars emit only ``ValueComplete`` once the value is
+    fully buffered and parsed.
     """
 
     def __init__(self) -> None:
@@ -56,6 +57,7 @@ class JsonObjectArgumentStreamer:
         self._hex_buf = ""
         self._current_key = ""
         self._string_parts: list[str] = []
+        self._pending_chars: list[str] = []
         self._raw_buf = ""
         self._nest_depth = 0
         self._nest_stack: list[str] = []
@@ -71,6 +73,9 @@ class JsonObjectArgumentStreamer:
             if self.done:
                 break
             events.extend(self._consume(ch))
+        # One StringChars per chunk, not per char: each one becomes a separate SSE
+        # chunk downstream, so per-char events multiply the stream size many times.
+        events.extend(self._flush_string_chars())
         return events
 
     def _consume(self, ch: str) -> list[ArgumentStreamEvent]:
@@ -158,15 +163,24 @@ class JsonObjectArgumentStreamer:
     def _consume_top_string_char(self, ch: str) -> list[ArgumentStreamEvent]:
         decoded = self._consume_string_char(ch)
         if decoded is _StringDecode.DONE:
+            events = self._flush_string_chars()
             value = "".join(self._string_parts)
             key = self._current_key
             self._phase = "between_keys"
             self._string_parts = []
-            return [ValueComplete(key=key, value=value)]
-        if decoded is not _StringDecode.PENDING:
+            return [*events, ValueComplete(key=key, value=value)]
+        if decoded is not _StringDecode.PENDING and decoded:
             self._string_parts.append(decoded)
-            return [StringChars(key=self._current_key, text=decoded)]
+            self._pending_chars.append(decoded)
         return []
+
+    def _flush_string_chars(self) -> list[ArgumentStreamEvent]:
+        """Emit the chars decoded since the last flush as one ``StringChars``."""
+        if not self._pending_chars:
+            return []
+        text = "".join(self._pending_chars)
+        self._pending_chars = []
+        return [StringChars(key=self._current_key, text=text)]
 
     def _consume_raw_char(self, ch: str) -> list[ArgumentStreamEvent]:
         if self._nest_depth > 0:

@@ -55,3 +55,35 @@ def test_empty_object():
     events, s = _feed_all(["{}"])
     assert events == [ObjectDone()]
     assert s.done
+
+
+def test_one_string_chars_event_per_chunk():
+    s = JsonObjectArgumentStreamer()
+    s.feed('{"content": "')
+    events = s.feed(r"line one\nline \"two\"")
+    assert events == [StringChars(key="content", text='line one\nline "two"')]
+
+
+def test_string_chars_flushed_before_value_complete_within_chunk():
+    events, _ = _feed_all(['{"path": "a', '.md", "content": "hel', 'lo"}'])
+    assert events == [
+        KeyReady(key="path"),
+        StringChars(key="path", text="a"),
+        StringChars(key="path", text=".md"),
+        ValueComplete(key="path", value="a.md"),
+        KeyReady(key="content"),
+        StringChars(key="content", text="hel"),
+        StringChars(key="content", text="lo"),
+        ValueComplete(key="content", value="hello"),
+        ObjectDone(),
+    ]
+
+
+def test_escape_split_across_chunks():
+    events, _ = _feed_all(['{"code": "a\\', 'nb\\u00', 'e9"}'])
+    string_events = [e for e in events if isinstance(e, StringChars)]
+    assert string_events == [
+        StringChars(key="code", text="a"),
+        StringChars(key="code", text="\nb"),
+        StringChars(key="code", text="é"),
+    ]
