@@ -27,6 +27,7 @@ from quickapp.common.messages_mixin import MessagesMixin
 from quickapp.common.payload_logging import log_payload
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.perf_timer.tool_milestones import mark_tool_milestone
+from quickapp.common.proxy_tool_call import effective_tool_call
 from quickapp.common.utils import to_plain_dict
 from quickapp.config.dial_deployment import DialDeploymentParameters, DialDeploymentToolParameters
 from quickapp.config.tools.base import ConfigurableSchemaSimpleType, JsonTypeEnum, OpenAiToolConfig
@@ -230,7 +231,10 @@ class BaseDeploymentTool(StagedBaseTool):
                 continue
 
             for tc in msg.tool_calls:
-                if tc.function.name != tool_name:
+                call_name, call_arguments = effective_tool_call(
+                    tc.function.name, tc.function.arguments
+                )
+                if call_name != tool_name:
                     continue
 
                 # When session_id is provided, match calls that are either:
@@ -239,7 +243,7 @@ class BaseDeploymentTool(StagedBaseTool):
                 # - a follow-up (args["session_id"] == session_id): the LLM echoed it back
                 if session_id is not None:
                     try:
-                        call_args = json.loads(tc.function.arguments)
+                        call_args = json.loads(call_arguments)
                         is_anchor = tc.id == session_id
                         is_followup = call_args.get("session_id") == session_id
                         if not (is_anchor or is_followup):
@@ -255,7 +259,7 @@ class BaseDeploymentTool(StagedBaseTool):
 
                 tool_content, tool_custom_content = result_entry
 
-                user_msg = await self._build_user_message_from_tool_call(tc.function.arguments)
+                user_msg = await self._build_user_message_from_tool_call(call_arguments)
                 if user_msg is not None:
                     history.append(user_msg)
 

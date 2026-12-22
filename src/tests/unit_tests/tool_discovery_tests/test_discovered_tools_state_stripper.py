@@ -1,7 +1,9 @@
 from aidial_sdk.chat_completion import Attachment, CustomContent, Message, Role
 
-from quickapp.core.agent.lazy_loaded_tools_holder import DISCOVERED_TOOLS_STATE_KEY
-from quickapp.tool_discovery._discovered_tools_state_stripper import _DiscoveredToolsStateStripper
+from quickapp.tool_discovery._discovered_tools_state_stripper import (
+    DISCOVERED_TOOLS_STATE_KEY,
+    _DiscoveredToolsStateStripper,
+)
 
 
 def _transform(message: Message) -> Message:

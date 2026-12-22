@@ -10,6 +10,15 @@ def _make_provider(
 
 
 @pytest.mark.asyncio
+async def test_get_prompt_part_points_to_the_proxy_tool():
+    provider = _make_provider([])
+
+    part = await provider.get_prompt_part()
+
+    assert "internal_execute_deferred_tool" in part
+
+
+@pytest.mark.asyncio
 async def test_get_prompt_part_mentions_internal_tool_search():
     provider = _make_provider([])
 

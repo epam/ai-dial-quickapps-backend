@@ -4,7 +4,47 @@ from pydantic import BaseModel, Field
 
 from quickapp.config.dial_deployment import DialDeploymentToolConfig
 from quickapp.config.prompt import ToolSystemPromptConfig
-from quickapp.config.tools.base import BaseOpenAITool
+from quickapp.config.tools.base import (
+    BaseOpenAITool,
+    ConfigurableSchemaArray,
+    ConfigurableSchemaSimpleType,
+    JsonSchemaSimpleType,
+    JsonTypeEnum,
+    OpenAiToolConfig,
+)
+from quickapp.config.tools.display.paramenter import (
+    FormattedParameterConfig,
+    ParameterDisplayConfig,
+)
+
+DEFAULT_QUERY_PARAM = ConfigurableSchemaSimpleType(
+    type=JsonTypeEnum.string,
+    description="Query prompt to the tool",
+    display=ParameterDisplayConfig(
+        stage=FormattedParameterConfig(show_value_in_stage_title=True, name="**Prompt:** ")
+    ),
+)
+
+DEFAULT_ATTACHMENT_URLS_PARAM = ConfigurableSchemaArray(
+    type=JsonTypeEnum.array,
+    description="A list of full URLs for each attachment related to the tool call. Each item is a reference, never inline content: a DIAL file or resource path or an external `https://` URL. Personal file storage uses `files/bucket/foo.pdf`; composite resources include `projects/bucket/My%20Project/files/context/foo.pdf` and `skills/bucket/my-skill/files/reference.md`. These are examples, not a naming rule for all resources. Preserve the supplied resource path verbatim when adding `file:url::`; never change its root or prepend `files/`. Support for a resource type depends on the tool and receiving deployment. Inline forms (`file:data::`, `file:base64::`, `file:text::`, a literal `data:` URI) are not accepted and will be rejected. *Always provide a list*, even if there is only one attachment. Do not provide a single string; use a list with one element instead. If there are no attachments, provide an empty list.",
+    items=JsonSchemaSimpleType(type=JsonTypeEnum.string),
+    display=ParameterDisplayConfig(stage=FormattedParameterConfig(name="**Files:** ")),
+)
+
+
+def append_default_deployment_params(open_ai_tool: OpenAiToolConfig) -> OpenAiToolConfig:
+    """Add the `query` and `attachment_urls` parameters a deployment tool does not declare itself.
+
+    Shared by the eager tool list and the deferred tool definitions, so a tool has the same schema
+    whether it is listed up front or found by `internal_tool_search`.
+    """
+    properties = open_ai_tool.function.parameters.properties
+    if "query" not in properties:
+        properties["query"] = DEFAULT_QUERY_PARAM
+    if "attachment_urls" not in properties:
+        properties["attachment_urls"] = DEFAULT_ATTACHMENT_URLS_PARAM
+    return open_ai_tool
 
 
 class ConversationMode(BaseModel):

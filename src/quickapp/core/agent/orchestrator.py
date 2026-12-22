@@ -32,6 +32,7 @@ from quickapp.common.messages_mixin import MessagesMixin
 from quickapp.common.payload_logging import log_payload, summarize_roles
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.presentation_settings import PresentationSettings
+from quickapp.common.proxy_tool_call import tool_call_log_label
 from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.common.state_holder import StateHolder
@@ -53,9 +54,13 @@ def _log_messages(label: str, messages: list[Message]) -> None:
     log_payload(logger, f"{label}: %s", messages)
 
 
+def _tool_call_labels(tool_calls: list[AccumulatedToolCall]) -> list[str]:
+    return [tool_call_log_label(tc.name, tc.arguments) for tc in tool_calls]
+
+
 def _log_tool_calls(label: str, tool_calls: list[AccumulatedToolCall]) -> None:
     """Log tool calls as structure (names) plus a gated payload (arguments)."""
-    logger.debug("%s: %s", label, [tc.name for tc in tool_calls])
+    logger.debug("%s: %s", label, _tool_call_labels(tool_calls))
     log_payload(logger, f"{label}: %s", tool_calls)
 
 
@@ -212,7 +217,7 @@ class Orchestrator:
                 deployment=self.__orchestrator_deployment_name,
                 duration=format_duration(model_call_duration),
                 finish="tool_calls" if tool_calls else "stop",
-                tools=[tc.name for tc in tool_calls] if tool_calls else None,
+                tools=_tool_call_labels(tool_calls) if tool_calls else None,
                 content_length=len(stream_result.content),
                 tokens=(f"{usage.prompt_tokens}/{usage.completion_tokens}" if usage else None),
             )
@@ -293,7 +298,7 @@ class Orchestrator:
         )
         self.__perf_timer.add_milestone(period, "tools_executed")
         if not tool_call_results:
-            names = [tc.name for tc in tool_calls]
+            names = _tool_call_labels(tool_calls)
             raise RuntimeError(f"Tool call(s) {names} doesn't return any result.")
 
         logger.debug("Tool call results: count=%d", len(tool_call_results))

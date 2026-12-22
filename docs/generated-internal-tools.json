@@ -18,6 +18,25 @@
     ]
   },
   {
+    "name": "internal_execute_deferred_tool",
+    "description": "Call a tool found by internal_tool_search. Tools found that way are called only through this tool: pass the tool's name and its arguments exactly as its returned schema defines them. The result is the tool's own result.",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Name of a tool returned by internal_tool_search."
+      },
+      "arguments": {
+        "type": "object",
+        "properties": {},
+        "description": "Arguments of the tool as a JSON object that matches the parameters schema returned for it."
+      }
+    },
+    "required": [
+      "name",
+      "arguments"
+    ]
+  },
+  {
     "name": "internal_file_copy",
     "description": "Copy a file server-side in DIAL storage. Source can be relative (agent's home dir) or absolute files/... or projects/... URL. Destination must be relative. No bytes downloaded.",
     "properties": {
