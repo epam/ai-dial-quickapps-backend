@@ -305,3 +305,17 @@ async def test_sequential_calls_use_new_ids():
         await _ask(service, ["toolset/a"])
 
     assert len(set(sent_ids)) == 3, f"RPC ids repeat across calls: {sent_ids}"
+
+
+def test_is_available_with_a_channel():
+    assert _make_service(client_channel_id="test-channel").is_available() is True
+
+
+def test_is_not_available_without_a_channel():
+    assert _make_service(client_channel_id=None).is_available() is False
+
+
+def test_is_not_available_in_a_background_run():
+    service = _make_service(client_channel_id="test-channel")
+    with background_execution():
+        assert service.is_available() is False

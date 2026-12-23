@@ -141,10 +141,14 @@ class _QuickAppCompletion(ChatCompletion):
         # OpenAI-protocol convention when the upstream supplied no type: client-attributable
         # 4xx -> invalid_request_error, everything else -> runtime_error.
         default_type = "invalid_request_error" if status_code < 500 else "runtime_error"
+        # Extra fields of an error raised in-process (e.g. `toolsets` of a sign-in error) are part
+        # of its contract; upstream errors are other types and carry none here.
+        extra_fields = e.extra_fields if isinstance(e, DialHTTPException) else {}
         raise DialHTTPException(
             status_code=status_code,
             message=display,
             display_message=display,
             code=resolved.details.code,
             type=resolved.details.error_type or default_type,
+            **extra_fields,
         )

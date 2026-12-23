@@ -13,6 +13,7 @@ from quickapp.core.application._quick_app_completion import (
     _outgoing_status_code,
     _QuickAppCompletion,
 )
+from quickapp.mcp_tooling._toolset_signin_required_exception import ToolsetSigninRequiredException
 
 # The handler is a name-mangled private static method; reach it directly for unit testing.
 _handle_exception = _QuickAppCompletion._QuickAppCompletion__handle_exception  # type: ignore[attr-defined]
@@ -97,3 +98,31 @@ class TestHandleException:
         exc = excinfo.value
         assert exc.code == "content_filter"
         assert exc.type == "invalid_request_error"
+
+    def test_in_process_dial_error_keeps_extra_fields(self) -> None:
+        e = ToolsetSigninRequiredException(
+            toolset_ids=["toolsets/public/ts1"], labels=["MS Office 365"]
+        )
+        with pytest.raises(DialHTTPException) as excinfo:
+            _handle_exception(e, "0a1b2c3d")
+        exc = excinfo.value
+        assert exc.status_code == 403
+        assert exc.type == "permission_error"
+        assert exc.code == "toolset_signin_required"
+        assert exc.extra_fields == {"toolsets": ["toolsets/public/ts1"]}
+        assert exc.json_error()["error"]["toolsets"] == ["toolsets/public/ts1"]
+        assert exc.display_message is not None
+        assert exc.display_message.startswith(
+            "Sign in to these toolsets and run the request again: MS Office 365"
+        )
+        assert exc.display_message.endswith("(error reference: 0a1b2c3d)")
+
+    def test_upstream_error_has_no_extra_fields(self) -> None:
+        e = openai.BadRequestError(
+            "bad",
+            response=httpx.Response(400, request=httpx.Request("GET", "http://x/api")),
+            body=None,
+        )
+        with pytest.raises(DialHTTPException) as excinfo:
+            _handle_exception(e, "0a1b2c3d")
+        assert excinfo.value.extra_fields == {}

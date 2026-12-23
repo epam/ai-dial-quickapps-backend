@@ -44,6 +44,15 @@ class ClientChannelService:
         self.__client_channel_id = client_channel_id
         self.__settings = settings
 
+    def is_available(self) -> bool:
+        """Whether a question can reach the user in this request.
+
+        False without a client channel id (an API key, a script, a dial-scheduler run) and in a
+        background run, whose request, and so the client channel, is over. ``ask`` returns
+        ``NO_CHANNEL`` for every key in exactly these cases.
+        """
+        return self.__client_channel_id is not None and not is_background_execution()
+
     async def ask(
         self, method: str, params_by_key: dict[str, dict[str, str]]
     ) -> dict[str, ClientChannelResult]:
@@ -64,7 +73,7 @@ class ClientChannelService:
         )
 
         # A background call has no user to ask: its request, and so the client channel, is over.
-        if self.__client_channel_id is None or is_background_execution():
+        if not self.is_available():
             return self.__log_resolved({key: ClientChannelResult.NO_CHANNEL for key in keys}, start)
 
         # Core keys questions by id within the client channel: a reused id joins the old
