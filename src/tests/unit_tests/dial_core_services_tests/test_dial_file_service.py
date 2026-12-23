@@ -1,3 +1,5 @@
+import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -6,6 +8,7 @@ from aidial_client._exception import DialException, EtagMismatchError, ResourceN
 from quickapp.common.state_holder import StateHolder
 from quickapp.dial_core_services.dial_file_service import DialFileService
 from quickapp.dial_core_services.storage._v1_file_storage import V1FileStorage
+from quickapp.dial_core_services.storage.file_storage import FolderEntry
 from quickapp.shared.config_resolvers.file_loading_size_limit_resolver import (
     FileLoadingSizeLimitResolver,
 )
@@ -136,6 +139,18 @@ class TestDownloadFile:
         with pytest.raises(ResourceNotFoundError):
             await svc.download_file("files/missing.txt")
 
+    @pytest.mark.asyncio
+    async def test_cache_false_does_not_store_in_state_holder(self):
+        holder = StateHolder()
+        mock_client = _make_mock_dial_client(file_content=b"scan content")
+        svc = _make_service(dial_client=mock_client, state_holder=holder)
+
+        data, _ = await svc.download_file("files/scan.txt", cache=False)
+
+        assert data == b"scan content"
+        assert holder.get_file_data(url="files/scan.txt") is None
+        assert holder.get_file_metadata("files/scan.txt") is None
+
 
 class TestWriteFile:
     @pytest.mark.asyncio
@@ -218,6 +233,81 @@ class TestListFolder:
 
         with pytest.raises(ResourceNotFoundError):
             await svc.list_folder("files/appbucket/")
+
+    @pytest.mark.asyncio
+    async def test_list_folder_runs_levels_concurrently_with_bound(self):
+        storage = MagicMock()
+        in_flight = 0
+        max_in_flight = 0
+        subfolders = [f"files/appbucket/sub{i}/" for i in range(12)]
+
+        async def list_level(url: str) -> list[FolderEntry]:
+            nonlocal in_flight, max_in_flight
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            await asyncio.sleep(0.01)
+            in_flight -= 1
+            if url == "files/appbucket/":
+                return [FolderEntry(url=sub, is_folder=True, size=None) for sub in subfolders]
+            return [FolderEntry(url=f"{url}f.txt", is_folder=False, size=1)]
+
+        storage.list_level = AsyncMock(side_effect=list_level)
+        svc = DialFileService(
+            dial_client=_make_mock_dial_client(),
+            storage=storage,
+            state_holder=StateHolder(),
+        )
+
+        entries = await svc.list_folder("files/appbucket/", max_depth=2)
+
+        assert len(entries) == 24
+        assert 1 < max_in_flight <= 8
+
+    @pytest.mark.asyncio
+    async def test_list_folder_caches_per_request_and_invalidates_on_mutations(self):
+        mock_client = _make_mock_dial_client()
+        mock_client.files.delete = AsyncMock()
+        mock_client.files.copy_to = AsyncMock()
+        mock_client.files.move_to = AsyncMock()
+        child_item = SimpleNamespace(
+            url="files/appbucket/sub/a.txt", node_type="ITEM", content_length=5
+        )
+        sub_item = SimpleNamespace(
+            url="files/appbucket/sub/", node_type="FOLDER", content_length=None
+        )
+        root_meta = SimpleNamespace(url="files/appbucket/", node_type="FOLDER", items=[sub_item])
+        sub_meta = SimpleNamespace(
+            url="files/appbucket/sub/", node_type="FOLDER", items=[child_item]
+        )
+
+        async def get_meta(_kind: str, url: str) -> SimpleNamespace:
+            return root_meta if url == "files/appbucket/" else sub_meta
+
+        mock_client.metadata.get = AsyncMock(side_effect=get_meta)
+        svc = _make_service(dial_client=mock_client)
+
+        await svc.list_folder("files/appbucket/", max_depth=2)
+        await svc.list_folder("files/appbucket/", max_depth=2)
+        await svc.list_folder("files/appbucket/sub/", max_depth=1)
+        assert mock_client.metadata.get.await_count == 2
+
+        # Mutating a file invalidates ancestor folder caches.
+        await svc.write_file("files/appbucket/sub/b.txt", "hi", overwrite=True)
+        await svc.list_folder("files/appbucket/sub/", max_depth=1)
+        assert mock_client.metadata.get.await_count == 3
+
+        # Deleting invalidates affected caches again; copy/move invalidate too.
+        await svc.delete("files/appbucket/sub/b.txt")
+        await svc.list_folder("files/appbucket/sub/", max_depth=1)
+        assert mock_client.metadata.get.await_count == 4
+
+        await svc.copy("files/appbucket/sub/a.txt", "files/appbucket/sub/c.txt", overwrite=True)
+        await svc.list_folder("files/appbucket/sub/", max_depth=1)
+        assert mock_client.metadata.get.await_count == 5
+
+        await svc.move("files/appbucket/sub/c.txt", "files/appbucket/other/c.txt", overwrite=True)
+        await svc.list_folder("files/appbucket/sub/", max_depth=1)
+        assert mock_client.metadata.get.await_count == 6
 
 
 class TestInvalidateCache:

@@ -1,3 +1,5 @@
+import asyncio
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -53,7 +55,7 @@ def _make_folder_tool(
     else:
         service.list_folder.return_value = entries
 
-    async def _download(url: str):
+    async def _download(url: str, **_kwargs: Any):
         value = contents[url]
         if isinstance(value, Exception):
             raise value
@@ -262,7 +264,9 @@ class TestSearchFolderMode:
         )
         assert result.content == fenced_code_block("data/a.csv\n1:2026-Q1 row")
         # The .json was filtered out before any download was attempted.
-        tool._dial_file_service.download_file.assert_awaited_once_with("files/appbucket/data/a.csv")
+        tool._dial_file_service.download_file.assert_awaited_once_with(
+            "files/appbucket/data/a.csv", cache=False
+        )
 
     @pytest.mark.asyncio
     async def test_max_depth_passed_to_list_folder(self):
@@ -344,3 +348,49 @@ class TestSearchFolderMode:
         tool = _make_folder_tool(entries, contents)
         result = await tool._run_in_stage_async(stage_wrapper=None, path="d/", pattern="ERROR")
         assert result.content == "No matches found."
+
+    @pytest.mark.asyncio
+    async def test_folder_search_bounds_concurrency_and_stops_after_output_limit(self):
+        entries = [_file(f"files/appbucket/f{i:02d}.txt") for i in range(25)]
+        in_flight = 0
+        max_in_flight = 0
+        heavy = ("\n".join(f"ERROR {j} " + "x" * 200 for j in range(100))).encode()
+
+        service = make_service()
+        service.list_folder.return_value = entries
+
+        async def _download(url: str, **_kwargs: Any):
+            nonlocal in_flight, max_in_flight
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            await asyncio.sleep(0.01)
+            in_flight -= 1
+            return heavy, None
+
+        service.download_file.side_effect = _download
+        tool = _build(service, max_files_scanned=25)
+
+        result = await tool._run_in_stage_async(stage_wrapper=None, path="d/", pattern="ERROR")
+
+        assert "output truncated" in result.content
+        assert 1 <= max_in_flight <= 8
+        assert service.download_file.await_count < 25
+
+    @pytest.mark.asyncio
+    async def test_files_with_matches_skips_formatting_and_stops_early(self, monkeypatch):
+        entries = [_file("files/appbucket/a.txt"), _file("files/appbucket/b.txt")]
+        contents = {
+            "files/appbucket/a.txt": b"ERROR first\nERROR second",
+            "files/appbucket/b.txt": b"clean",
+        }
+        tool = _make_folder_tool(entries, contents)
+
+        def _fail_format(*_args: Any, **_kwargs: Any) -> str:
+            raise AssertionError("_format_matches should not be called in files_with_matches mode")
+
+        monkeypatch.setattr(tool, "_format_matches", _fail_format)
+
+        result = await tool._run_in_stage_async(
+            stage_wrapper=None, path="d/", pattern="ERROR", output_mode="files_with_matches"
+        )
+        assert result.content == fenced_code_block("a.txt")

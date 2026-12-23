@@ -19,6 +19,7 @@ class StateHolder(BaseModel):
     _file_data_dict: dict[str, bytes] = PrivateAttr(default_factory=dict)
     _file_metadata_dict: dict[str, FileMetadata] = PrivateAttr(default_factory=dict)
     _file_content_type_dict: dict[str, str] = PrivateAttr(default_factory=dict)
+    _folder_listings: dict[str, list[Any]] = PrivateAttr(default_factory=dict)
 
     def add_state(self, key: str, value: Any) -> None:
         logger.debug("Added state [%s] (type=%s)", key, type(value).__name__)
@@ -71,6 +72,24 @@ class StateHolder(BaseModel):
         self._file_data_dict.pop(key, None)
         self._file_metadata_dict.pop(key, None)
         self._file_content_type_dict.pop(key, None)
+
+    def get_folder_listing(self, folder_url: str) -> list[Any] | None:
+        entries = self._folder_listings.get(canonical_url(folder_url))
+        return list(entries) if entries is not None else None
+
+    def store_folder_listing(self, folder_url: str, entries: list[Any]) -> None:
+        self._folder_listings[canonical_url(folder_url)] = list(entries)
+
+    def invalidate_folder_listing(self, url: str) -> None:
+        target = canonical_url(url)
+        target_prefix = target if target.endswith("/") else f"{target}/"
+        stale = [
+            folder
+            for folder in self._folder_listings
+            if target.startswith(folder) or folder.startswith(target_prefix)
+        ]
+        for folder in stale:
+            del self._folder_listings[folder]
 
     @staticmethod
     def _get_file_key_by_url(url: str) -> str:

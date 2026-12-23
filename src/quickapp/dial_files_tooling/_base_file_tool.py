@@ -86,7 +86,7 @@ class _DialFileTool(StagedBaseTool, ABC):
         of aborting the whole search.
         """
         try:
-            data, _ = await self._dial_file_service.download_file(file_url)
+            data, _ = await self._dial_file_service.download_file(file_url, cache=False)
             return data.decode("utf-8")
         except (ValueError, UnicodeDecodeError):
             return None
