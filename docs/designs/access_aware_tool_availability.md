@@ -74,8 +74,8 @@ which is equivalent to disabled.
 - Loads the names lazily, on the first `is_accessible` call of a request, through `DeploymentNamesCoreService`
   (`dial_core_services/`). It calls `GET /v1/deployment-names?type=model,application,toolset` with the request's own
   `AsyncDial` client, so auth headers carry the calling user's credentials. Core returns a bare list of
-  `{"id", "object"}`; the response is validated strictly. The SDK has no method for this endpoint, so the call goes
-  through the client's HTTP layer.
+  `{"id", "object"}`; the client (`deployments.list_names(types=[...])`) parses it and wraps every transport, HTTP and
+  parsing failure in `DialException`, which the filter treats like any other query failure (fail open).
 - **No caching.** Each request makes one call; every consumer in that request awaits the same task.
 - There is deliberately **no prefetch**: the first consumer (`_DialAppResolver`, or `_DeploymentToolInitializer` when
   there are no DIAL app toolsets) needs the answer immediately, so starting the call earlier would overlap nothing,
@@ -124,7 +124,8 @@ Skips are logged at debug without any payload.
 ```
 
 Added latency per request when enabled (and at least one DIAL deployment tool is configured): the duration of one
-`GET /v1/deployment-names` call; bounded by the client timeout if Core is unresponsive, after which all tools are offered.
+`GET /v1/deployment-names` call; if Core is unresponsive it is bounded by the client timeout times the client's retry
+budget (`aidial-client` retries timeouts, 429 and 5xx), after which all tools are offered.
 
 ## Migration
 

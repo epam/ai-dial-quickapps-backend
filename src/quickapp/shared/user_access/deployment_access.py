@@ -3,6 +3,7 @@ import logging
 from urllib.parse import unquote
 
 import httpx
+from aidial_client import DialException
 from injector import inject
 
 from quickapp.dial_core_services.deployment_names_service import DeploymentNamesCoreService
@@ -38,7 +39,7 @@ class DeploymentAccess:
     async def __resolve(self) -> frozenset[str] | None:
         try:
             names = await self.__deployment_names_service.list_names()
-        except (httpx.HTTPError, ValueError) as e:
+        except (DialException, httpx.HTTPError, ValueError) as e:
             logger.warning(
                 "Could not load accessible deployments (%s); treating all as accessible",
                 type(e).__name__,

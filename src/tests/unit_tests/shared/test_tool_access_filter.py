@@ -2,6 +2,7 @@ from unittest.mock import MagicMock
 
 import httpx
 import pytest
+from aidial_client import DialException, ParsingDataError
 from fastapi_injector import Injected
 from injector import Binder, Module
 from starlette.testclient import TestClient
@@ -77,8 +78,10 @@ async def test_quoted_and_unquoted_ids_match() -> None:
             "server error", request=httpx.Request("GET", "http://x"), response=httpx.Response(500)
         ),
         ValueError("unexpected shape"),
+        DialException(message="Core unavailable", status_code=500),
+        ParsingDataError(message="bad body"),
     ],
-    ids=["transport", "403", "500", "bad-body"],
+    ids=["transport", "403", "500", "bad-body", "client-error", "client-parsing-error"],
 )
 async def test_fails_open_when_core_cannot_be_queried(failure: Exception) -> None:
     access = make_access_filter(_app_config(), make_deployment_names_service(failure))
