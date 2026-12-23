@@ -390,10 +390,10 @@ class StagedBaseTool(ABC, BaseModel, extra='allow'):
                 if skip_parameters:
                     # Arguments were already streamed into the adopted stage; only
                     # refine the title (e.g. py-interpreter ``title`` param).
-                    stage_wrapper.append_title_from_params(self._stage_parameters(params))
+                    stage_wrapper.append_title_from_params(self._stage_parameters(kwargs))
                 else:
                     # TODO: filter params ro remove attachment_urls if it's empty
-                    stage_wrapper.add_parameters(self._stage_parameters(params))
+                    stage_wrapper.add_parameters(self._stage_parameters(kwargs))
             self.__perf_timer.add_milestone(timer_name, "stage_params_added")
             result: ToolCallResult = await self._run_in_stage_async(
                 stage_wrapper, tool_call_id, *args, **params
