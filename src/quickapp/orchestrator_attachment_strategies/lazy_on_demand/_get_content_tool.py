@@ -7,12 +7,14 @@ request's project) pass through; schemeless references
 ``reports/img.png``) are resolved under the agent home via ``HomePathResolver``.
 Authorization of the underlying fetch is enforced upstream — DIAL Core gates
 ``files/`` access by the caller's bucket permissions, and the external-fetch policy
-gates ``http(s)``.
+gates ``http(s)``. A ``files/`` url that is not a chat attachment is probed first: Core
+refuses the whole orchestrator call when one attachment is unreadable.
 """
 
 import logging
 from typing import Any
 
+from aidial_client import DialException
 from aidial_sdk.chat_completion import Attachment
 from injector import AssistedBuilder, inject
 from pydantic import BaseModel, ConfigDict
@@ -43,6 +45,7 @@ from quickapp.common.url_classification import (
 from quickapp.common.utils import canonical_url
 from quickapp.config.application import StageDisplayLevel
 from quickapp.config.tools.internal import InternalTool
+from quickapp.dial_core_services.dial_file_service import DialFileService
 from quickapp.orchestrator_attachment_strategies.lazy_on_demand._attachment_acceptance import (
     _AttachmentAcceptance,
 )
@@ -75,6 +78,7 @@ class _ResolvedAttachment(BaseModel):
     url: str
     mime: str
     title: str
+    needs_access_check: bool = False
 
 
 @inject
@@ -90,6 +94,7 @@ class _GetContentTool(StagedBaseTool):
         deferred_stage_close_registry: DeferredStageCloseRegistry,
         materializer: _AttachmentMaterializer,
         home_resolver: HomePathResolver,
+        dial_file_service: DialFileService,
         project: PROJECT_CONTEXT,
         argument_transformers: list[ToolArgumentTransformer] | None = None,
         **kwargs: Any,
@@ -108,6 +113,7 @@ class _GetContentTool(StagedBaseTool):
         self.__stage_close_registry: DeferredStageCloseRegistry = deferred_stage_close_registry
         self.__materializer: _AttachmentMaterializer = materializer
         self.__home_resolver: HomePathResolver = home_resolver
+        self.__dial_file_service: DialFileService = dial_file_service
         self.__project = project
 
     def _tool_error(self, message: str) -> ToolErrorException:
@@ -138,6 +144,8 @@ class _GetContentTool(StagedBaseTool):
             self._ensure_mime_accepted(resolved)
         except InvalidToolCallParameterException as exc:
             raise self._tool_error(str(exc)) from exc
+        if resolved.needs_access_check:
+            await self._ensure_readable(resolved.url, display_url=normalized_url)
 
         return self._build_result(
             stage_wrapper,
@@ -208,6 +216,22 @@ class _GetContentTool(StagedBaseTool):
             "attachment_url", "Orchestrator deployment does not accept this file type."
         )
 
+    async def _ensure_readable(self, url: str, *, display_url: str) -> None:
+        """Raises ``ToolErrorException`` unless the app can read the DIAL file ``url``."""
+        try:
+            await self.__dial_file_service.get_metadata(url)
+        except DialException as exc:
+            logger.info("get_content tool rejected: access check failed (%s)", exc.status_code)
+            if exc.status_code == 403:
+                message = f"Access denied: the app has no permission to read {display_url}"
+            elif exc.status_code == 404:
+                message = f"File not found: {display_url}"
+            elif exc.status_code == 400:
+                message = f"Invalid DIAL file URL: {display_url}"
+            else:
+                message = f"Could not check access to {display_url}. Try again"
+            raise self._tool_error(message) from exc
+
     async def _resolve_external(self, normalized_url: str) -> _ResolvedAttachment:
         """Promote an external url to a durable DIAL file and resolve its display
         metadata. Raises ``InvalidToolCallParameterException`` if promotion is blocked.
@@ -240,7 +264,14 @@ class _GetContentTool(StagedBaseTool):
         else:
             mime = inferred_mime_type_for_file_context_url(normalized_url)
             title = normalized_url.rsplit("/", 1)[-1]
-        return _ResolvedAttachment(url=normalized_url, mime=mime, title=title)
+        return _ResolvedAttachment(
+            url=canonical,
+            mime=mime,
+            title=title,
+            # Chat attachments are already shared with the app; Core has no per-file
+            # metadata for project files, and skill files are not v1 files.
+            needs_access_check=matched is None and normalized_url.startswith("files/"),
+        )
 
     def _build_result(
         self,

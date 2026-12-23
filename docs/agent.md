@@ -778,6 +778,9 @@ The module is always registered; it is a no-op unless the app sets
 the `internal_file_*` tools speak). The relative form is resolved under the agent home to a `files/` URL
 via the shared `HomePathResolver` (see the Dependency Injection section) and then follows the DIAL
 passthrough path, so the model can hand a file-tool path straight to `internal_attachments_get_content`.
+Before attaching a `files/` URL, the tool reads the file's metadata and returns a tool error when the app cannot
+read it: DIAL Core would otherwise refuse the whole orchestrator call. Chat attachments, project files, skill
+files and promoted external files are not checked.
 DIAL deployment tools resolve relative `attachment_urls` the same way (`AttachmentResolver`).
 A skill file URL (`skills/<bucket>/<path>/files/<file_path>`, matched by `skill_root_of_file_url`, which rejects
 dot segments) is passed through by its own URL in both places, before `classify_url`; DIAL Core checks access when
