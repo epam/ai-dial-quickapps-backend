@@ -79,7 +79,7 @@ This is phase 1 of a three-phase feature; later phases (breakdown, compaction) a
 ### Exposing the value
 
 - **What:** A `context_usage` entry in the choice `custom_content.state`.
-- **Owner:** `Orchestrator._persisting_state` via `StateHolder.add_state`.
+- **Owner:** `Orchestrator._collect_state` via `StateHolder.add_state`.
 - **Semantics:** Added before `choice.set_state(...)`, which may be called only once per choice; keys added later
   are lost. Shape:
 
@@ -143,8 +143,11 @@ ask for usage; providers that reject `stream_options` are not expected (already 
 
 | Component | Change |
 |---|---|
-| `_chat_completion_config_builder.py` | Always set `include_usage` for orchestrator calls; strip `context_usage` from history messages |
+| `_chat_completion_config_builder.py` | Always set `include_usage` for orchestrator calls; no longer depends on `PresentationSettings` |
+| `common/state_key_stripper.py` | New shared `PreInvocationTransformer` that removes one `custom_content.state` key from copies of messages and drops state / `custom_content` that end up empty |
+| `core/agent/_context_usage_state_stripper.py`, `agent_module.py` | `_ContextUsageStateStripper` strips `context_usage` from history before the model call; bound and registered as a pre-invocation transformer |
+| `tool_discovery/_discovered_tools_state_stripper.py` | Now a thin subclass of `StateKeyStripper` (behavior unchanged) |
 | `orchestrator.py` | Store last-call usage; add `context_usage` to state before `set_state` |
 | state keys / models | New constant + frozen Pydantic payload model |
-| tests | Unit: last call wins, absent without usage, independent of `SHOW_USAGE_STATISTICS` |
+| tests | Unit: last call wins, absent without usage, independent of `SHOW_USAGE_STATISTICS` (on and off), state stripper |
 | `docs/agent.md` | Short note on the field |

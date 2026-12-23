@@ -596,13 +596,14 @@ def _make_orchestrator(
     suppressed_attachment_registry: SuppressedAttachmentRegistry | None = None,
     state_holder: object | None = None,
     usage_statistics_service: object | None = None,
+    show_usage_statistics: bool = False,
 ) -> Orchestrator:
     messages_context = Mock()
     messages_context.append_message = Mock(side_effect=lambda msg: messages_list.append(msg))
     messages_context.messages = messages_list
 
     return Orchestrator(
-        presentation_settings=SimpleNamespace(show_usage_statistics=False),
+        presentation_settings=SimpleNamespace(show_usage_statistics=show_usage_statistics),
         messages_context=messages_context,
         choice=choice or Mock(add_attachment=Mock(), set_state=Mock()),
         state_holder=state_holder or Mock(get_state=Mock(return_value={}), add_state=Mock()),
@@ -711,6 +712,38 @@ class TestContextUsageState:
         await orchestrator.invoke()
 
         state_holder.add_state.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_context_usage_is_reported_alongside_usage_statistics(self):
+        stream_handler = Mock()
+        stream_handler.process_stream = AsyncMock(
+            return_value=_stream_result(
+                tool_calls=[], usage=SimpleNamespace(prompt_tokens=250, completion_tokens=20)
+            )
+        )
+        state_holder = Mock(get_state=Mock(return_value={}), add_state=Mock())
+        usage_statistics_service = Mock(process_usage_statistics=AsyncMock())
+        orchestrator = _make_orchestrator(
+            [],
+            choice=SpyChoice(),
+            state_holder=state_holder,
+            usage_statistics_service=usage_statistics_service,
+            stream_handler=stream_handler,
+            assistant_invoker_provider=Mock(
+                get=Mock(return_value=Mock(invoke=AsyncMock(return_value="stream")))
+            ),
+            show_usage_statistics=True,
+        )
+
+        await orchestrator.invoke()
+
+        assert _single_add_state_call(state_holder, STATE_KEY_CONTEXT_USAGE) == {
+            "prompt_tokens": 250,
+            "completion_tokens": 20,
+        }
+        usage_statistics_service.process_usage_statistics.assert_awaited_once()
+        (collected,), _ = usage_statistics_service.process_usage_statistics.await_args
+        assert [(u.prompt_tokens, u.completion_tokens) for u in collected] == [(250, 20)]
 
 
 class TestBuildToolExecutionHistory:

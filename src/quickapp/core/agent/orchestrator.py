@@ -209,7 +209,7 @@ class Orchestrator:
                 )
 
     def _record_usage(self, usage: Usage | None) -> None:
-        if not usage:
+        if usage is None:
             return
         # Last call wins: context size is what the model saw on its final call.
         self.__last_context_usage = ContextUsage(
