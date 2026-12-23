@@ -649,6 +649,7 @@ class TestContextUsageState:
     async def test_last_orchestrator_call_usage_wins(self):
         tool_result = Mock(
             usage=None,
+            form_schema=None,
             propagate_to_choice=[],
             attachments=None,
             annotations=None,

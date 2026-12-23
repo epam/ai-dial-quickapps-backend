@@ -15,11 +15,7 @@ from quickapp.config.agent_settings import AgentSettings
 from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT
 from quickapp.core.agent._prompt_cache_breakpoints import _PromptCacheBreakpoints
 from quickapp.core.agent._tool_choice_holder import _ToolChoiceHolder
-from quickapp.core.agent.models import (
-    STATE_KEY_CONTEXT_USAGE,
-    STATE_KEY_ORCHESTRATOR,
-    OpenAiToolConfigDict,
-)
+from quickapp.core.agent.models import STATE_KEY_ORCHESTRATOR, OpenAiToolConfigDict
 from quickapp.core.agent.orchestrator_capabilities import OrchestratorCapabilities
 
 logger = logging.getLogger(__name__)
@@ -177,31 +173,18 @@ class _ChatCompletionConfigBuilder:
         result: list[dict[str, Any]] = []
         for message in transformed_messages:
             msg_dict = message.model_dump(exclude_none=True, mode="json")
-            self._strip_client_state(msg_dict)
             self._promote_orchestrator_state_to_top_level(msg_dict)
             result.append(msg_dict)
         return result
 
     @staticmethod
-    def _get_state(msg_dict: dict[str, Any]) -> dict[str, Any] | None:
-        custom = msg_dict.get("custom_content")
-        if not isinstance(custom, dict):
-            return None
-        state = custom.get("state")
-        return state if isinstance(state, dict) else None
-
-    @staticmethod
-    def _strip_client_state(msg_dict: dict[str, Any]) -> None:
-        """Remove client-facing state keys from earlier turns; never forward them to the model."""
-        state = _ChatCompletionConfigBuilder._get_state(msg_dict)
-        if state is not None:
-            state.pop(STATE_KEY_CONTEXT_USAGE, None)
-
-    @staticmethod
     def _promote_orchestrator_state_to_top_level(msg_dict: dict[str, Any]) -> None:
         """Before calling the model, promote state.orchestrator to top-level state."""
-        state = _ChatCompletionConfigBuilder._get_state(msg_dict)
-        if state is None or STATE_KEY_ORCHESTRATOR not in state:
+        custom = msg_dict.get("custom_content")
+        if not isinstance(custom, dict):
+            return
+        state = custom.get("state")
+        if not isinstance(state, dict) or STATE_KEY_ORCHESTRATOR not in state:
             return
         orch = state.pop(STATE_KEY_ORCHESTRATOR, None)
         if isinstance(orch, dict):

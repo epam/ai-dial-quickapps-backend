@@ -44,6 +44,7 @@ from quickapp.config.tools.base import (
 from quickapp.config.tools.deployment import DialDeploymentTool, append_default_deployment_params
 from quickapp.core.agent._attachment_filter import _AttachmentFilter
 from quickapp.core.agent._chat_completion_config_builder import _ChatCompletionConfigBuilder
+from quickapp.core.agent._context_usage_state_stripper import _ContextUsageStateStripper
 from quickapp.core.agent._dial_system_prompt_initializer import _DialSystemPromptInitializer
 from quickapp.core.agent._form_value_content_transformer import _FormValueContentTransformer
 from quickapp.core.agent._messages_transformers import _AddSystemPromptTransformer
@@ -96,6 +97,7 @@ class AgentModule(Module):
         binder.bind(ChatStreamSinkFactory, to=ChatStreamSinkFactory, scope=NoScope)
         binder.bind(ChatCompletionStreamHandler, to=ChatCompletionStreamHandler, scope=NoScope)
         binder.bind(_AttachmentFilter, to=_AttachmentFilter, scope=request_scope)
+        binder.bind(_ContextUsageStateStripper, to=_ContextUsageStateStripper)
         binder.bind(
             SuppressedAttachmentRegistry, to=SuppressedAttachmentRegistry, scope=request_scope
         )
@@ -263,8 +265,9 @@ class AgentModule(Module):
     def provide_pre_invocation_transformers(
         self,
         attachment_filter: _AttachmentFilter,
+        context_usage_stripper: _ContextUsageStateStripper,
     ) -> list[PreInvocationTransformer]:
-        return [attachment_filter]
+        return [attachment_filter, context_usage_stripper]
 
     @multiprovider
     def provide_chat_completion_recovery_policies(self) -> list[ChatCompletionRecoveryPolicy]:

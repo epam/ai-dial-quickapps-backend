@@ -89,8 +89,9 @@ This is phase 1 of a three-phase feature; later phases (breakdown, compaction) a
 
   Context size = `prompt_tokens + completion_tokens`. The key is omitted when no usage was observed.
 - **Change:** New state-key constant and a frozen Pydantic model for the payload. The state restore path
-  (`_messages_setup.py`) only unpacks `tool_execution_history`, so the key stays on history messages; the config
-  builder strips it (`_strip_client_state`) before messages are sent to the model.
+  (`_messages_setup.py`) only unpacks `tool_execution_history`, so the key stays on history messages; a
+  `PreInvocationTransformer` (`_ContextUsageStateStripper`, built on the shared `StateKeyStripper`) removes it from
+  copies of the history before messages are sent to the model.
 
 ### Trade-off: why state, not a stage or streamed field
 
