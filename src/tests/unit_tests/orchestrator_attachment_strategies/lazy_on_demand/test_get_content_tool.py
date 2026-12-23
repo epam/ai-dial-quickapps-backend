@@ -20,6 +20,7 @@ from quickapp.common.messages_mixin import MessagesMixin
 from quickapp.common.project_context import ProjectContext
 from quickapp.core.agent import OrchestratorCapabilities
 from quickapp.dial_core_services.dial_file_promoter import DialFilePromoter
+from quickapp.dial_core_services.dial_file_service import DialFileService
 from quickapp.orchestrator_attachment_strategies.lazy_on_demand._attachment_acceptance import (
     _AttachmentAcceptance,
 )
@@ -65,6 +66,7 @@ def _make_tool(
     promoter: DialFilePromoter | None = None,
     home_resolver: MagicMock | None = None,
     project: ProjectContext | None = None,
+    dial_file_service: MagicMock | None = None,
 ) -> _GetContentTool:
     caps = OrchestratorCapabilities(
         deployment=SimpleNamespace(  # type: ignore[arg-type]
@@ -92,6 +94,7 @@ def _make_tool(
         deferred_stage_close_registry=MagicMock(),
         materializer=materializer,
         home_resolver=home_resolver or _make_home_resolver(),
+        dial_file_service=dial_file_service or MagicMock(spec=DialFileService),
         project=project,
     )
 
@@ -370,3 +373,55 @@ class TestSkillUrls:
             await tool._run_in_stage_async(
                 stage_wrapper=None, attachment_url="skills/b/s/files/../../files/b/a.pdf"
             )
+
+
+class TestAccessCheck:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("reference", "checked_url"),
+        [
+            ("files/bucket/orphan.pdf", "files/bucket/orphan.pdf"),
+            ("reports/a.pdf", "files/bucket/appdata/app/home/reports/a.pdf"),
+            ("files/bucket/my report.pdf", "files/bucket/my%20report.pdf"),
+            ("files/bucket/my%20report.pdf", "files/bucket/my%20report.pdf"),
+        ],
+    )
+    async def test_unattached_file_is_checked(self, reference: str, checked_url: str):
+        service = MagicMock(spec=DialFileService)
+        tool = _make_tool(["application/pdf"], dial_file_service=service)
+
+        result = await tool._run_in_stage_async(stage_wrapper=None, attachment_url=reference)
+
+        service.get_metadata.assert_awaited_once_with(checked_url)
+        assert result.attachments is not None
+        assert result.attachments[0].url == checked_url
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "reference",
+        [
+            "files/bucket/attached.pdf",
+            "projects/b/My%20P/files/context/a.pdf",
+            "skills/b/s/files/docs/a.pdf",
+            "https://example.com/a.pdf",
+        ],
+    )
+    async def test_other_references_are_not_checked(self, reference: str):
+        attachment = Attachment(url="files/bucket/attached.pdf", type="application/pdf")
+        promoter = MagicMock(spec=DialFilePromoter)
+        promoter.promote = AsyncMock(
+            return_value=_file_meta("files/bucket/a.pdf", "a.pdf", "application/pdf")
+        )
+        service = MagicMock(spec=DialFileService)
+        tool = _make_tool(
+            ["application/pdf"],
+            messages=[_user_msg_with(attachment)],
+            promoter=promoter,
+            project=_PROJECT,
+            dial_file_service=service,
+        )
+
+        result = await tool._run_in_stage_async(stage_wrapper=None, attachment_url=reference)
+
+        assert result.attachments
+        service.get_metadata.assert_not_awaited()
