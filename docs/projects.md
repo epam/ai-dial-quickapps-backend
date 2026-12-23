@@ -51,9 +51,11 @@ A project lives under Core's `projects/{bucket}/{path}/files/`:
    `copy_file` / `move_file` destinations, `web_fetch` `save_path`) accept relative paths only, so they never write
    outside `artifacts/`. Given any `files/...` or `projects/...` URL, they ask for a relative path.
 7. **Tool outputs.** Files that tools produce for the user (MCP tool files, REST response files, code interpreter
-   charts) are saved to `artifacts/`, so Chat lists them as the project's **Outputs**. Internal files (large-result
-   offloads, external URLs downloaded for a deployment or the interpreter) stay in the app's appdata. Outside a
-   project both go to appdata, as before.
+   charts) are saved to `artifacts/`, so Chat lists them as the project's **Outputs**. An MCP content block whose
+   `annotations.audience` leaves out `"user"` (e.g. `["assistant"]`: page images the agent inspects) is a working
+   file: it stays in the app's appdata. Internal files (large-result offloads, external URLs downloaded for a
+   deployment or the interpreter) stay in the app's appdata too. Outside a project all of them go to appdata, as
+   before.
 8. **Downstream.** DIAL deployment attachments accept home-relative paths in every chat, like `get_content`. Project
    files go to deployments as `url` attachments as is; a deployment or the code interpreter that can't read `projects/` URLs answers with its own error, shown as a tool
    error. Nested apps, MCP servers and REST API tools receive `x-project-id` like any other `X-*` header.
@@ -90,4 +92,4 @@ denied; the app has no permission for it"). It goes through the tool's fallback 
 
 | Suite | Runs | Covers |
 |---|---|---|
-| `src/tests/integration_tests/test_projects.py` | with the other integration tests (`make integration_test MODEL=...`): in-process, static key; skipped when Core has no v2 project API | instructions, `context/` read, a file written in chat 1 found in chat 2 under `artifacts/`, no header, an MCP file output in `artifacts/` |
+| `src/tests/integration_tests/test_projects.py` | with the other integration tests (`make integration_test MODEL=...`): in-process, static key; skipped when Core has no v2 project API | instructions, `context/` read, a file written in chat 1 found in chat 2 under `artifacts/`, no header, an MCP file output in `artifacts/`, an assistant-only MCP file (`audience: ["assistant"]`) kept out of `artifacts/` |

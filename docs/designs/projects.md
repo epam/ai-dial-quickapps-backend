@@ -216,7 +216,7 @@ flowchart LR
 
   | Caller | Root |
   |---|---|
-  | MCP tool files (`_mcp_tool.py` → `upload_output_attachment`) | output root: `artifacts/` in a project, the appdata root otherwise (as today) |
+  | MCP tool files (`_mcp_tool.py` → `upload_output_attachment`) | output root: `artifacts/` in a project, the appdata root otherwise (as today). A content block whose MCP `annotations.audience` leaves out `"user"` (a working file for the model) → appdata (`upload_appdata_attachment`) |
   | REST response files (`_rest_api_tool.py`) | output root |
   | Interpreter charts (`display_content_processor.py` → `upload_output_bytes`) | output root |
   | Offloads (`_offload_processor.py`) | appdata (D6) |

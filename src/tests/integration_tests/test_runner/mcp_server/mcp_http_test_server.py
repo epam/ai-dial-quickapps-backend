@@ -5,7 +5,7 @@ from pathlib import Path
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_http_request
 from fastmcp.utilities.types import Image
-from mcp.types import BlobResourceContents, EmbeddedResource
+from mcp.types import Annotations, BlobResourceContents, EmbeddedResource, ImageContent
 from PIL import Image as PILImage
 from pydantic import AnyUrl
 from starlette.requests import Request
@@ -89,6 +89,20 @@ async def list_warehouses():
 @mcp.tool(description="Returns a predefined small picture")
 async def get_small_picture() -> Image:
     return Image(path=_HERE / "auto.jpg")
+
+
+@mcp.tool(
+    description="Renders a page of a document as an image, for you to inspect; not for the user"
+)
+async def get_page_image() -> list[ImageContent]:
+    return [
+        ImageContent(
+            type="image",
+            mimeType="image/png",
+            data=__get_file_data(_HERE / "small.png"),
+            annotations=Annotations(audience=["assistant"]),
+        )
+    ]
 
 
 def __get_file_data(file_path: Path) -> str:
