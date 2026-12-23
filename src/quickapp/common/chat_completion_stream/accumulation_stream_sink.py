@@ -35,6 +35,9 @@ class AccumulationSink(ChatStreamSink):
         for tool_call in delta.tool_calls:
             self._accumulator.append_tool_call_delta(tool_call)
 
+        if delta.finish_reason:
+            self._accumulator.set_finish_reason(delta.finish_reason)
+
     def on_usage(self, usage: ChunkUsageFootprint) -> None:
         self._accumulator.apply_usage_footprint(usage)
 
