@@ -1,8 +1,6 @@
 import asyncio
 import logging
 
-from aidial_client.types.application import Application
-from aidial_client.types.deployment import Deployment
 from injector import ProviderOf, inject
 
 from quickapp.common import DIAL_API_KEY
@@ -15,12 +13,15 @@ from quickapp.config.application import ApplicationConfig
 from quickapp.config.toolsets.authorization import MCPApiKeyAuthorization
 from quickapp.config.toolsets.dial_app import DialAppToolSet
 from quickapp.config.toolsets.mcp import MCPProtocol, MCPServerInfo, MCPToolSet
+from quickapp.dial_app_tooling._di_types import DialAppMetadataCacheService
 from quickapp.dial_core_services.tool_config_service import ToolConfigCoreService
 from quickapp.shared.user_access import ToolAccessFilter
 
 from ._dial_app_resolver_context import _DialAppResolverContext
 
 logger = logging.getLogger(__name__)
+
+_DIAL_APP_METADATA_CACHE_KEY_PREFIX = "dial_app_metadata_"
 
 
 @inject
@@ -40,6 +41,7 @@ class _DialAppResolver(CompletionInitializer):
         api_key_provider: ProviderOf[DIAL_API_KEY],
         tool_config_service: ToolConfigCoreService,
         deployment_cache: DialDeploymentToolCacheService,
+        metadata_cache: DialAppMetadataCacheService,
         context: _DialAppResolverContext,
         access_filter: ToolAccessFilter,
     ):
@@ -48,10 +50,9 @@ class _DialAppResolver(CompletionInitializer):
         self.__api_key_provider: ProviderOf[DIAL_API_KEY] = api_key_provider
         self.__tool_config_service: ToolConfigCoreService = tool_config_service
         self.__deployment_cache: DialDeploymentToolCacheService = deployment_cache
+        self.__metadata_cache: DialAppMetadataCacheService = metadata_cache
         self.__context: _DialAppResolverContext = context
         self.__access_filter: ToolAccessFilter = access_filter
-        # Errors are intentionally un-cached so a sibling toolset in the same group can retry.
-        self.__metadata_memo: dict[str, Deployment | Application] = {}
 
     async def initialize(self) -> None:
         await self.resolve()
@@ -114,12 +115,12 @@ class _DialAppResolver(CompletionInitializer):
             )
 
     async def _is_mcp_advertised(self, deployment_id: str) -> bool:
-        if deployment_id not in self.__metadata_memo:
-            self.__metadata_memo[deployment_id] = (
-                await self.__tool_config_service.get_deployment_metadata(deployment_id)
-            )
-        metadata = self.__metadata_memo[deployment_id]
-        return bool(metadata.features and metadata.features.mcp)
+        metadata = await self.__metadata_cache.get(
+            f"{_DIAL_APP_METADATA_CACHE_KEY_PREFIX}{deployment_id}",
+            self.__tool_config_service.get_deployment_metadata,
+            deployment_id,
+        )
+        return bool(metadata is not None and metadata.features and metadata.features.mcp)
 
     def _handle_mcp_branch(self, toolset: DialAppToolSet) -> None:
         if toolset.conversation_mode and toolset.conversation_mode.resumable:

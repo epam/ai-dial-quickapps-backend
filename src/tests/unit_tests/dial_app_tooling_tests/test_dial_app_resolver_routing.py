@@ -2,6 +2,7 @@ import pytest
 
 from quickapp.config.tool_access_filter import ToolAccessFilterConfig
 from quickapp.config.toolsets.dial_app import DialAppToolSet
+from quickapp.dial_app_tooling._di_types import DialAppMetadataCacheService
 from tests.unit_tests.common.common import (
     create_app_configuration,
     make_access_filter,
@@ -127,3 +128,61 @@ async def test_inaccessible_deployment_is_skipped_without_metadata_fetch():
     assert context.resolved_mcp_toolsets == []
     assert context.resolved_deployment_tools == []
     assert context.exceptions == []
+
+
+@pytest.mark.asyncio
+async def test_metadata_cache_reused_across_requests():
+    metadata_cache = DialAppMetadataCacheService()
+    toolset = DialAppToolSet(name="app", deployment_id="applications/bucket/my-app")
+
+    resolver1, context1, svc1, _ = make_resolver(
+        toolsets=[toolset],
+        metadata=make_metadata(mcp=True),
+        metadata_cache=metadata_cache,
+    )
+    await resolver1.resolve()
+
+    resolver2, context2, svc2, _ = make_resolver(
+        toolsets=[toolset],
+        metadata=make_metadata(mcp=False),
+        metadata_cache=metadata_cache,
+    )
+    await resolver2.resolve()
+
+    svc1.get_deployment_metadata.assert_awaited_once_with("applications/bucket/my-app")
+    svc2.get_deployment_metadata.assert_not_awaited()
+    assert len(context1.resolved_mcp_toolsets) == 1
+    assert len(context2.resolved_mcp_toolsets) == 1
+
+
+@pytest.mark.asyncio
+async def test_metadata_cache_expiry_reloads_updated_mcp_advertisement(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr("quickapp.common.cache.time.time", lambda: now[0])
+
+    metadata_cache = DialAppMetadataCacheService(ttl=60.0)
+    toolset = DialAppToolSet(name="app", deployment_id="applications/bucket/my-app")
+
+    resolver1, context1, svc1, _ = make_resolver(
+        toolsets=[toolset],
+        metadata=make_metadata(mcp=False),
+        tool_config=make_tool_config(),
+        metadata_cache=metadata_cache,
+    )
+    await resolver1.resolve()
+    assert len(context1.resolved_deployment_tools) == 1
+    assert len(context1.resolved_mcp_toolsets) == 0
+    assert svc1.get_deployment_metadata.await_count == 1
+
+    # Advance past TTL and advertise MCP on the application.
+    now[0] += 61.0
+    resolver2, context2, svc2, _ = make_resolver(
+        toolsets=[toolset],
+        metadata=make_metadata(mcp=True),
+        metadata_cache=metadata_cache,
+    )
+    await resolver2.resolve()
+
+    svc2.get_deployment_metadata.assert_awaited_once_with("applications/bucket/my-app")
+    assert len(context2.resolved_mcp_toolsets) == 1
+    assert len(context2.resolved_deployment_tools) == 0

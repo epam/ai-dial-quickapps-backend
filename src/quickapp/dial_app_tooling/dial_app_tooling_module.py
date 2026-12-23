@@ -1,13 +1,14 @@
 import logging
 
 from fastapi_injector import request_scope
-from injector import Binder, Module, ProviderOf, multiprovider
+from injector import Binder, Module, ProviderOf, multiprovider, singleton
 
 from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.common.exceptions import InitializationException
 from quickapp.config.tools.deployment import DialDeploymentTool
 from quickapp.config.toolsets.dial_mcp import DialMCPToolSet
 from quickapp.config.toolsets.mcp import MCPToolSet
+from quickapp.dial_app_tooling._di_types import DialAppMetadataCacheService
 
 from ._dial_app_resolver import _DialAppResolver
 from ._dial_app_resolver_context import _DialAppResolverContext
@@ -19,6 +20,7 @@ class DialAppToolingModule(Module):
     def configure(self, binder: Binder) -> None:
         binder.bind(_DialAppResolver, to=_DialAppResolver, scope=request_scope)
         binder.bind(_DialAppResolverContext, to=_DialAppResolverContext, scope=request_scope)
+        binder.bind(DialAppMetadataCacheService, to=DialAppMetadataCacheService, scope=singleton)
         logger.debug("DialAppToolingModule module configuration completed")
 
     @multiprovider

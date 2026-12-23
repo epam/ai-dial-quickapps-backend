@@ -110,15 +110,19 @@ class ToolConfigCoreService:
     ) -> Deployment | Application:
         deployment_model: Deployment | None = None
         application_model: Application | None = None
-        try:
-            logger.debug(f"Getting deployment metadata for {deployment}")
-            deployment_model = await dial_client.deployments.get(deployment)
-        except DialException as e:
-            if e.status_code == 404:
-                logger.debug(f"No deployment found, trying application for {deployment}")
-                application_model = await dial_client.application.get(deployment)
-            else:
-                raise
+        if deployment.startswith("applications/"):
+            logger.debug(f"Getting application metadata for {deployment}")
+            application_model = await dial_client.application.get(deployment)
+        else:
+            try:
+                logger.debug(f"Getting deployment metadata for {deployment}")
+                deployment_model = await dial_client.deployments.get(deployment)
+            except DialException as e:
+                if e.status_code == 404:
+                    logger.debug(f"No deployment found, trying application for {deployment}")
+                    application_model = await dial_client.application.get(deployment)
+                else:
+                    raise
 
         model = deployment_model or application_model
         if model is None:
