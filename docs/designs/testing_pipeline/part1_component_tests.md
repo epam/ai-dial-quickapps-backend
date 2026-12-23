@@ -4,7 +4,7 @@
 - **Issue:** [I#864](https://github.com/epam/ai-dial-quickapps-backend/issues/864)
 - **Dependencies:**
   - None
-- **Related:** Part 2: Contract and Eval Stages (separate design, to follow)
+- **Related:** [Part 2: Contract and Eval Stages](part2_contract_and_eval.md) (draft)
 
 ## Problem Statement
 
@@ -22,7 +22,7 @@ model X behave well*. As a result it is slow, flaky, red on CI and expensive to 
 There is no deterministic, network-free test of the app's cross-module flows, so no integration test gates PRs today.
 
 This part adds that test: the **component stage**. The question *does model X behave well* and drift of the Core API
-are covered by Part 2, a separate design.
+are covered by [Part 2](part2_contract_and_eval.md).
 
 ## Design Goals
 
@@ -170,7 +170,7 @@ is **visible** (the stale-cassettes summary, plus a snapshot diff if the request
 
 ## Out of Scope
 
-- **Contract and eval stages, retiring the old suite:** Part 2, a separate design.
+- **Contract and eval stages, retiring the old suite:** [Part 2](part2_contract_and_eval.md).
 - **MCP through Core's proxy (`dial-mcp`, `dial-app` over MCP):** the main production MCP path, so it should get PR-gate coverage later. It needs MCP-aware matching (JSON-RPC `method` + tool name + arguments, response `id` rewritten on replay, sessionless replay) and a real MCP toolset registered in Core for recording. Until then Part 2 covers it.
 - **YAML cases:** a test written as data (app config, messages with attachments and other UI inputs, optional `expect:`), collected by a pytest plugin, so a case needs no Python. Deferred until the Python harness has settled. Open details for its own design: collection rules, local-server URLs in configs, multi-turn history, attachment upload, a shared `configs/` folder, per-turn `expect:`.
 - **Pruning unit tests that overlap component tests:** only after the component stage has proven itself.
@@ -199,7 +199,7 @@ Small PRs, each reviewable on its own. Generated case files are marked `linguist
 
 | # | PR | Content | Depends on |
 |---|---|---|---|
-| 1 | `docs: component tests design` | This design (Part 1) | — |
+| 1 | `docs: testing pipeline designs` | This design (Part 1) and the Part 2 draft | — |
 | 2 | `refactor(tests): share the MCP test server` | Move it to `src/tests/test_servers/mcp/`, `pillow` to the test group, drop the header `print`; integration tests unchanged | — |
 | 3 | `feat(agent): expose current tool_call_id` | `current_tool_call_id` ContextVar in `core/agent/`, set by `ToolExecutor`, plus unit tests | — |
 | 4 | `test: component-test recorder` | `recording.py`, `vcrpy`, and unit tests of the recorder itself (key, scrubbing, serializer, keep-only-on-pass) | 3 |
