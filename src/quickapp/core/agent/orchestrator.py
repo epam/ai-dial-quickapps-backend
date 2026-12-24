@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
-from aidial_sdk.chat_completion import Choice
+from aidial_sdk.chat_completion import Choice, Status
 from aidial_sdk.chat_completion.chunks import ArbitraryChunk
 from aidial_sdk.chat_completion.request import CustomContent, Message, Role
 from injector import ProviderOf, inject
@@ -24,9 +24,16 @@ from quickapp.common.chat_completion_stream.handler import (
     ChatCompletionStreamHandler,
     ChatStreamConfig,
 )
+from quickapp.common.chat_completion_stream.json_object_argument_streamer import (
+    argument_being_written,
+)
+from quickapp.common.chat_completion_stream.models import FINISH_REASON_LENGTH
 from quickapp.common.chat_completion_stream.stream_result import ChatStreamAccumulator
 from quickapp.common.chat_completion_stream.tool_call import AccumulatedToolCall
-from quickapp.common.exceptions import OrchestratorExceedMaxIterationsException
+from quickapp.common.exceptions import (
+    ModelOutputTruncatedException,
+    OrchestratorExceedMaxIterationsException,
+)
 from quickapp.common.lifecycle_logging import format_duration, format_event
 from quickapp.common.messages_mixin import MessagesMixin
 from quickapp.common.payload_logging import log_payload, summarize_roles
@@ -36,6 +43,7 @@ from quickapp.common.proxy_tool_call import tool_call_log_label
 from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
 from quickapp.common.state_holder import StateHolder
+from quickapp.common.tool_call_result import ToolCallResult
 from quickapp.common.url_sanitization import sanitize_url
 from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConfig
 from quickapp.core.agent._suppressed_attachment_registry import SuppressedAttachmentRegistry
@@ -216,12 +224,23 @@ class Orchestrator:
                 iteration=self.__iterations_counter,
                 deployment=self.__orchestrator_deployment_name,
                 duration=format_duration(model_call_duration),
-                finish="tool_calls" if tool_calls else "stop",
+                finish=stream_result.finish_reason,
                 tools=_tool_call_labels(tool_calls) if tool_calls else None,
                 content_length=len(stream_result.content),
                 tokens=(f"{usage.prompt_tokens}/{usage.completion_tokens}" if usage else None),
             )
         )
+
+        if stream_result.usage and self.__SHOW_USAGE_STATISTICS:
+            self.__usage_statistics_list.append(
+                DeploymentUsage(
+                    model_name=self.__orchestrator_deployment_name,
+                    prompt_tokens=stream_result.usage.prompt_tokens,
+                    completion_tokens=stream_result.usage.completion_tokens,
+                )
+            )
+
+        self._raise_if_output_truncated(stream_result)
 
         # Thinking stages stay in custom_content (streamed to choice), not in state.
         response_state = dict(stream_result.state or {})
@@ -247,14 +266,6 @@ class Orchestrator:
             )
         )
 
-        if stream_result.usage and self.__SHOW_USAGE_STATISTICS:
-            self.__usage_statistics_list.append(
-                DeploymentUsage(
-                    model_name=self.__orchestrator_deployment_name,
-                    prompt_tokens=stream_result.usage.prompt_tokens,
-                    completion_tokens=stream_result.usage.completion_tokens,
-                )
-            )
         self.__perf_timer.add_milestone(period, "assistant_response_received")
         _log_messages("Message from agent", self.__messages_context.messages)
 
@@ -357,6 +368,67 @@ class Orchestrator:
         self.__form_schema_sent = True
         logger.debug("Propagating form_schema to choice")
         self.__choice.set_form_schema(form_schema)
+
+    def _raise_if_output_truncated(self, stream_result: ChatStreamAccumulator) -> None:
+        """Fail the turn if the model output hit the max_tokens limit."""
+        if stream_result.finish_reason != FINISH_REASON_LENGTH:
+            return
+        # Cut-off output is unusable (tool-call JSON included), and a retry hits the same limit.
+        tool_calls = stream_result.tool_calls
+        if not tool_calls:
+            stream_result.close_remaining_adopted_tool_stages(Status.FAILED)
+            raise ModelOutputTruncatedException()
+        # Output stops inside the last call, the only one cut off.
+        cut_off_call = tool_calls[-1]
+        error = ModelOutputTruncatedException(
+            cut_off_call.name, argument_being_written(cut_off_call.arguments)
+        )
+        if adopted := stream_result.adopted_tool_stages.get(cut_off_call.id):
+            adopted.stage.append_content(f"> ##### Error:\n{error}\n")
+        stream_result.close_remaining_adopted_tool_stages(Status.FAILED)
+        self._record_cut_off_tool_calls(stream_result.content, tool_calls, error)
+        raise error
+
+    def _record_cut_off_tool_calls(
+        self,
+        content: str,
+        tool_calls: list[AccumulatedToolCall],
+        error: ModelOutputTruncatedException,
+    ) -> None:
+        """Save a cut-off reply's calls as failed, so the model sees them in the next turn."""
+        cut_off_id = tool_calls[-1].id
+        # History drops external calls, so a result for one would have no matching call.
+        tool_calls = [tc for tc in tool_calls if tc.name not in self.__tool_names]
+        # The error text is for the user; the model needs to know to split the work.
+        model_message = (
+            f"Not run. Your reply hit the max_tokens limit while writing {error.target}, "
+            "so the arguments were cut off and could not be parsed. "
+            "The limit applies to every reply, so the same call will be cut off again. "
+            "Split the content across several smaller calls."
+        )
+        sdk_tool_calls = AccumulatedToolCall.to_sdk_tool_calls(tool_calls) or []
+        for sdk_tool_call in sdk_tool_calls:
+            if sdk_tool_call.id == cut_off_id:
+                # Providers reject cut-off JSON in history.
+                sdk_tool_call.function.arguments = "{}"
+        self.__messages_context.append_message(
+            Message(role=Role.ASSISTANT, content=content or " ", tool_calls=sdk_tool_calls)
+        )
+        for tc in tool_calls:
+            self.__messages_context.append_message(
+                ToolCallResult(
+                    tool_call_id=tc.id,
+                    content=(
+                        model_message
+                        if tc.id == cut_off_id
+                        else "Not run because another call in the same reply was cut off."
+                    ),
+                    content_type="text/plain",
+                    is_error=True,
+                ).to_tool_message()
+            )
+        # Saved model state replays the cut-off tool_use, which the provider rejects.
+        self.__state_holder.add_state(STATE_KEY_ORCHESTRATOR, {})
 
     def _surface_external_tool_calls(
         self, tool_calls: list[AccumulatedToolCall], period: str

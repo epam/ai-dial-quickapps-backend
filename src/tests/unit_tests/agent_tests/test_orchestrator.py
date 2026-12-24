@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 
 import openai
 import pytest
+from aidial_sdk.chat_completion import Status
 from aidial_sdk.chat_completion.chunks import ArbitraryChunk
 from aidial_sdk.chat_completion.request import (
     Attachment,
@@ -16,10 +17,12 @@ from aidial_sdk.chat_completion.request import (
 from quickapp.common import DeploymentUsage
 from quickapp.common.chat_completion_recovery import ChatCompletionRecoveryService
 from quickapp.common.chat_completion_stream.tool_call import AccumulatedToolCall
+from quickapp.common.exceptions import ModelOutputTruncatedException
 from quickapp.common.file_reference_pattern import to_file_url_reference
 from quickapp.common.messages_mixin import MessagesMixin
 from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
+from quickapp.common.tool_call_result import IS_ERROR_STATE_KEY
 from quickapp.common.tool_names import INTERNAL_ATTACHMENTS_GET_CONTENT_TOOL_NAME
 from quickapp.core.agent import Orchestrator
 from quickapp.core.agent._suppressed_attachment_registry import SuppressedAttachmentRegistry
@@ -74,6 +77,7 @@ async def test_invoke_no_tool_calls_processes_usage_and_sets_state():
         usage=SimpleNamespace(prompt_tokens=5, completion_tokens=7),
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -158,6 +162,7 @@ async def test_stream_phase_api_error_retries_after_recovery():
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -295,6 +300,7 @@ async def test_invoke_with_tool_calls_executes_tools_and_updates_state_and_messa
         usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
     assistant_result_no_tools = SimpleNamespace(
@@ -304,6 +310,7 @@ async def test_invoke_with_tool_calls_executes_tools_and_updates_state_and_messa
         usage=SimpleNamespace(prompt_tokens=2, completion_tokens=2),
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -419,6 +426,7 @@ async def test_invoke_with_stream_state_puts_only_response_state_under_orchestra
         state=stream_state,
         stages=[{"name": "Thinking", "content": "..."}],  # stages must not appear in state
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -501,6 +509,7 @@ async def test_invoke_tool_calls_returns_no_results_raises_runtime_error():
         usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -556,6 +565,136 @@ async def test_invoke_tool_calls_returns_no_results_raises_runtime_error():
 
     assert "doesn't return any result" in str(excinfo.value)
     tool_executor.execute.assert_awaited_once()
+
+
+def _cut_off_orchestrator(stream_result: SimpleNamespace) -> SimpleNamespace:
+    """Orchestrator whose single model call returns ``stream_result`` (finish_reason=length)."""
+    messages_list: list[Message] = []
+    messages_context = Mock()
+    messages_context.append_message = Mock(side_effect=lambda msg: messages_list.append(msg))
+    messages_context.messages = messages_list
+    choice = SpyChoice()
+    stream_handler = Mock(process_stream=AsyncMock(return_value=stream_result))
+    assistant_invoker = Mock(invoke=AsyncMock(return_value="stream"))
+    usage_statistics_service = Mock(process_usage_statistics=AsyncMock())
+    tool_executor = _mock_tool_executor(execute=AsyncMock())
+    state_holder = Mock(get_state=Mock(return_value={}), add_state=Mock())
+    orchestrator = Orchestrator(
+        presentation_settings=SimpleNamespace(show_usage_statistics=True),
+        messages_context=messages_context,
+        choice=choice,
+        state_holder=state_holder,
+        usage_statistics_service=usage_statistics_service,
+        tool_executor=tool_executor,
+        assistant_invoker_provider=Mock(get=Mock(return_value=assistant_invoker)),
+        stream_handler=stream_handler,
+        orchestrator_deployment=SimpleNamespace(deployment_id="test-model"),
+        app_config=SimpleNamespace(
+            orchestrator=SimpleNamespace(
+                max_iterations=5,
+                deployment=SimpleNamespace(deployment_id="test-model"),
+                propagate_stages=True,
+            )
+        ),
+        perf_timer=Mock(),
+        deferred_stage_close_registry=DeferredStageCloseRegistry(),
+        chat_completion_recovery=_recovery_service(messages_context),
+        tool_execution_history_policies=[],
+        tool_names=frozenset(),
+        request_async_close_registry=RequestAsyncCloseRegistry(),
+        suppressed_attachment_registry=SuppressedAttachmentRegistry(),
+        completion_hook_runners=[],
+    )
+    return SimpleNamespace(
+        orchestrator=orchestrator,
+        messages=messages_list,
+        tool_executor=tool_executor,
+        usage_service=usage_statistics_service,
+        state_holder=state_holder,
+    )
+
+
+_CUT_OFF_USAGE = DeploymentUsage(model_name="test-model", prompt_tokens=1, completion_tokens=300)
+
+
+def _cut_off_result(tool_calls: list[AccumulatedToolCall]) -> SimpleNamespace:
+    return SimpleNamespace(
+        content="partial answer",
+        attachments=[],
+        tool_calls=tool_calls,
+        usage=SimpleNamespace(prompt_tokens=1, completion_tokens=300),
+        state=None,
+        adopted_tool_stages={},
+        finish_reason="length",
+        close_remaining_adopted_tool_stages=Mock(),
+    )
+
+
+@pytest.mark.asyncio
+async def test_cut_off_text_reply_raises_truncated_error():
+    cut_off = _cut_off_orchestrator(_cut_off_result(tool_calls=[]))
+
+    with pytest.raises(ModelOutputTruncatedException):
+        await cut_off.orchestrator.invoke()
+
+    assert cut_off.messages == []
+    cut_off.usage_service.process_usage_statistics.assert_awaited_once_with([_CUT_OFF_USAGE])
+
+
+@pytest.mark.parametrize(
+    "arguments, expected",
+    [
+        (
+            '{"path": "work/content.json", "content": "abc',
+            "while writing the `content` argument of the `write_file` tool call",
+        ),
+        ('{"path": "work/content.json", "con', "while writing the `write_file` tool call"),
+        ('{"pa', "while writing the `write_file` tool call"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_cut_off_tool_call_names_tool_and_argument_without_running_tool(arguments, expected):
+    tool_call = _make_accumulated_tool_call(id="tc-1", name="write_file", arguments=arguments)
+    result = _cut_off_result(tool_calls=[tool_call])
+    stage = Mock()
+    result.adopted_tool_stages = {"tc-1": SimpleNamespace(stage=stage)}
+    cut_off = _cut_off_orchestrator(result)
+
+    with pytest.raises(ModelOutputTruncatedException, match=expected) as error:
+        await cut_off.orchestrator.invoke()
+
+    cut_off.tool_executor.execute.assert_not_awaited()
+    stage.append_content.assert_called_once_with(f"> ##### Error:\n{error.value}\n")
+    result.close_remaining_adopted_tool_stages.assert_called_once_with(Status.FAILED)
+    # Recorded as failed so the next turn's history shows the model what happened.
+    assistant, tool = cut_off.messages
+    assert assistant.tool_calls[0].function.arguments == "{}"
+    assert tool.tool_call_id == "tc-1" and expected in tool.content
+    assert "Split the content across several smaller calls" in tool.content
+    assert "administrator" not in tool.content
+    assert tool.custom_content.state == {IS_ERROR_STATE_KEY: True}
+    cut_off.state_holder.add_state.assert_any_call(STATE_KEY_ORCHESTRATOR, {})
+    cut_off.usage_service.process_usage_statistics.assert_awaited_once_with([_CUT_OFF_USAGE])
+
+
+@pytest.mark.asyncio
+async def test_cut_off_reply_keeps_complete_sibling_tool_call():
+    complete = _make_accumulated_tool_call(id="tc-1", name="read_file", arguments='{"path": "a"}')
+    last = _make_accumulated_tool_call(id="tc-2", name="write_file", arguments='{"content": "ab')
+    cut_off = _cut_off_orchestrator(_cut_off_result(tool_calls=[complete, last]))
+
+    with pytest.raises(ModelOutputTruncatedException):
+        await cut_off.orchestrator.invoke()
+
+    cut_off.tool_executor.execute.assert_not_awaited()
+    assistant, complete_result, last_result = cut_off.messages
+    assert [tc.function.arguments for tc in assistant.tool_calls] == ['{"path": "a"}', "{}"]
+    assert complete_result.tool_call_id == "tc-1"
+    assert complete_result.content == (
+        "Not run because another call in the same reply was cut off."
+    )
+    assert complete_result.custom_content.state == {IS_ERROR_STATE_KEY: True}
+    assert last_result.tool_call_id == "tc-2" and "`write_file`" in last_result.content
 
 
 def _mock_tool_executor(*, execute=None):
@@ -864,6 +1003,7 @@ async def test_invoke_terminal_flow_strips_get_content_attachments_in_saved_hist
         usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
     assistant_result_no_tools = SimpleNamespace(
@@ -873,6 +1013,7 @@ async def test_invoke_terminal_flow_strips_get_content_attachments_in_saved_hist
         usage=SimpleNamespace(prompt_tokens=2, completion_tokens=2),
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -998,6 +1139,7 @@ async def test_invoke_interrupted_flow_keeps_get_content_attachments_in_saved_hi
         usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -1092,6 +1234,7 @@ def _build_orchestrator_for_propagation(
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
     assistant_result_no_tools = SimpleNamespace(
@@ -1101,6 +1244,7 @@ def _build_orchestrator_for_propagation(
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -1367,6 +1511,7 @@ async def test_invoke_propagates_tool_form_schema_to_choice_once():
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
     assistant_result_no_tools = SimpleNamespace(
@@ -1376,6 +1521,7 @@ async def test_invoke_propagates_tool_form_schema_to_choice_once():
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -1464,6 +1610,7 @@ async def test_invoke_skips_form_schema_when_tool_has_none():
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
     assistant_result_no_tools = SimpleNamespace(
@@ -1473,6 +1620,7 @@ async def test_invoke_skips_form_schema_when_tool_has_none():
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -1555,6 +1703,7 @@ async def test_send_form_schema_propagates_to_choice_and_tool_message():
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
     assistant_result_no_tools = SimpleNamespace(
@@ -1564,6 +1713,7 @@ async def test_send_form_schema_propagates_to_choice_and_tool_message():
         usage=None,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
     assistant_invoker = Mock()
