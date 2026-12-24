@@ -2,7 +2,6 @@ import asyncio
 import logging
 from urllib.parse import unquote
 
-import httpx
 from aidial_client import DialException
 from injector import inject
 
@@ -39,7 +38,7 @@ class DeploymentAccess:
     async def __resolve(self) -> frozenset[str] | None:
         try:
             names = await self.__deployment_names_service.list_names()
-        except (DialException, httpx.HTTPError, ValueError) as e:
+        except DialException as e:
             logger.warning(
                 "Could not load accessible deployments (%s); treating all as accessible",
                 type(e).__name__,
