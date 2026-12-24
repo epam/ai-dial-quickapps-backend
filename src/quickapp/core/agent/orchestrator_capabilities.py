@@ -1,6 +1,8 @@
 from aidial_client.types.application import Application
 from aidial_client.types.deployment import Deployment, Features
 
+from quickapp.common.deployment_parameter_support import is_reasoning_effort_supported
+
 
 class OrchestratorCapabilities:
     """Request-scoped DialCore metadata for the orchestrator deployment.
@@ -31,3 +33,12 @@ class OrchestratorCapabilities:
         """Whether the deployment advertises ``features.cache`` (Core ``cacheSupported``)."""
         features = self._deployment.features
         return features is not None and features.cache is True
+
+    @property
+    def reasoning_efforts(self) -> list[str]:
+        """The ``features.reasoningEfforts`` the deployment advertises; empty means none."""
+        return list(self.features.reasoning_efforts)
+
+    def supports_reasoning_effort(self, value: str) -> bool:
+        """Whether the deployment advertises ``value`` in ``features.reasoningEfforts``."""
+        return is_reasoning_effort_supported(self.features, value)

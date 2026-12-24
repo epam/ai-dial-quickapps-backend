@@ -6,9 +6,12 @@ from aidial_sdk.chat_completion.request import Message
 from aidial_sdk.exceptions import InvalidRequestError
 from injector import inject
 
-from quickapp.common import RESPONSE_FORMAT, ForwardedHeaders
+from quickapp.common import REASONING_EFFORT, RESPONSE_FORMAT, ForwardedHeaders
 from quickapp.common.abstract.base_transformer import PreInvocationTransformer
-from quickapp.common.deployment_parameter_support import remove_unsupported_parameters
+from quickapp.common.deployment_parameter_support import (
+    REASONING_EFFORT_PARAM,
+    remove_unsupported_parameters,
+)
 from quickapp.common.dial_request_fields import CUSTOM_FIELDS, EXTRA_BODY, to_custom_fields_payload
 from quickapp.common.payload_logging import log_payload, payloads_enabled, summarize_roles
 from quickapp.common.presentation_settings import PresentationSettings
@@ -36,7 +39,9 @@ class _ChatCompletionConfigBuilder:
         capabilities: OrchestratorCapabilities,
         agent_settings: AgentSettings,
         prompt_cache_breakpoints: _PromptCacheBreakpoints,
+        reasoning_effort: REASONING_EFFORT,
     ) -> None:
+        self.__reasoning_effort: REASONING_EFFORT = reasoning_effort
         self.__orchestrator_deployment: ORCHESTRATOR_DEPLOYMENT = orchestrator_deployment
         self.__tools: list[OpenAiToolConfigDict] = tools
         self.__response_format = response_format
@@ -53,6 +58,10 @@ class _ChatCompletionConfigBuilder:
             exclude_none=True
         )
         remove_unsupported_parameters(chat_completion_config, self.__capabilities.features)
+        # The caller's value (already validated against the orchestrator's features) wins over the
+        # manifest default.
+        if self.__reasoning_effort is not None:
+            chat_completion_config[REASONING_EFFORT_PARAM] = self.__reasoning_effort
         self._move_custom_fields_to_extra_body(chat_completion_config)
         prepared_messages = self._prepare_messages(messages)
         all_tools = self._sort_tools()

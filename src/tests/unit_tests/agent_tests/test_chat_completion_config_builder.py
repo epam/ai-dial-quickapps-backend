@@ -26,6 +26,7 @@ def _make_builder(
     breakpoints_enabled: bool = True,
     features: dict | None = None,
     parameters_model: DialDeploymentParameters | None = None,
+    request_reasoning_effort: str | None = None,
 ) -> _ChatCompletionConfigBuilder:
     deployment = MagicMock()
     if parameters_model is not None:
@@ -51,6 +52,7 @@ def _make_builder(
         ),
         agent_settings=AgentSettings(PROMPT_CACHE_BREAKPOINTS_ENABLED=breakpoints_enabled),
         prompt_cache_breakpoints=_PromptCacheBreakpoints(),
+        reasoning_effort=request_reasoning_effort,
     )
 
 
@@ -197,6 +199,55 @@ def test_reasoning_effort_is_dropped_when_deployment_advertises_none():
     result = builder.build([])
 
     assert "reasoning_effort" not in result
+
+
+@pytest.mark.parametrize(
+    ("manifest", "request_value", "expected"),
+    [
+        ({"reasoning_effort": "high"}, "low", "low"),
+        ({}, "low", "low"),
+        ({"reasoning_effort": "high"}, None, "high"),
+        # The manifest value is unsupported and dropped; the caller's supported value still goes out.
+        ({"reasoning_effort": "minimal"}, "low", "low"),
+    ],
+    ids=[
+        "request_overrides_manifest",
+        "request_without_manifest",
+        "manifest_default",
+        "manifest_value_dropped",
+    ],
+)
+def test_request_reasoning_effort_takes_precedence_over_manifest(
+    manifest: dict, request_value: str | None, expected: str
+):
+    builder = _make_builder(
+        parameters={**manifest, "temperature": 0.5},
+        reasoning_efforts=["low", "high"],
+        request_reasoning_effort=request_value,
+    )
+
+    result = builder.build([])
+
+    assert result["reasoning_effort"] == expected
+    assert result["temperature"] == 0.5
+
+
+def test_no_reasoning_effort_anywhere_sends_none():
+    builder = _make_builder(reasoning_efforts=["low"])
+
+    assert "reasoning_effort" not in builder.build([])
+
+
+def test_request_reasoning_effort_leaves_the_app_config_untouched():
+    parameters = DialDeploymentParameters(reasoning_effort="high")
+    builder = _make_builder(
+        parameters_model=parameters,
+        reasoning_efforts=["low", "high"],
+        request_reasoning_effort="low",
+    )
+
+    assert builder.build([])["reasoning_effort"] == "low"
+    assert parameters.reasoning_effort == "high"
 
 
 @pytest.mark.parametrize(

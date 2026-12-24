@@ -319,6 +319,11 @@ See [docs/agent.md — Orchestrator attachment strategies](./agent.md#orchestrat
 - **Invalid picks are rejected** with an error naming the value when the model is not listed (streaming clients receive it as an error event). A listed model the user
   cannot access is refused by DIAL Core on the model call. Without a pick the default is used. An app called as a tool uses its default unless the caller sets
   `orchestrator_model` in the tool's configuration parameters.
+- **Request `reasoning_effort`.** A `reasoning_effort` in the chat completion request overrides the entry's
+  `parameters.reasoning_effort` on the orchestrator call (request > manifest > unset). A value the picked model does not
+  advertise in its `reasoningEfforts` is rejected with an error listing the supported values (streaming clients receive it
+  as an error event), whereas an unsupported manifest value is dropped with a warning. Deployment tools and delegated
+  tasks do not inherit it.
 - **Validation at load.** The manifest is rejected for an empty list, no default, several defaults, a duplicate
   `deployment_id` or `display_name`, or both `deployment` and `deployments` set.
 - **Migration.** Move the `deployment` object into `deployments` and add `"default": true`.

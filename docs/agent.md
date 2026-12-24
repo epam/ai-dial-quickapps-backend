@@ -108,6 +108,16 @@ skills) are visible to transformers:
   as a warning and the request proceeds without the parameter. Boolean flags are enforced only
   when Core defaults them to `true`, so `seed` (`seedSupported` defaults to `false`) is always
   sent.
+- **Request `reasoning_effort`**: a `reasoning_effort` in the chat completion request overrides the manifest
+  value (`orchestrator.deployments[*].parameters.reasoning_effort`) on the orchestrator call; the manifest value
+  stays the default (request > manifest > unset). The request value is checked against the orchestrator's
+  `features.reasoningEfforts` by `_OrchestratorDeploymentInitializer` (`OrchestratorCapabilities.supports_reasoning_effort`)
+  and an unsupported one is rejected with `InvalidRequestError` listing the supported values (raised after the
+  response stream opened, like an unlisted orchestrator pick). This differs from the manifest value, which is
+  dropped with a warning: the request value came from the caller, so the caller gets the error. The picked
+  orchestrator model (see [Orchestrator model selection](#orchestrator-model-selection)) is the one checked.
+  It applies to the orchestrator only: deployment tools keep their own `deployment.parameters.reasoning_effort`
+  and never inherit the request value, and a delegated task does not receive it.
 - **Message preprocessing**: after initializers, `_RequestContextSetup.setup_messages()` calls
   `_MessagesSetup.extract_tool_calls()` to expand packed tool-call state, then runs all
   `MessagesTransformer` instances (adding system prompts, injecting context notifications). After

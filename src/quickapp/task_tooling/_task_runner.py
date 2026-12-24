@@ -184,6 +184,9 @@ class TaskRunner:
             choice=choice,
             tool_allowlist=allowlist,
             is_task=True,
+            # The caller's orchestrator model is inherited, but its request `reasoning_effort` is
+            # not: that value was chosen for the caller's own turn, and the task runs as a
+            # separate bounded run on the manifest default.
             orchestrator_model=self.__caller.orchestrator_model,
         )
 
