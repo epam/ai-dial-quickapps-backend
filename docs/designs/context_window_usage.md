@@ -65,8 +65,10 @@ This is phase 1 of a three-phase feature; later phases (breakdown, compaction) a
 - **Owner:** `core/agent/orchestrator.py`.
 - **Semantics:** After each call in `_run_iteration`, `stream_result.usage` (when present) overwrites the stored
   value, so the last call wins. Tool and sub-agent usage is excluded: it is not part of the orchestrator's window.
-- **Change:** New private attribute, set in the new `_record_usage(...)`, which `_run_iteration` calls after each
-  orchestrator call.
+  A call cut off at `max_tokens` is recorded too: it is the last call of the turn and its tokens fill the window.
+- **Change:** New private attribute, set in the new `_record_usage(...)`, which `_run_iteration` calls right after
+  each orchestrator call, before the `max_tokens` truncation check. `_record_usage` also appends the call to the
+  usage statistics list (when `SHOW_USAGE_STATISTICS` is on), so each call is counted exactly once.
 
 ### Always requesting orchestrator usage
 

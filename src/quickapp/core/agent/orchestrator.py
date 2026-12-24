@@ -257,18 +257,17 @@ class Orchestrator:
                 finish=stream_result.finish_reason,
                 tools=_tool_call_labels(tool_calls) if tool_calls else None,
                 content_length=len(stream_result.content),
-                tokens=(f"{usage.prompt_tokens}/{usage.completion_tokens}" if usage else None),
+                tokens=(
+                    f"{usage.prompt_tokens}/{usage.completion_tokens}"
+                    if usage is not None
+                    else None
+                ),
             )
         )
 
-        if stream_result.usage and self.__SHOW_USAGE_STATISTICS:
-            self.__usage_statistics_list.append(
-                DeploymentUsage(
-                    model_name=self.__orchestrator_deployment_name,
-                    prompt_tokens=stream_result.usage.prompt_tokens,
-                    completion_tokens=stream_result.usage.completion_tokens,
-                )
-            )
+        # Before the truncation check: a call cut off at max_tokens still spent tokens and still
+        # fills the context window.
+        self._record_usage(usage)
 
         self._raise_if_output_truncated(stream_result)
 
@@ -296,7 +295,6 @@ class Orchestrator:
             )
         )
 
-        self._record_usage(usage)
         self.__perf_timer.add_milestone(period, "assistant_response_received")
         _log_messages("Message from agent", self.__messages_context.messages)
 

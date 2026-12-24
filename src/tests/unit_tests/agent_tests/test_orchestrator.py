@@ -780,6 +780,7 @@ def _stream_result(*, tool_calls: list, usage: object | None) -> SimpleNamespace
         usage=usage,
         state=None,
         adopted_tool_stages={},
+        finish_reason=None,
         close_remaining_adopted_tool_stages=Mock(),
     )
 
@@ -883,6 +884,19 @@ class TestContextUsageState:
         usage_statistics_service.process_usage_statistics.assert_awaited_once()
         (collected,), _ = usage_statistics_service.process_usage_statistics.await_args
         assert [(u.prompt_tokens, u.completion_tokens) for u in collected] == [(250, 20)]
+
+    @pytest.mark.asyncio
+    async def test_cut_off_call_is_counted_once_and_reported_as_context_usage(self):
+        cut_off = _cut_off_orchestrator(_cut_off_result(tool_calls=[]))
+
+        with pytest.raises(ModelOutputTruncatedException):
+            await cut_off.orchestrator.invoke()
+
+        assert _single_add_state_call(cut_off.state_holder, STATE_KEY_CONTEXT_USAGE) == {
+            "prompt_tokens": 1,
+            "completion_tokens": 300,
+        }
+        cut_off.usage_service.process_usage_statistics.assert_awaited_once_with([_CUT_OFF_USAGE])
 
 
 class TestBuildToolExecutionHistory:
