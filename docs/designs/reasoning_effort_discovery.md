@@ -1,13 +1,13 @@
 # Design: Discovering the Reasoning Efforts a Quick App Supports
 
-- **Status:** Draft
+- **Status:** Approved
 - **Dependencies:**
   - [Orchestrator model selection](orchestrator_model_selection.md)
 - **Tracking:** [#573](https://github.com/epam/ai-dial-quickapps-backend/issues/573) (open question of the issue)
 
 ## Problem Statement
 
-The backend now honors a `reasoning_effort` sent in the chat completion request (orchestrator call only; see
+The backend honors a `reasoning_effort` sent in the chat completion request (orchestrator call only; see
 [docs/agent.md](../agent.md#5-completion-initialization)). Nothing tells the chat which values to offer.
 
 The chat shows its reasoning-effort selector from `features.reasoningEfforts` in the deployment listing. For a Quick
@@ -19,77 +19,70 @@ way to declare it, so the listing carries no `features.reasoningEfforts` for a Q
 
 - The chat can show the selector with exactly the values the orchestrator that will run accepts.
 - The list follows the model the user picks, not only the manifest default.
-- No Quick App knowledge is hard-coded in Core or in the chat, if it can be avoided.
+- No change in DIAL Core and no new contract between Core and the backend.
 
 ---
 
-## Findings
+## Decision
 
-- Core's `Application` extends `Deployment`, so `features` (including `reasoningEfforts`) is a regular application
-  field, and `GET /v1/deployments` can return it (also per interface under `interface_configs.*.features`).
-- **Not yet verified:** whether a schema-rich application created by a user (the editor's path, stored in a bucket) may
-  carry `features`, or whether Core only honors them for applications of the admin config. This decides which option
-  below is feasible without Core work; ask in `epam/ai-dial-core` before choosing.
-- An unsupported request value is rejected by the backend with `InvalidRequestError` (an error event for streaming
-  clients, since it is raised after the response stream opened), so a wrong guess by the chat is visible, not silent.
-- `aidial_sdk`'s `ReasoningEffort` enum is `none|minimal|low|medium|high`. Core already has `xhigh` and `max` in its
-  tests; such values are refused by SDK request parsing before the backend sees them. A separate SDK concern.
+**The chat derives the list.** For a Quick App, the chat takes the orchestrator model and uses that model's
+`features.reasoningEfforts` from the deployment listing:
 
----
+1. The model is the one the user picked through `custom_fields.configuration.orchestrator_model`, else the entry flagged
+   `default` in `orchestrator.deployments`. A manifest that still uses the deprecated `orchestrator.deployment` has a
+   single model, which is the default.
+2. If that model advertises a non-empty `features.reasoningEfforts`, the chat shows the selector with those values and
+   sends the choice as the request's `reasoning_effort`. Otherwise it hides the selector.
 
-## Options
+The backend needs no change for this. It already checks the sent value against the same list and answers an
+unsupported one with `InvalidRequestError`, so a stale list in the chat is visible, not silent.
 
-### A. The chat derives it
+### Why this option
 
-The chat reads the app's `orchestrator.deployments[*].deployment_id` (or the model the user picked through
-`orchestrator_model`) and uses *that model's* `features.reasoningEfforts` from the listing.
+- It is the only one that follows the picked model today: the chat already holds the pick and the manifest.
+- It needs nothing from Core, and no work on the backend or in the app-type schema.
+- The cost is that the chat reads Quick App manifest fields. This is already the case for the model picker, which reads
+  `orchestrator_model` from the same app, so it adds no new coupling.
 
-- No Core or backend change; works as soon as the chat ships it, and follows the picker because the chat already holds
-  the pick.
-- The chat has to know Quick App manifest internals, and the legacy `orchestrator.deployment` shape too.
+## Alternatives Considered
 
-### B. Core resolves a schema hint
+### Core resolves a schema hint
 
-The app-type schema declares where the model is, for example
-`"dial:reasoningEffortsFrom": "orchestrator.deployments"`, and Core fills `features.reasoningEfforts` when listing.
+The app-type schema declares where the model is (for example `"dial:reasoningEffortsFrom": "orchestrator.deployments"`)
+and Core fills `features.reasoningEfforts` when listing.
 
-- Generic for every schema-based app type; the chat stays unaware of the manifest.
-- Needs a Core feature. A static listing field cannot follow the per-request pick: Core would have to return the union
-  or the default entry's list, so the chat still needs the pick to narrow it.
+- Generic for every schema-based app type, and the chat would not know the manifest.
+- Needs a new Core feature. A static listing field cannot follow the per-request pick: Core would return the default
+  entry's list or a union, and the chat would still need the pick to narrow it.
+- Whether Core lets a user-created schema-based application carry `features` at all is unverified.
 
-### C. Core asks the backend
+### Core asks the backend
 
 Core calls a backend endpoint (like `/configuration`) that returns features built from `OrchestratorCapabilities`.
 
-- Always exact, including model resolution rules of the backend.
-- New Core-to-app contract and an extra call or cache on every listing; the backend would need to query Core for the
-  model's features for each app.
+- Exact, including the backend's model resolution.
+- New Core-to-app contract, an extra call or cache on every listing, and the backend would need to query Core for each
+  model's features.
 
-### D. Advertise it through `/configuration`
+### Advertise it through `/configuration`
 
 Add a `reasoning_effort` property to the `/configuration` schema next to `orchestrator_model`.
 
-- No Core change. But it is a form field, not the chat's native selector, and `/configuration` is evaluated before the
-  pick is known, so the values cannot follow it. Not recommended.
+- No Core change, but it is a form field rather than the chat's native selector, and `/configuration` is evaluated
+  before the pick is known, so the values cannot follow it.
 
 ---
 
-## Recommendation
+## Follow-ups
 
-Ship **A** first: it needs nothing outside the chat, and it is the only option that follows the picked model today. Pursue
-**B** in Core for the long run if the verification above shows `features` cannot be set on user-created applications, or
-if more schema-based app types need the same. Do not pursue C or D.
-
-## Follow-ups (drafts; not filed)
-
-1. `epam/ai-dial-core`: question — can a schema-rich application in a user bucket carry `features`? If a schema hint
-   like B is wanted, a feature request.
-2. `epam/ai-dial-chat`: show the reasoning-effort selector for a Quick App from the orchestrator model's
-   `features.reasoningEfforts` (default entry, or the picked `orchestrator_model`), and send `reasoning_effort` in the
-   request (draft with the `quickapps-editor-issue` skill).
+1. `epam/ai-dial-chat`: show the reasoning-effort selector for a Quick App as described in the decision, and send
+   `reasoning_effort` in the request. To be filed with the `quickapps-editor-issue` skill.
 
 ## Out of Scope
 
+- A Core schema hint (see the alternatives): revisit only if more schema-based app types need the same, or if the chat
+  stops reading Quick App manifests.
 - Forwarding the request value to deployment tools: they target other models and keep their own
   `deployment.parameters.reasoning_effort`.
-- Extending the SDK `ReasoningEffort` enum.
+- Extending the SDK `ReasoningEffort` enum: it is `none|minimal|low|medium|high`, while Core already uses `xhigh` and
+  `max`, so such values are refused by SDK request parsing before the backend sees them.
