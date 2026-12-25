@@ -384,11 +384,13 @@ class TestAccessCheck:
             ("reports/a.pdf", "files/bucket/appdata/app/home/reports/a.pdf"),
             ("files/bucket/my report.pdf", "files/bucket/my%20report.pdf"),
             ("files/bucket/my%20report.pdf", "files/bucket/my%20report.pdf"),
+            ("projects/b/My P/files/context/a.pdf", "projects/b/My%20P/files/context/a.pdf"),
+            ("skills/b/s/files/docs/a.pdf", "skills/b/s/files/docs/a.pdf"),
         ],
     )
     async def test_unattached_file_is_checked(self, reference: str, checked_url: str):
         service = MagicMock(spec=DialFileService)
-        tool = _make_tool(["application/pdf"], dial_file_service=service)
+        tool = _make_tool(["application/pdf"], project=_PROJECT, dial_file_service=service)
 
         result = await tool._run_in_stage_async(stage_wrapper=None, attachment_url=reference)
 
@@ -401,8 +403,6 @@ class TestAccessCheck:
         "reference",
         [
             "files/bucket/attached.pdf",
-            "projects/b/My%20P/files/context/a.pdf",
-            "skills/b/s/files/docs/a.pdf",
             "https://example.com/a.pdf",
         ],
     )
