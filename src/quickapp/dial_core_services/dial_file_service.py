@@ -1,5 +1,5 @@
+import asyncio
 import logging
-from collections import deque
 from pathlib import PurePosixPath
 
 from aidial_client import AsyncDial
@@ -8,9 +8,12 @@ from injector import inject
 
 from quickapp.common.state_holder import StateHolder
 from quickapp.common.url_sanitization import sanitize_url
+from quickapp.common.utils import canonical_url
 from quickapp.dial_core_services.storage.file_storage import FileStorage, FolderEntry, UploadedFile
 
 logger = logging.getLogger(__name__)
+
+_LIST_CONCURRENCY = 8
 
 
 @inject
@@ -31,11 +34,15 @@ class DialFileService:
     async def my_appdata_home(self) -> PurePosixPath | None:
         return await self.__dial_client.my_appdata_home()
 
-    async def download_file(self, file_url: str) -> tuple[bytes, FileMetadata | None]:
-        """Return the file's bytes and metadata, downloading once per request.
+    async def download_file(
+        self, file_url: str, *, cache: bool = True
+    ) -> tuple[bytes, FileMetadata | None]:
+        """Return the file's bytes and metadata, downloading once per request when cached.
 
         The metadata is stored next to the bytes: a later cache hit then returns a real
         ``FileMetadata``, and the edit tool needs its ``etag`` for ``If-Match``.
+        Pass ``cache=False`` for one-off scans that should not retain file bytes in
+        ``StateHolder`` for the rest of the request.
         """
         safe_url = sanitize_url(file_url)
         logger.debug("File url to download: %s", safe_url)
@@ -45,7 +52,8 @@ class DialFileService:
         try:
             logger.debug("Downloading file: %s", safe_url)
             file_data, metadata = await self.__storage.download(file_url)
-            self.__state_holder.store_file_data(file_url, file_data, metadata)
+            if cache:
+                self.__state_holder.store_file_data(file_url, file_data, metadata)
         except Exception as e:
             logger.error("Failed to download: %s", safe_url, exc_info=True)
             raise e
@@ -111,6 +119,18 @@ class DialFileService:
 
     def invalidate_cache(self, file_url: str) -> None:
         self.__state_holder.invalidate_file_data(file_url)
+        self.__state_holder.invalidate_folder_listing(file_url)
+
+    async def _list_level_cached(
+        self, folder_url: str, semaphore: asyncio.Semaphore
+    ) -> list[FolderEntry]:
+        cached = self.__state_holder.get_folder_listing(folder_url)
+        if cached is not None:
+            return cached
+        async with semaphore:
+            entries = await self.__storage.list_level(folder_url)
+        self.__state_holder.store_folder_listing(folder_url, entries)
+        return entries
 
     async def list_folder(self, folder_url: str, max_depth: int = 1) -> list[FolderEntry]:
         """Depth-bounded recursive listing of a folder under DIAL files.
@@ -120,13 +140,25 @@ class DialFileService:
         and a missing project folder lists as empty (Core returns no 404 for it).
         """
         results: list[FolderEntry] = []
-        queue: deque[tuple[str, int]] = deque([(folder_url, 1)])
-        while queue:
-            current_url, depth = queue.popleft()
-            for entry in await self.__storage.list_level(current_url):
-                results.append(entry)
-                if entry.is_folder and depth < max_depth:
-                    queue.append((entry.url, depth + 1))
+        semaphore = asyncio.Semaphore(_LIST_CONCURRENCY)
+        visited: set[str] = {canonical_url(folder_url)}
+        level: list[str] = [folder_url]
+        depth = 1
+        while level:
+            level_results = await asyncio.gather(
+                *(self._list_level_cached(url, semaphore) for url in level)
+            )
+            next_level: list[str] = []
+            for entries in level_results:
+                for entry in entries:
+                    results.append(entry)
+                    if entry.is_folder and depth < max_depth:
+                        key = canonical_url(entry.url)
+                        if key not in visited:
+                            visited.add(key)
+                            next_level.append(entry.url)
+            level = next_level
+            depth += 1
         return results
 
     async def copy(self, source_url: str, destination_url: str, overwrite: bool) -> None:
