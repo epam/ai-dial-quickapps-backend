@@ -52,8 +52,8 @@ class DialFileService:
         return file_data, metadata
 
     async def get_metadata(self, file_url: str) -> FileMetadata:
-        """Metadata of a v1 ``files/...`` file, without downloading it (Core has no per-file
-        metadata for project files). A 404 is a plain ``DialException``."""
+        """Metadata of a ``files/...``, project or skill file, without downloading it.
+        A 404 is a plain ``DialException``."""
         return await self.__dial_client.files.get_metadata(file_url)
 
     async def write_file(

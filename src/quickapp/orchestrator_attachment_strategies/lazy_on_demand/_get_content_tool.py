@@ -7,7 +7,7 @@ request's project) pass through; schemeless references
 ``reports/img.png``) are resolved under the agent home via ``HomePathResolver``.
 Authorization of the underlying fetch is enforced upstream — DIAL Core gates
 ``files/`` access by the caller's bucket permissions, and the external-fetch policy
-gates ``http(s)``. A ``files/`` url that is not a chat attachment is probed first: Core
+gates ``http(s)``. A DIAL url that is not a chat attachment is probed first: Core
 refuses the whole orchestrator call when one attachment is unreadable.
 """
 
@@ -159,7 +159,7 @@ class _GetContentTool(StagedBaseTool):
         url plus display metadata. Raises ``InvalidToolCallParameterException`` for
         any unsupported or unresolvable reference."""
         if skill_root_of_file_url(normalized_url) is not None:
-            # A skill file goes to the model by its own URL; Core checks access.
+            # A skill file goes to the model by its own URL.
             return self._resolve_dial(normalized_url)
         scheme = self.__materializer.classify(normalized_url)
         if scheme == UrlScheme.EXTERNAL:
@@ -268,9 +268,8 @@ class _GetContentTool(StagedBaseTool):
             url=canonical,
             mime=mime,
             title=title,
-            # Chat attachments are already shared with the app; Core has no per-file
-            # metadata for project files, and skill files are not v1 files.
-            needs_access_check=matched is None and normalized_url.startswith("files/"),
+            # Chat attachments are already shared with the app.
+            needs_access_check=matched is None,
         )
 
     def _build_result(
