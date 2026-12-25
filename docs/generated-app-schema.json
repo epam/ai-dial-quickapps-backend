@@ -362,6 +362,46 @@
           "default": null,
           "description": "The default value if value is not set",
           "title": "Default"
+        },
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "discriminator": {
+                "mapping": {
+                  "None": "#/$defs/JsonSchemaConst",
+                  "array": "#/$defs/JsonSchemaArray",
+                  "boolean": "#/$defs/JsonSchemaSimpleType",
+                  "integer": "#/$defs/JsonSchemaSimpleType",
+                  "number": "#/$defs/JsonSchemaSimpleType",
+                  "object": "#/$defs/JsonSchemaObject",
+                  "string": "#/$defs/JsonSchemaSimpleType"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/JsonSchemaSimpleType"
+                },
+                {
+                  "$ref": "#/$defs/JsonSchemaConst"
+                },
+                {
+                  "$ref": "#/$defs/JsonSchemaObject"
+                },
+                {
+                  "$ref": "#/$defs/JsonSchemaArray"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Additionalproperties"
         }
       },
       "required": [
@@ -2554,6 +2594,46 @@
           "default": null,
           "description": "The default value if value is not set",
           "title": "Default"
+        },
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "discriminator": {
+                "mapping": {
+                  "None": "#/$defs/JsonSchemaConst",
+                  "array": "#/$defs/JsonSchemaArray",
+                  "boolean": "#/$defs/JsonSchemaSimpleType",
+                  "integer": "#/$defs/JsonSchemaSimpleType",
+                  "number": "#/$defs/JsonSchemaSimpleType",
+                  "object": "#/$defs/JsonSchemaObject",
+                  "string": "#/$defs/JsonSchemaSimpleType"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/JsonSchemaSimpleType"
+                },
+                {
+                  "$ref": "#/$defs/JsonSchemaConst"
+                },
+                {
+                  "$ref": "#/$defs/JsonSchemaObject"
+                },
+                {
+                  "$ref": "#/$defs/JsonSchemaArray"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Additionalproperties"
         }
       },
       "required": [
@@ -3623,6 +3703,46 @@
           "default": null,
           "description": "The default value if value is not set",
           "title": "Default"
+        },
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "discriminator": {
+                "mapping": {
+                  "None": "#/$defs/JsonSchemaConst",
+                  "array": "#/$defs/JsonSchemaArray",
+                  "boolean": "#/$defs/JsonSchemaSimpleType",
+                  "integer": "#/$defs/JsonSchemaSimpleType",
+                  "number": "#/$defs/JsonSchemaSimpleType",
+                  "object": "#/$defs/JsonSchemaObject",
+                  "string": "#/$defs/JsonSchemaSimpleType"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/JsonSchemaSimpleType"
+                },
+                {
+                  "$ref": "#/$defs/JsonSchemaConst"
+                },
+                {
+                  "$ref": "#/$defs/JsonSchemaObject"
+                },
+                {
+                  "$ref": "#/$defs/JsonSchemaArray"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Additionalproperties"
         }
       },
       "required": [
