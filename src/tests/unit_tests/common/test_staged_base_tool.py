@@ -9,6 +9,7 @@ from aidial_sdk.chat_completion import Attachment, Status
 from injector import AssistedBuilder
 
 from quickapp.common import StagedBaseTool, ToolCallResult
+from quickapp.common.abstract.base_tool_argument_transformer import ToolArgumentTransformer
 from quickapp.common.background_execution import is_background_execution
 from quickapp.common.base_stage_wrapper import BaseStageWrapper
 from quickapp.common.chat_completion_stream.adopted_tool_stage import AdoptedToolStage
@@ -32,6 +33,7 @@ class CustomTestStagedBaseTool(StagedBaseTool):
         deferred_stage_close_registry: DeferredStageCloseRegistry | None = None,
         result_to_return: ToolCallResult | None = None,
         stage_display_level: StageDisplayLevel = StageDisplayLevel.INFO,
+        argument_transformers: list[ToolArgumentTransformer] | None = None,
     ):
         super().__init__(
             stage_wrapper_builder=stage_wrapper_builder,
@@ -43,6 +45,7 @@ class CustomTestStagedBaseTool(StagedBaseTool):
                 deferred_stage_close_registry or DeferredStageCloseRegistry()
             ),
             stage_display_level=stage_display_level,
+            argument_transformers=argument_transformers,
         )
         self._result_to_return = result_to_return
 
@@ -704,3 +707,35 @@ def test_open_background_stage_is_closed_when_writing_to_it_fails(mock_stage_wra
 
     wrapper.__exit__.assert_called_once()
     assert wrapper.__exit__.call_args.args[0] is RuntimeError
+
+
+@pytest.mark.asyncio
+async def test_arun_renders_pre_transform_kwargs_in_stage(
+    mock_stage_wrapper_factory, mock_tool_config
+):
+    class _ExpandingTransformer(ToolArgumentTransformer):
+        async def transform(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+            return {**kwargs, "file": "RESOLVED_LARGE_PAYLOAD"}
+
+    seen_run_kwargs: list[dict[str, Any]] = []
+
+    class _CapturingTool(CustomTestStagedBaseTool):
+        async def _run_in_stage_async(
+            self, stage_wrapper, tool_call_id: str | None, *args: Any, **kwargs: Any
+        ) -> ToolCallResult:
+            seen_run_kwargs.append(kwargs)
+            return ToolCallResult(content="ok", content_type="text/plain")
+
+    tool = _CapturingTool(
+        stage_wrapper_builder=mock_stage_wrapper_factory,
+        tool_config=mock_tool_config,
+        perf_timer=Mock(),
+        argument_transformers=[_ExpandingTransformer()],
+    )
+    await tool.arun("call-1", file="file:base64::files/big.png", query="hello")
+
+    wrapper = mock_stage_wrapper_factory.build.return_value
+    wrapper.add_parameters.assert_called_once_with(
+        {"file": "file:base64::files/big.png", "query": "hello"}
+    )
+    assert seen_run_kwargs == [{"file": "RESOLVED_LARGE_PAYLOAD", "query": "hello"}]
