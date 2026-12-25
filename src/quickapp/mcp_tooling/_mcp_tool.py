@@ -43,6 +43,19 @@ _AUTH_CHALLENGE_META_KEY = "dial.epam.com/auth-challenge"
 _EXTERNAL_SERVICE_SIGNIN_METHOD = "external-service/signin"
 
 
+def _is_for_user(content: Any) -> bool:
+    """Whether a content block of a tool result is meant for the user.
+
+    A block whose MCP ``annotations.audience`` leaves out ``"user"`` (e.g. ``["assistant"]``)
+    is a working file for the model only: it goes to the app's appdata instead of the output
+    root, so in a project chat it stays out of ``artifacts/`` (the project's Outputs). A block
+    without an audience is for both, as the MCP spec defines.
+    """
+    annotations = getattr(content, "annotations", None)
+    audience = getattr(annotations, "audience", None)
+    return audience is None or "user" in audience
+
+
 @inject
 class _MCPTool(StagedBaseTool):
     argument_stream_mode: ClassVar[ArgumentStreamMode | None] = ArgumentStreamMode.JSON_OBJECT
@@ -329,9 +342,11 @@ class _MCPTool(StagedBaseTool):
             for content in non_text_contents:
                 attachment = self._content_to_attachment(content)
                 if attachment is not None and self._should_upload(attachment.type):
-                    attachment = await self.__dial_attachment_service.upload_output_attachment(
-                        attachment
-                    )
+                    if _is_for_user(content):
+                        upload = self.__dial_attachment_service.upload_output_attachment
+                    else:
+                        upload = self.__dial_attachment_service.upload_appdata_attachment
+                    attachment = await upload(attachment)
                     attachments.append(attachment)
 
             result = ToolCallResult(

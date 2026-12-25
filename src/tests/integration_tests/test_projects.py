@@ -38,6 +38,9 @@ LAUNCH_DATE = "2026-11-03"
 NOTES_FILE = "notes.md"
 MCP_TOOLSET = "project_outputs"
 GET_TEST_PDF = "get_test_pdf"
+GET_PAGE_IMAGE = "get_page_image"
+GET_SMALL_PICTURE = "get_small_picture"
+
 
 _project: dict[str, ProjectContext] = {}
 
@@ -183,3 +186,44 @@ def test_project_tool_output(client):
     with _core() as core:
         artifacts = list_artifacts(core, _project["current"])
     assert any(url.endswith(".pdf") for url in artifacts), artifacts
+
+
+@pytest.mark.requires_mcp
+@pytest.mark.integration
+@e2e_test(
+    config_file_set="empty",
+    runs=1,
+    no_cache=True,
+    toolsets=[
+        MCPToolSet(
+            name=MCP_TOOLSET,
+            description="Returns test pictures",
+            mcp_server_info=MCPServerInfo(
+                url="http://localhost:8003/mcp", protocol=MCPProtocol.streamable_http
+            ),
+            allowed_tools=[GET_PAGE_IMAGE, GET_SMALL_PICTURE],
+        )
+    ],
+    test_case=TstCase(
+        "project_working_file",
+        "An MCP file for the assistant only stays out of artifacts/; one for the user lands there",
+    )
+    .with_headers(_project_headers)
+    .add_user_message(
+        user_message=(
+            f"Call the {GET_PAGE_IMAGE} tool and tell me the main colour of the image. "
+            f"Then call the {GET_SMALL_PICTURE} tool and give me the picture."
+        ),
+        tool_calls=[
+            ToolCall(f"{MCP_TOOLSET}_{GET_PAGE_IMAGE}", max_calls=2),
+            ToolCall(f"{MCP_TOOLSET}_{GET_SMALL_PICTURE}", max_calls=2),
+            *_file_tools(),
+        ],
+    ),
+)
+def test_project_working_file(client):
+    # Output names start with the MCP tool name (`generate_attachment_filename`).
+    with _core() as core:
+        names = [url.rsplit("/", 1)[-1] for url in list_artifacts(core, _project["current"])]
+    assert any(name.startswith(GET_SMALL_PICTURE) for name in names), names
+    assert not any(name.startswith(GET_PAGE_IMAGE) for name in names), names
