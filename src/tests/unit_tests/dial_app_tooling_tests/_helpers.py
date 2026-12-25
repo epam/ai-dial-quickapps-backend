@@ -15,6 +15,7 @@ from quickapp.config.tools.base import (
 )
 from quickapp.config.tools.deployment import DialDeploymentTool
 from quickapp.config.toolsets.dial_app import DialAppToolSet
+from quickapp.dial_app_tooling._di_types import DialAppMetadataCacheService
 from quickapp.dial_app_tooling._dial_app_resolver import _DialAppResolver
 from quickapp.dial_app_tooling._dial_app_resolver_context import _DialAppResolverContext
 from quickapp.shared.user_access import ToolAccessFilter
@@ -62,6 +63,7 @@ def make_resolver(
     api_key: str = "test-api-key",
     dial_url: str = "https://dial.example",
     access_filter: ToolAccessFilter | None = None,
+    metadata_cache: DialAppMetadataCacheService | None = None,
 ) -> tuple[_DialAppResolver, _DialAppResolverContext, MagicMock, DialDeploymentToolCacheService]:
     """Build a _DialAppResolver with all dependencies mocked.
 
@@ -105,6 +107,7 @@ def make_resolver(
         api_key_provider=api_key_provider,
         tool_config_service=tool_config_service,
         deployment_cache=deployment_cache,
+        metadata_cache=metadata_cache or DialAppMetadataCacheService(),
         context=context,
         access_filter=access_filter or make_access_filter(),
     )

@@ -195,6 +195,30 @@ class TestGetDeploymentMetadata:
 
         dial_client.application.get.assert_not_called()
 
+    @pytest.mark.asyncio
+    async def test_applications_prefix_calls_application_get_directly(self):
+        app = _make_deployment_model(deployment_id="applications/bucket/my-app")
+        dial_client = _make_async_dial(application_model=app)
+        svc = _make_service(dial_client)
+
+        result = await svc.get_deployment_metadata("applications/bucket/my-app")
+
+        assert result is app
+        dial_client.deployments.get.assert_not_called()
+        dial_client.application.get.assert_awaited_once_with("applications/bucket/my-app")
+
+    @pytest.mark.asyncio
+    async def test_applications_prefix_404_propagates_without_deployments_lookup(self):
+        dial_client = _make_async_dial()
+        dial_client.application.get = AsyncMock(side_effect=_make_dial_exception(404))
+        svc = _make_service(dial_client)
+
+        with pytest.raises(DialException):
+            await svc.get_deployment_metadata("applications/bucket/missing")
+
+        dial_client.deployments.get.assert_not_called()
+        dial_client.application.get.assert_awaited_once_with("applications/bucket/missing")
+
 
 class TestGetBasicToolsetConfig:
     @pytest.mark.asyncio

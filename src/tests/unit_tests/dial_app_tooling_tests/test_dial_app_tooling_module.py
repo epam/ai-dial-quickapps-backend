@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 from injector import Binder, Injector
 
 from quickapp.common.exceptions import InitializationException, ToolInitializationException
+from quickapp.dial_app_tooling._di_types import DialAppMetadataCacheService
 from quickapp.dial_app_tooling._dial_app_resolver_context import _DialAppResolverContext
 from quickapp.dial_app_tooling.dial_app_tooling_module import DialAppToolingModule
 
@@ -48,3 +49,13 @@ def test_resolver_exceptions_reach_init_exception_multibinding():
 
     assert len(exceptions) == 1
     assert exceptions[0] is seeded
+
+
+def test_metadata_cache_is_bound_as_singleton():
+    injector = Injector(modules=[DialAppToolingModule()])
+
+    first = injector.get(DialAppMetadataCacheService)
+    second = injector.get(DialAppMetadataCacheService)
+
+    assert isinstance(first, DialAppMetadataCacheService)
+    assert first is second
