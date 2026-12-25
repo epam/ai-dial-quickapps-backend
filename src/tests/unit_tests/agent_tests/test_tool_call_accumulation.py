@@ -200,3 +200,17 @@ def test_of_builds_a_complete_tool_call():
     sdk_call = tool_call.to_sdk_tool_call()
     assert sdk_call.id == "call-1"
     assert sdk_call.function.name == "my_tool"
+
+
+def test_empty_arguments_default_to_an_empty_object():
+    assert AccumulatedToolCall.of("call-1", "my_tool", "").arguments == "{}"
+
+
+@pytest.mark.parametrize(
+    "arguments, expected",
+    [('{"a": 1}', '{"a": 1}'), ('{"a": 1', "{}"), ("[]", "{}"), ("null", "{}")],
+)
+def test_sdk_tool_call_never_carries_malformed_arguments(arguments, expected):
+    sdk_call = AccumulatedToolCall.of("call-1", "my_tool", arguments).to_sdk_tool_call()
+
+    assert sdk_call.function.arguments == expected
