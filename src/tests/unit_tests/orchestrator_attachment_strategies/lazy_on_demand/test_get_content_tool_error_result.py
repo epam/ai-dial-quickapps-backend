@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from aidial_client import DialException
 from aidial_sdk.chat_completion import Attachment, CustomContent, Message, Role
 
 from quickapp.common.dial_settings import DialSettings
@@ -17,6 +18,7 @@ from quickapp.common.exceptions import InvalidToolCallParameterException, ToolEr
 from quickapp.common.messages_mixin import MessagesMixin
 from quickapp.core.agent import OrchestratorCapabilities
 from quickapp.dial_core_services.dial_file_promoter import DialFilePromoter
+from quickapp.dial_core_services.dial_file_service import DialFileService
 from quickapp.orchestrator_attachment_strategies.lazy_on_demand._attachment_acceptance import (
     _AttachmentAcceptance,
 )
@@ -36,6 +38,7 @@ def _make_tool(
     input_attachment_types: list[str] | None,
     messages: list[Message] | None = None,
     promoter: DialFilePromoter | None = None,
+    dial_file_service: MagicMock | None = None,
 ) -> _GetContentTool:
     caps = OrchestratorCapabilities(
         deployment=SimpleNamespace(  # type: ignore[arg-type]
@@ -68,6 +71,7 @@ def _make_tool(
         deferred_stage_close_registry=MagicMock(),
         materializer=materializer,
         home_resolver=home_resolver,
+        dial_file_service=dial_file_service or MagicMock(spec=DialFileService),
         project=None,
     )
 
@@ -164,3 +168,33 @@ class TestErrorResultPayload:
 
         assert result.is_error is True
         assert "Accepted MIME types: application/pdf." in result.content
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("status_code", "expected"),
+        [
+            (403, "Access denied: the app has no permission to read files/other/a.pdf."),
+            (404, "File not found: files/other/a.pdf."),
+            (500, "Could not check access to files/other/a.pdf. Try again."),
+            (400, "Invalid DIAL file URL: files/other/a.pdf."),
+        ],
+    )
+    async def test_unreadable_file_is_an_error_result(self, status_code: int, expected: str):
+        service = MagicMock(spec=DialFileService)
+        service.get_metadata.side_effect = DialException(message="nope", status_code=status_code)
+        tool = _make_tool(["application/pdf"], dial_file_service=service)
+
+        result = await tool.arun("call-1", attachment_url="files/other/a.pdf")
+
+        assert result.is_error is True
+        assert f"{expected} Accepted MIME types" in result.content
+        assert not result.attachments
+
+    @pytest.mark.asyncio
+    async def test_rejected_mime_costs_no_access_check(self):
+        service = MagicMock(spec=DialFileService)
+        tool = _make_tool(["application/pdf"], dial_file_service=service)
+
+        await _run_expecting_error(tool, "files/bucket/archive.zip")
+
+        service.get_metadata.assert_not_awaited()
