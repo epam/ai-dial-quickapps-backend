@@ -11,7 +11,6 @@ from quickapp.common.abstract.base_transformer import PreInvocationTransformer
 from quickapp.common.deployment_parameter_support import remove_unsupported_parameters
 from quickapp.common.dial_request_fields import CUSTOM_FIELDS, EXTRA_BODY, to_custom_fields_payload
 from quickapp.common.payload_logging import log_payload, payloads_enabled, summarize_roles
-from quickapp.common.presentation_settings import PresentationSettings
 from quickapp.config.agent_settings import AgentSettings
 from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT
 from quickapp.core.agent._prompt_cache_breakpoints import _PromptCacheBreakpoints
@@ -31,7 +30,6 @@ class _ChatCompletionConfigBuilder:
         response_format: RESPONSE_FORMAT,
         tool_choice_holder: _ToolChoiceHolder,
         pre_invocation_transformers: list[PreInvocationTransformer],
-        presentation_settings: PresentationSettings,
         forwarded_headers: ForwardedHeaders,
         capabilities: OrchestratorCapabilities,
         agent_settings: AgentSettings,
@@ -42,7 +40,6 @@ class _ChatCompletionConfigBuilder:
         self.__response_format = response_format
         self.__tool_choice_holder = tool_choice_holder
         self.__pre_invocation_transformers = pre_invocation_transformers
-        self.__presentation_settings = presentation_settings
         self.__forwarded_headers = forwarded_headers
         self.__capabilities: OrchestratorCapabilities = capabilities
         self.__agent_settings: AgentSettings = agent_settings
@@ -67,8 +64,8 @@ class _ChatCompletionConfigBuilder:
         self._apply_response_format(payload)
         self._apply_tool_choice(payload)
 
-        if self.__presentation_settings.show_usage_statistics:
-            payload["stream_options"] = {"include_usage": True}
+        # Always request usage: the last call's token counts feed the context usage state.
+        payload["stream_options"] = {"include_usage": True}
 
         if self.__forwarded_headers:
             payload["extra_headers"] = self.__forwarded_headers

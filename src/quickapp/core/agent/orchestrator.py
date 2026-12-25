@@ -28,7 +28,7 @@ from quickapp.common.chat_completion_stream.json_object_argument_streamer import
     argument_being_written,
 )
 from quickapp.common.chat_completion_stream.models import FINISH_REASON_LENGTH
-from quickapp.common.chat_completion_stream.stream_result import ChatStreamAccumulator
+from quickapp.common.chat_completion_stream.stream_result import ChatStreamAccumulator, Usage
 from quickapp.common.chat_completion_stream.tool_call import AccumulatedToolCall
 from quickapp.common.exceptions import (
     ModelOutputTruncatedException,
@@ -48,7 +48,12 @@ from quickapp.common.url_sanitization import sanitize_url
 from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConfig
 from quickapp.core.agent._suppressed_attachment_registry import SuppressedAttachmentRegistry
 from quickapp.core.agent.assistant_invoker import AssistantInvoker
-from quickapp.core.agent.models import STATE_KEY_ORCHESTRATOR, TOOL_EXECUTION_HISTORY
+from quickapp.core.agent.models import (
+    STATE_KEY_CONTEXT_USAGE,
+    STATE_KEY_ORCHESTRATOR,
+    TOOL_EXECUTION_HISTORY,
+    ContextUsage,
+)
 from quickapp.core.agent.tool_executor import ToolExecutor
 from quickapp.usage_statistics.usage_statistics_service import UsageStatisticsService
 
@@ -111,6 +116,7 @@ class Orchestrator:
         self.__orchestrator_deployment_name = orchestrator_deployment.deployment_id
         self.__propagate_orchestrator_stages: bool = app_config.orchestrator.propagate_stages
         self.__usage_statistics_list: list[DeploymentUsage] = []
+        self.__last_context_usage: ContextUsage | None = None
         self.__perf_timer: PerformanceTimer = perf_timer
         self.__period_name = "orchestrator_invocation"
         self.__deferred_stage_close_registry: DeferredStageCloseRegistry = (
@@ -162,14 +168,7 @@ class Orchestrator:
             # Close any per-request async resources (e.g. live MCP sessions) held open
             # for the duration of the request. Runs on both success and error paths.
             await self.__request_async_close_registry.aclose_all()
-            # Store history in state.tool_execution_history for restoring on next request
-            tool_execution_history = self._build_tool_execution_history()
-            if tool_execution_history:
-                if exc_to_reraise is None and self._is_terminal_completion():
-                    for policy in self.__tool_execution_history_policies:
-                        tool_execution_history = policy.apply(tool_execution_history)
-                self.__state_holder.add_state(TOOL_EXECUTION_HISTORY, tool_execution_history)
-
+            self._collect_state(failed=exc_to_reraise is not None)
             self.__choice.set_state(self.__state_holder.get_state())
             if self.__usage_statistics_list and self.__SHOW_USAGE_STATISTICS:
                 await self.__usage_statistics_service.process_usage_statistics(
@@ -181,6 +180,21 @@ class Orchestrator:
 
         if exc_to_reraise is not None:
             raise exc_to_reraise
+
+    def _collect_state(self, *, failed: bool) -> None:
+        """Add everything persisted in the choice state; must run before ``set_state``."""
+        # Store history in state.tool_execution_history for restoring on next request
+        tool_execution_history = self._build_tool_execution_history()
+        if tool_execution_history:
+            if not failed and self._is_terminal_completion():
+                for policy in self.__tool_execution_history_policies:
+                    tool_execution_history = policy.apply(tool_execution_history)
+            self.__state_holder.add_state(TOOL_EXECUTION_HISTORY, tool_execution_history)
+
+        if self.__last_context_usage is not None:
+            self.__state_holder.add_state(
+                STATE_KEY_CONTEXT_USAGE, self.__last_context_usage.model_dump()
+            )
 
     async def invoke(self):
         async with self._persisting_state():
@@ -201,6 +215,22 @@ class Orchestrator:
                 logger.warning(
                     "Completion hook runner %s failed", type(runner).__name__, exc_info=True
                 )
+
+    def _record_usage(self, usage: Usage | None) -> None:
+        if usage is None:
+            return
+        # Last call wins: context size is what the model saw on its final call.
+        self.__last_context_usage = ContextUsage(
+            prompt_tokens=usage.prompt_tokens, completion_tokens=usage.completion_tokens
+        )
+        if self.__SHOW_USAGE_STATISTICS:
+            self.__usage_statistics_list.append(
+                DeploymentUsage(
+                    model_name=self.__orchestrator_deployment_name,
+                    prompt_tokens=usage.prompt_tokens,
+                    completion_tokens=usage.completion_tokens,
+                )
+            )
 
     async def _run_iteration(self) -> bool:
         """Run a single orchestrator iteration. Returns True if the loop should continue."""
@@ -227,18 +257,17 @@ class Orchestrator:
                 finish=stream_result.finish_reason,
                 tools=_tool_call_labels(tool_calls) if tool_calls else None,
                 content_length=len(stream_result.content),
-                tokens=(f"{usage.prompt_tokens}/{usage.completion_tokens}" if usage else None),
+                tokens=(
+                    f"{usage.prompt_tokens}/{usage.completion_tokens}"
+                    if usage is not None
+                    else None
+                ),
             )
         )
 
-        if stream_result.usage and self.__SHOW_USAGE_STATISTICS:
-            self.__usage_statistics_list.append(
-                DeploymentUsage(
-                    model_name=self.__orchestrator_deployment_name,
-                    prompt_tokens=stream_result.usage.prompt_tokens,
-                    completion_tokens=stream_result.usage.completion_tokens,
-                )
-            )
+        # Before the truncation check: a call cut off at max_tokens still spent tokens and still
+        # fills the context window.
+        self._record_usage(usage)
 
         self._raise_if_output_truncated(stream_result)
 
