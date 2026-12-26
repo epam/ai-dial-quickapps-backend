@@ -24,7 +24,7 @@ from quickapp.common.stage_close_registry import (
     DeferredStageCloseRegistry,
     ImmediateStageCloseRegistry,
 )
-from quickapp.config.application import StageDisplayLevel
+from quickapp.config.stage_display_level import StageDisplayLevel
 from quickapp.config.tools.base import BaseOpenAITool
 from quickapp.config.tools.base import BaseTool as _BaseToolConfig
 from quickapp.config.tools.base import OpenAiToolConfig

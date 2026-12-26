@@ -1,7 +1,6 @@
 import functools
 import logging
 from collections import Counter
-from enum import Enum
 from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -24,6 +23,7 @@ from quickapp.config.orchestrator_attachment_strategy import LazyOnDemandAttachm
 from quickapp.config.prompt import AgentSystemPromptConfig, CustomSystemPromptConfig
 from quickapp.config.run_task import RunTaskConfig
 from quickapp.config.skill import SkillConfig
+from quickapp.config.stage_display_level import StageDisplayLevel
 from quickapp.config.starters import ConversationStartersConfig
 from quickapp.config.timestamp import TimestampConfig, ToolCallTimestampConfig
 from quickapp.config.tool_access_filter import ToolAccessFilterConfig
@@ -42,13 +42,6 @@ def _warn_legacy_deployment() -> None:
         "'orchestrator.deployment' is deprecated; use 'orchestrator.deployments' "
         "with a single entry marked \"default\": true instead."
     )
-
-
-class StageDisplayLevel(str, Enum):
-    NONE = "none"
-    ERROR = "error"
-    INFO = "info"
-    DEBUG = "debug"
 
 
 class InitializationIssuesConfig(BaseModel):
