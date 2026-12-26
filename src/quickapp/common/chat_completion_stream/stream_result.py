@@ -82,6 +82,7 @@ class ChatStreamAccumulator:
         self.__state: dict[str, Any] = {}
         self.__form_schema: dict[str, Any] | None = None
         self.__adopted_tool_stages: dict[str, AdoptedToolStage] = {}
+        self.__finish_reason: str | None = None
 
     @property
     def content(self) -> str:
@@ -189,6 +190,13 @@ class ChatStreamAccumulator:
 
     def set_form_schema(self, form_schema: dict[str, Any] | None) -> None:
         self.__form_schema = form_schema
+
+    @property
+    def finish_reason(self) -> str | None:
+        return self.__finish_reason
+
+    def set_finish_reason(self, finish_reason: str) -> None:
+        self.__finish_reason = finish_reason
 
     @property
     def attachments_or_none(self) -> list[Attachment] | None:

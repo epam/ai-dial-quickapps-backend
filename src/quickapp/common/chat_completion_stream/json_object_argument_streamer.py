@@ -268,3 +268,14 @@ class JsonObjectArgumentStreamer:
         if ch == '"':
             return _StringDecode.DONE
         return ch
+
+
+def argument_being_written(arguments: str) -> str | None:
+    """The top-level key whose value was still open when the arguments ended, if any."""
+    key: str | None = None
+    for event in JsonObjectArgumentStreamer().feed(arguments):
+        if isinstance(event, KeyReady):
+            key = event.key
+        elif isinstance(event, ValueComplete):
+            key = None
+    return key
