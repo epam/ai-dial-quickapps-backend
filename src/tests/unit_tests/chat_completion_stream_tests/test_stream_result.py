@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock
 
 from aidial_sdk.chat_completion import Attachment
+from openai.types.chat.chat_completion_chunk import ChoiceDeltaToolCall, ChoiceDeltaToolCallFunction
 
 from quickapp.common.chat_completion_stream.models import ChunkUsageFootprint
 from quickapp.common.chat_completion_stream.stream_result import (
@@ -10,6 +11,7 @@ from quickapp.common.chat_completion_stream.stream_result import (
     Usage,
     ensure_attachment_url_or_data,
 )
+from quickapp.common.chat_completion_stream.tool_call import AccumulatedToolCall
 from quickapp.common.deployment_usage import ModelUsage
 
 
@@ -43,11 +45,12 @@ def test_merge_state_and_property_empty():
 def test_append_stage_delta_accumulates_by_index():
     acc = ChatStreamAccumulator()
     acc.append_stage_delta({"name": "A", "content": "x"}, position=0)
-    acc.append_stage_delta({"content": "y"}, position=0)
+    acc.append_stage_delta({"content": "yz"}, position=0)
     stages = acc.stages
     assert len(stages) == 1
     assert stages[0]["name"] == "A"
-    assert stages[0]["content"] == "xy"
+    assert stages[0]["content_length"] == 3
+    assert "content" not in stages[0]
 
 
 def test_attachments_or_none():
@@ -114,3 +117,50 @@ def test_form_schema_replace_semantics():
     # empty dict clears the form
     acc.set_form_schema({})
     assert acc.form_schema == {}
+
+
+def test_append_content_caches_until_next_append():
+    acc = ChatStreamAccumulator()
+    assert acc.content == ""
+    acc.append_content("hello")
+    acc.append_content(" ")
+    first = acc.content
+    assert first == "hello "
+    assert acc.content is first
+    acc.append_content("world")
+    assert acc.content == "hello world"
+
+
+def test_accumulated_tool_call_caches_and_appends_chunks():
+    tc = AccumulatedToolCall()
+    assert tc.arguments == "{}"
+    assert tc.id_or_none is None
+
+    tc.append_delta(
+        ChoiceDeltaToolCall(
+            index=0,
+            id="call_1",
+            function=ChoiceDeltaToolCallFunction(name="search", arguments='{"q": '),
+        )
+    )
+    tc.append_delta(
+        ChoiceDeltaToolCall(
+            index=0,
+            id=None,
+            function=ChoiceDeltaToolCallFunction(name="", arguments='"dial"}'),
+        )
+    )
+    assert tc.id == "call_1"
+    assert tc.name == "search"
+    args = tc.arguments
+    assert args == '{"q": "dial"}'
+    assert tc.arguments is args
+
+    tc.append_delta(
+        ChoiceDeltaToolCall(
+            index=0,
+            id=None,
+            function=ChoiceDeltaToolCallFunction(name=None, arguments=" "),
+        )
+    )
+    assert tc.arguments == '{"q": "dial"} '

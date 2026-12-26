@@ -2,19 +2,69 @@ from aidial_sdk.chat_completion import FunctionCall, ToolCall
 from openai.types.chat.chat_completion_chunk import ChoiceDeltaToolCall
 
 
+class _TextAccumulator:
+    """Append-only string buffer that joins parts lazily and caches until the next append."""
+
+    __slots__ = ("_parts", "_cached")
+
+    def __init__(self, initial: str | None = None) -> None:
+        self._parts: list[str] = [initial] if initial is not None else []
+        self._cached: str | None = initial
+
+    def append(self, chunk: str | None) -> None:
+        if chunk is None:
+            return
+        if chunk or not self._parts:
+            self._parts.append(chunk)
+            self._cached = None
+
+    def reset(self, value: str | None) -> None:
+        self._parts = [value] if value is not None else []
+        self._cached = value
+
+    def value(self) -> str | None:
+        if self._cached is None and self._parts:
+            self._cached = "".join(self._parts)
+        return self._cached
+
+
 class AccumulatedToolCall:
     def __init__(self) -> None:
-        self._id: str | None = None
-        self._name: str | None = None
-        self._arguments: str | None = None
+        self._id_buf = _TextAccumulator()
+        self._name_buf = _TextAccumulator()
+        self._arguments_buf = _TextAccumulator()
+
+    @property
+    def _id(self) -> str | None:
+        return self._id_buf.value()
+
+    @_id.setter
+    def _id(self, value: str | None) -> None:
+        self._id_buf.reset(value)
+
+    @property
+    def _name(self) -> str | None:
+        return self._name_buf.value()
+
+    @_name.setter
+    def _name(self, value: str | None) -> None:
+        self._name_buf.reset(value)
+
+    @property
+    def _arguments(self) -> str | None:
+        return self._arguments_buf.value()
+
+    @_arguments.setter
+    def _arguments(self, value: str | None) -> None:
+        self._arguments_buf.reset(value)
 
     @classmethod
     def of(cls, tool_call_id: str, name: str, arguments: str) -> "AccumulatedToolCall":
         """A complete tool call, for code that rewrites a call the model made."""
         call = cls()
-        call._id = tool_call_id
-        call._name = name
-        call._arguments = arguments
+        call._id_buf.reset(tool_call_id)
+        call._name_buf.reset(name)
+        call._arguments_buf.reset(arguments)
         return call
 
     def __str__(self) -> str:
@@ -22,36 +72,34 @@ class AccumulatedToolCall:
 
     @property
     def id(self) -> str:
-        if self._id is None:
+        val = self._id_buf.value()
+        if val is None:
             raise ValueError("Tool call id has not been received yet")
-        return self._id
+        return val
 
     @property
     def id_or_none(self) -> str | None:
-        return self._id
+        return self._id_buf.value()
 
     @property
     def name(self) -> str:
-        if self._name is None:
+        val = self._name_buf.value()
+        if val is None:
             raise ValueError("Tool call name has not been received yet")
-        return self._name
+        return val
 
     @property
     def arguments(self) -> str:
-        if self._arguments is None:
+        val = self._arguments_buf.value()
+        if val is None:
             return "{}"
-        return self._arguments
+        return val
 
     def append_delta(self, delta: ChoiceDeltaToolCall) -> None:
-        def append_field(current: str | None, chunk: str | None) -> str | None:
-            if chunk is None:
-                return current
-            return chunk if current is None else current + chunk
-
-        self._id = append_field(self._id, delta.id)
+        self._id_buf.append(delta.id)
         if delta.function:
-            self._name = append_field(self._name, delta.function.name)
-            self._arguments = append_field(self._arguments, delta.function.arguments)
+            self._name_buf.append(delta.function.name)
+            self._arguments_buf.append(delta.function.arguments)
 
     def to_sdk_tool_call(self) -> ToolCall:
         return ToolCall(

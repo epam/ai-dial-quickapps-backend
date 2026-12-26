@@ -9,20 +9,20 @@ from openai.types.chat.chat_completion_chunk import ChoiceDeltaToolCall
 from quickapp.common._stage_delta_types import StageDeltaItem, get_stage_index
 from quickapp.common.chat_completion_stream.adopted_tool_stage import AdoptedToolStage
 from quickapp.common.chat_completion_stream.models import ChunkUsageFootprint
-from quickapp.common.chat_completion_stream.tool_call import AccumulatedToolCall
+from quickapp.common.chat_completion_stream.tool_call import AccumulatedToolCall, _TextAccumulator
 from quickapp.common.deployment_usage import ModelUsage
 
 logger = logging.getLogger(__name__)
 
 
 class _AccumulatedStageData:
-    """Accumulates stage deltas by index (name parts, content, attachments, status)."""
+    """Accumulates stage metadata by index (name parts, content length, attachments, status)."""
 
-    __slots__ = ("name_parts", "content", "attachments", "status")
+    __slots__ = ("name_parts", "content_length", "attachments", "status")
 
     def __init__(self) -> None:
         self.name_parts: list[str] = []
-        self.content = ""
+        self.content_length: int = 0
         self.attachments: list[dict[str, Any]] = []
         self.status: str | None = None
 
@@ -32,7 +32,7 @@ class _AccumulatedStageData:
         if "name" in item and item["name"] is not None:
             self.name_parts.append(str(item["name"]))
         if "content" in item and item["content"] is not None:
-            self.content += str(item["content"])
+            self.content_length += len(str(item["content"]))
         if "attachments" in item and item["attachments"]:
             self.attachments.extend(item["attachments"])
         if "status" in item and item["status"] is not None:
@@ -44,7 +44,7 @@ class _AccumulatedStageData:
             name = f"Stage {index + 1}"
         return {
             "name": name or "Stage",
-            "content": self.content,
+            "content_length": self.content_length,
             "attachments": self.attachments,
             "status": self.status,
         }
@@ -72,7 +72,7 @@ class ChatStreamAccumulator:
     """Collects text, custom content, usage, and optional tool/stage data from a stream."""
 
     def __init__(self) -> None:
-        self.__content = ""
+        self.__content = _TextAccumulator("")
         self.__attachments: list[Attachment] = []
         self.__annotations: list[dict[str, Any]] = []
         self.__accumulated_tool_calls: dict[int, AccumulatedToolCall] = {}
@@ -86,10 +86,11 @@ class ChatStreamAccumulator:
 
     @property
     def content(self) -> str:
-        return self.__content
+        val = self.__content.value()
+        return "" if val is None else val
 
     def append_content(self, content: str) -> None:
-        self.__content += content
+        self.__content.append(content)
 
     @property
     def attachments(self) -> list[Attachment]:

@@ -51,14 +51,14 @@ class JsonObjectArgumentStreamer:
         # seek_object → between_keys → in_key → after_key → seek_value
         # → in_string → in_raw → done
         self._phase = "seek_object"
-        self._key_buf = ""
+        self._key_parts: list[str] = []
         self._escape = False
         self._hex_left = 0
         self._hex_buf = ""
         self._current_key = ""
         self._string_parts: list[str] = []
         self._pending_chars: list[str] = []
-        self._raw_buf = ""
+        self._raw_parts: list[str] = []
         self._nest_depth = 0
         self._nest_stack: list[str] = []
         self._in_nest_string = False
@@ -100,7 +100,7 @@ class JsonObjectArgumentStreamer:
                 return [ObjectDone()]
             if ch == '"':
                 self._phase = "in_key"
-                self._key_buf = ""
+                self._key_parts = []
                 self._escape = False
                 self._hex_left = 0
                 self._hex_buf = ""
@@ -110,11 +110,12 @@ class JsonObjectArgumentStreamer:
         if phase == "in_key":
             decoded = self._consume_string_char(ch)
             if decoded is _StringDecode.DONE:
-                self._current_key = self._key_buf
+                self._current_key = "".join(self._key_parts)
+                self._key_parts = []
                 self._phase = "after_key"
                 return [KeyReady(key=self._current_key)]
             if decoded is not _StringDecode.PENDING:
-                self._key_buf += decoded
+                self._key_parts.append(decoded)
             return []
 
         if phase == "after_key":
@@ -137,7 +138,7 @@ class JsonObjectArgumentStreamer:
                 return []
             if ch in "{[":
                 self._phase = "in_raw"
-                self._raw_buf = ch
+                self._raw_parts = [ch]
                 self._nest_depth = 1
                 self._nest_stack = [ch]
                 self._in_nest_string = False
@@ -145,7 +146,7 @@ class JsonObjectArgumentStreamer:
                 return []
             # number / true / false / null
             self._phase = "in_raw"
-            self._raw_buf = ch
+            self._raw_parts = [ch]
             self._nest_depth = 0
             self._nest_stack = []
             self._in_nest_string = False
@@ -184,7 +185,7 @@ class JsonObjectArgumentStreamer:
 
     def _consume_raw_char(self, ch: str) -> list[ArgumentStreamEvent]:
         if self._nest_depth > 0:
-            self._raw_buf += ch
+            self._raw_parts.append(ch)
             if self._in_nest_string:
                 if self._nest_escape:
                     self._nest_escape = False
@@ -216,12 +217,12 @@ class JsonObjectArgumentStreamer:
             self._phase = "between_keys"
             more = self._consume(ch)
             return events + more
-        self._raw_buf += ch
+        self._raw_parts.append(ch)
         return []
 
     def _finish_raw_value(self) -> list[ArgumentStreamEvent]:
-        raw = self._raw_buf
-        self._raw_buf = ""
+        raw = "".join(self._raw_parts)
+        self._raw_parts = []
         key = self._current_key
         self._phase = "between_keys"
         try:

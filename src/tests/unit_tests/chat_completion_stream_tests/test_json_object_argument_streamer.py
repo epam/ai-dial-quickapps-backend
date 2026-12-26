@@ -92,6 +92,16 @@ def test_escape_split_across_chunks():
     ]
 
 
+def test_large_nested_object_streams_without_corruption():
+    payload = '{"cfg": {"items": [' + ",".join(str(i) for i in range(5000)) + "]}}"
+    events, s = _feed_all([payload[i : i + 64] for i in range(0, len(payload), 64)])
+    completes = [e for e in events if isinstance(e, ValueComplete)]
+    assert len(completes) == 1
+    assert completes[0].key == "cfg"
+    assert completes[0].value == {"items": list(range(5000))}
+    assert s.done
+
+
 @pytest.mark.parametrize(
     "arguments, expected",
     [
