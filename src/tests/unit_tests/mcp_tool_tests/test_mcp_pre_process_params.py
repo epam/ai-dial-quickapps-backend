@@ -2,15 +2,25 @@ import base64
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
+from aidial_client import AsyncDial, DialException
+from aidial_client.types.metadata import FileMetadata
+from pytest_httpx import HTTPXMock
 
 from quickapp.common.dial_settings import DialSettings
 from quickapp.common.exceptions import InvalidToolCallParameterException
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.state_holder import StateHolder
 from quickapp.config.tools.mcp import MCPTool
+from quickapp.dial_core_services._resource_consent_recovery import ResourceConsentRecovery
 from quickapp.dial_core_services.attachment_service import AttachmentService
+from quickapp.dial_core_services.client_channel_questions import ClientChannelQuestions
+from quickapp.dial_core_services.client_channel_result import ClientChannelResult
+from quickapp.dial_core_services.client_channel_service import ClientChannelService
 from quickapp.dial_core_services.dial_file_service import DialFileService
+from quickapp.dial_core_services.recovering_http_client import recovering_dial_http_client
+from quickapp.dial_core_services.storage._v1_file_storage import V1FileStorage
 from quickapp.mcp_tooling._mcp_stage_wrapper import _MCPStageWrapper
 from quickapp.mcp_tooling._mcp_tool import _MCPTool
 from quickapp.mcp_tooling._mcp_toolset_client import _MCPToolsetClient
@@ -327,3 +337,199 @@ class TestSkillFileUrls:
         with pytest.raises(InvalidToolCallParameterException, match="unsupported URL"):
             await tool._pre_process_params(script_url="skills/b/s/files/../../other/files/x")
         file_service.grant_permissions_to_files.assert_not_awaited()
+
+
+def _make_tool_with_real_file_service(
+    outcome: ClientChannelResult,
+) -> tuple[_MCPTool, MagicMock, AsyncDial]:
+    client_channel = MagicMock(spec=ClientChannelService)
+    client_channel.ask = AsyncMock(
+        side_effect=lambda _method, params_by_key: {key: outcome for key in params_by_key}
+    )
+    recovery = ResourceConsentRecovery(ClientChannelQuestions(), client_channel)
+    http_client = recovering_dial_http_client(
+        base_url=DIAL_URL,
+        api_key="test-key",
+        bearer_token=None,
+        timeout=httpx.Timeout(10.0),
+        recoveries=[recovery],
+        transport=None,
+    )
+    dial_client = AsyncDial(
+        base_url=DIAL_URL,
+        api_key="test-key",
+        max_retries=0,
+        http_client=http_client,
+    )
+    state_holder = StateHolder()
+    file_service = DialFileService(
+        dial_client=dial_client,
+        storage=V1FileStorage(dial_client, MagicMock()),
+        state_holder=state_holder,
+    )
+    tool = SimpleNamespace(
+        name="test_tool",
+        description="Test tool",
+        inputSchema={
+            "properties": {"attachment_urls": {"type": "array", "dial_url": True}},
+        },
+    )
+    tool_config = MagicMock(spec=MCPTool)
+    tool_config.attachment = MagicMock()
+    tool_config.attachment.supported_types = []
+    stage_wrapper_builder = MagicMock()
+    stage_wrapper_builder.build.return_value = MagicMock(spec=_MCPStageWrapper)
+    dial_settings = MagicMock(spec=DialSettings)
+    dial_settings.url = DIAL_URL
+    mcp_tool = _MCPTool(
+        tool=tool,
+        tool_config=tool_config,
+        toolset_client=MagicMock(spec=_MCPToolsetClient),
+        stage_wrapper_builder=stage_wrapper_builder,
+        state_holder=state_holder,
+        dial_attachment_service=MagicMock(spec=AttachmentService),
+        perf_timer=PerformanceTimer(),
+        file_service=file_service,
+        dial_toolset_id="my-toolset",
+        signin_service=MagicMock(),
+        timeout_resolver=noop_timeout_resolver(),
+        dial_settings=dial_settings,
+    )
+    return mcp_tool, client_channel, dial_client
+
+
+class TestDialUrlAccessCheck:
+    @pytest.mark.asyncio
+    async def test_checks_storage_urls_with_canonical_path_and_skips_skills(self):
+        tool, file_service, _ = _make_tool(
+            _SKILL_SCHEMA,
+            dial_toolset_id="my-toolset",
+        )
+
+        await tool._pre_process_params(
+            scripts=[
+                _SKILL_FILE,
+                "files/b/my report.pdf",
+                "/projects/b/My P/files/context/a.pdf",
+            ]
+        )
+
+        assert [call.args[0] for call in file_service.get_metadata.await_args_list] == [
+            "files/b/my%20report.pdf",
+            "projects/b/My%20P/files/context/a.pdf",
+        ]
+        file_service.grant_permissions_to_files.assert_awaited_once_with(
+            [_SKILL_ROOT, "files/b/my report.pdf", "/projects/b/My P/files/context/a.pdf"],
+            "my-toolset",
+        )
+
+    @pytest.mark.asyncio
+    async def test_skips_metadata_check_when_already_cached_in_state(self):
+        tool, file_service, _ = _make_tool(
+            input_schema={"properties": {"doc_url": {"type": "string", "dial_url": True}}},
+            dial_toolset_id="my-toolset",
+        )
+        tool._MCPTool__state_holder.store_file_data(
+            "files/b/cached.pdf",
+            b"data",
+            metadata=FileMetadata.model_validate(
+                {
+                    "name": "cached.pdf",
+                    "url": "files/b/cached.pdf",
+                    "bucket": "b",
+                    "nodeType": "ITEM",
+                    "resourceType": "FILE",
+                }
+            ),
+        )
+
+        await tool._pre_process_params(doc_url="files/b/cached.pdf")
+
+        file_service.get_metadata.assert_not_awaited()
+        file_service.grant_permissions_to_files.assert_awaited_once_with(
+            ["files/b/cached.pdf"], "my-toolset"
+        )
+
+    @pytest.mark.asyncio
+    async def test_consent_recovery_runs_before_grant_and_grants_on_success(
+        self, httpx_mock: HTTPXMock
+    ):
+        httpx_mock.add_response(
+            method="GET",
+            url=f"{DIAL_URL}/v1/metadata/files/user-bucket/secret.txt",
+            status_code=403,
+            json={
+                "error": {
+                    "code": "resource_consent_required",
+                    "message": "Consent required",
+                    "applications": ["applications/b/app"],
+                }
+            },
+        )
+        httpx_mock.add_response(
+            method="GET",
+            url=f"{DIAL_URL}/v1/metadata/files/user-bucket/secret.txt",
+            status_code=200,
+            json={
+                "name": "secret.txt",
+                "parentPath": None,
+                "bucket": "user-bucket",
+                "url": "files/user-bucket/secret.txt",
+                "nodeType": "ITEM",
+                "resourceType": "FILE",
+                "contentLength": 12,
+            },
+        )
+        httpx_mock.add_response(
+            method="POST",
+            url=f"{DIAL_URL}/v1/ops/resource/per-request-permissions/grant",
+            status_code=200,
+        )
+
+        tool, client_channel, dial_client = _make_tool_with_real_file_service(
+            ClientChannelResult.SUCCESS
+        )
+        try:
+            result = await tool._pre_process_params(
+                attachment_urls=["files/user-bucket/secret.txt"]
+            )
+        finally:
+            await dial_client.aclose()
+
+        assert result["attachment_urls"] == ["files/user-bucket/secret.txt"]
+        client_channel.ask.assert_awaited_once_with(
+            "resource/consent",
+            {"applications/b/app": {"application": "applications/b/app"}},
+        )
+        requests = httpx_mock.get_requests()
+        assert [r.method for r in requests] == ["GET", "GET", "POST"]
+        assert "per-request-permissions/grant" in str(requests[2].url)
+
+    @pytest.mark.asyncio
+    async def test_denied_consent_aborts_before_grant(self, httpx_mock: HTTPXMock):
+        httpx_mock.add_response(
+            method="GET",
+            url=f"{DIAL_URL}/v1/metadata/files/user-bucket/secret.txt",
+            status_code=403,
+            json={
+                "error": {
+                    "code": "resource_consent_required",
+                    "message": "Consent required",
+                    "applications": ["applications/b/app"],
+                }
+            },
+        )
+
+        tool, client_channel, dial_client = _make_tool_with_real_file_service(
+            ClientChannelResult.DENIED
+        )
+        try:
+            with pytest.raises(DialException):
+                await tool._pre_process_params(attachment_urls=["files/user-bucket/secret.txt"])
+        finally:
+            await dial_client.aclose()
+
+        client_channel.ask.assert_awaited_once()
+        requests = httpx_mock.get_requests()
+        assert len(requests) == 1
+        assert requests[0].method == "GET"

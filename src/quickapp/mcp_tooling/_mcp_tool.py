@@ -8,6 +8,7 @@ from mcp.types import BlobResourceContents, CallToolResult, TextResourceContents
 
 from quickapp.common import StagedBaseTool, ToolCallResult
 from quickapp.common.abstract.base_tool_argument_transformer import ToolArgumentTransformer
+from quickapp.common.attachment_processing_utils import normalize_attachment_url_argument
 from quickapp.common.base_stage_wrapper import BaseStageWrapper
 from quickapp.common.chat_completion_stream.argument_stream_presentation import ArgumentStreamMode
 from quickapp.common.dial_settings import DialSettings
@@ -16,9 +17,10 @@ from quickapp.common.payload_logging import log_payload
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.state_holder import StateHolder
 from quickapp.common.tool_timeout_utils import translate_timeout
-from quickapp.common.url_classification import UrlScheme, classify_url
+from quickapp.common.url_classification import UrlScheme, classify_url, is_dial_storage_path
 from quickapp.common.url_sanitization import sanitize_url
 from quickapp.common.utils import (
+    canonical_url,
     filename_from_url_path,
     generate_attachment_filename,
     matches_type,
@@ -103,6 +105,13 @@ class _MCPTool(StagedBaseTool):
                     parameter_name="file_url",
                     message="Files cannot be shared because dial_toolset_id is not configured.",
                 )
+            for resource in files_to_share:
+                normalized = canonical_url(normalize_attachment_url_argument(resource))
+                if (
+                    is_dial_storage_path(normalized)
+                    and self.__state_holder.get_file_metadata(normalized) is None
+                ):
+                    await self.__file_service.get_metadata(normalized)
             await self.__file_service.grant_permissions_to_files(
                 files_to_share, self.__dial_toolset_id
             )
