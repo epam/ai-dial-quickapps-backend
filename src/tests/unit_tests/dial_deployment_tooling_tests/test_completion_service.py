@@ -35,6 +35,7 @@ def azure_client():
         chunk.choices[0].delta.custom_content = None
         chunk.choices[0].delta.custom_fields = None
         chunk.choices[0].delta.tool_calls = None
+        chunk.choices[0].finish_reason = None
         chunk.usage = None
         chunk.model_extra = {}
         yield chunk
@@ -432,6 +433,7 @@ async def test_annotations_from_custom_fields_land_on_tool_call_result(
         chunk.choices[0].delta.custom_content = None
         chunk.choices[0].delta.custom_fields = {"annotations": [annotation]}
         chunk.choices[0].delta.tool_calls = None
+        chunk.choices[0].finish_reason = None
         chunk.usage = None
         chunk.model_extra = {}
         yield chunk

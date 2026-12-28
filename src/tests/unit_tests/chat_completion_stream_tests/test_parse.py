@@ -57,6 +57,29 @@ def test_parse_chunk_content_delta():
     assert deltas[0].tool_calls == ()
 
 
+def test_parse_chunk_keeps_finish_reason():
+    delta = SimpleNamespace(content="hi", custom_content=None, tool_calls=None)
+    chunk = SimpleNamespace(
+        usage=None, choices=[SimpleNamespace(delta=delta, finish_reason="length")]
+    )
+
+    _, deltas = parse_chat_completion_chunk(chunk)
+
+    assert deltas[0].finish_reason == "length"
+
+
+def test_parse_chunk_empty_delta_with_finish_reason_is_kept():
+    chunk = SimpleNamespace(
+        usage=None, choices=[SimpleNamespace(delta=None, finish_reason="length")]
+    )
+
+    _, deltas = parse_chat_completion_chunk(chunk)
+
+    assert len(deltas) == 1
+    assert deltas[0].finish_reason == "length"
+    assert deltas[0].content is None
+
+
 def test_parse_chunk_custom_content_stages_and_state():
     delta = SimpleNamespace(
         content=None,
