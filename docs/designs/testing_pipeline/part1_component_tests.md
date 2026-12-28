@@ -44,12 +44,12 @@ are covered by [Part 2](part2_contract_and_eval.md).
 ### UC-2: A prompt or request changes
 
 **Trigger:** A PR changes the system prompt or a tool description.\
-**Behavior:** Replay still matches, because matching never uses our prompts or tool definitions. The snapshot keeps only the structure (roles, message order, tool names, argument keys), so it is unchanged. The cassette's prompt/tool-schema hash differs, so the case is marked stale.\
-**Outcome:** The test passes, and the case appears in the CI "stale cassettes" summary. The author re-records the affected cases (Section 7) or leaves them stale knowingly. If the change also alters the request structure, the snapshot fails with a diff, and the author fixes the code or accepts it, explaining why in the PR.
+**Behavior:** Replay still matches, because matching never uses our prompts or tool definitions. The snapshot keeps only the structure (roles, message order, tool names, argument keys), so it is unchanged. The cassette's prompt/tool-schema hash differs, so the case is marked stale (the staleness hash is a follow-up PR, see Migration).\
+**Outcome:** The test passes, and the case appears in the CI "stale cassettes" summary. The author re-records the affected cases (Section 6) or leaves them stale knowingly. If the change also alters the request structure, the snapshot fails with a diff, and the author fixes the code or accepts it, explaining why in the PR.
 
 ### UC-3: The flow changes
 
-**Trigger:** A PR adds an LLM call or changes which tools are called.\
+**Trigger:** A PR changes our code so that the app sends a different sequence of Core requests: an extra LLM call, a new file upload, a different tool invoked by our code. In replay the model's choices come from the cassette, so only our code can change the flow; a model that behaves differently between live runs only matters when recording (UC-1).\
 **Behavior:** The recorder detects a missing interaction or unconsumed turns.\
 **Outcome:** The test fails with "re-record this case". The author re-records in the same PR.
 
@@ -129,25 +129,15 @@ component_tests/
 
 - A case is a Python test function using the `component` fixture; its name is the case folder name, under a folder named after its module.
 - Asserts are plain pytest `assert`s over `AppResponse` accessors (`ok`, `calls_of(name, **args)`), with dirty-equals (`IsList(check_order=False)`, `IsPartialDict`) for partial and unordered comparisons. No custom matcher DSL.
+- Only current features and config shapes get cases. Not covered: deprecated config aliases, Usage Statistics, behaviour specific to the v1 files API, py-interpreter, DIAL prompt skills.
 - The snapshot is checked for every case. Intent asserts guard the scenario's purpose when a snapshot is later accepted without a close look.
 
-### 5. Scope rule
-
-Only current functionality and current config shapes get component tests. Excluded:
-- Deprecated config aliases: `orchestrator.deployment`, `deployment` → `deployment_id`, the propagate-messages flag, the old tool-error, offload and stop-type flags, `starters`.
-- Usage Statistics stage.
-- Behaviour specific to the v1 files API.
-- py-interpreter (the code interpreter is used instead).
-- DIAL prompt skills.
-- Assertions on real-world facts.
-- MCP through Core's proxy and DIAL-app MCP (see Out of Scope).
-
-### 6. Flaky quarantine
+### 5. Flaky quarantine
 
 A `@pytest.mark.quarantine` marker excluded from the PR run, a linked issue, and a 2-week fix-or-delete deadline.
 Because replay is deterministic, a flake is treated as a harness bug and never retried.
 
-### 7. Changes to model-facing text
+### 6. Changes to model-facing text
 
 Replay proves our code, not how the model reacts. A change to a system prompt, tool description or predefined config
 is **visible** (the stale-cassettes summary, plus a snapshot diff if the request structure changes), but its **effect** on the model is not.
@@ -155,7 +145,7 @@ is **visible** (the stale-cassettes summary, plus a snapshot diff if the request
 - **Re-record the affected cases** in the same PR: one live run per case. The intent asserts check the new behaviour, and the snapshot and `summary.md` diffs show it to the reviewer. A checkbox in the PR template asks for it, and the stale summary shows what was skipped.
 - Measuring the effect across models is Part 2 (eval stage).
 
-### 8. Alternatives considered
+### 7. Alternatives considered
 
 | Alternative | Why not |
 |---|---|
@@ -193,14 +183,14 @@ Recommended answer: **a per-case `auth` option**, `api_key` (default) or `user`.
 
 ## Migration
 
-Small PRs, each reviewable on its own. Generated case files are marked `linguist-generated` in `.gitattributes`, so cassettes collapse in review and reviewers read `summary.md` instead.
+Small PRs, each reviewable on its own, opened as one linear stack (each PR based on the previous one) so `poetry.lock` never conflicts. Generated case files are marked `linguist-generated` in `.gitattributes`, so cassettes collapse in review and reviewers read `summary.md` instead.
 
 **Harness (one recorded MCP case end to end):**
 
 | # | PR | Content | Depends on |
 |---|---|---|---|
 | 1 | `docs: testing pipeline designs` | This design (Part 1) and the Part 2 draft | — |
-| 2 | `refactor(tests): share the MCP test server` | Move it to `src/tests/test_servers/mcp/`, `pillow` to the test group, drop the header `print`; integration tests unchanged | — |
+| 2 | `chore(tests): share the MCP test server` | Move it to `src/tests/test_servers/mcp/`, `pillow` to the test group, drop the header `print`; integration tests unchanged | — |
 | 3 | `feat(agent): expose current tool_call_id` | `current_tool_call_id` ContextVar in `core/agent/`, set by `ToolExecutor`, plus unit tests | — |
 | 4 | `test: component-test recorder` | `recording.py`, `vcrpy`, and unit tests of the recorder itself (key, scrubbing, serializer, keep-only-on-pass) | 3 |
 | 5 | `test: first component test (MCP)` | App client, response accessors, live servers, `conftest`, the MCP case, `dirty-equals`, `make component_test` / `component_record`, README, `.claude/rules/component-testing.md`, the Testing sections of `CLAUDE.md` and `docs/local-development.md`, the `.gitattributes` `linguist-generated` entry; added to `make test` | 2, 4 |
@@ -209,7 +199,7 @@ Small PRs, each reviewable on its own. Generated case files are marked `linguist
 
 **Then, one PR each:**
 - Reliability: `max_retries=0` in replay, the cassette scrub CI check, role-keeping bucket placeholders.
-- The staleness hash together with the PR-template re-record checkbox (Section 7).
+- The staleness hash together with the PR-template re-record checkbox (Section 6).
 - Authoring: trimmed request bodies in cassettes.
 - Coverage: a DIAL deployment tool, the code interpreter, attachments/file transfer, the error-override helper.
 - Identity and projects (OQ-1): `auth: user` and a projects case that asserts which bucket files land in.
