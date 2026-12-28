@@ -132,7 +132,9 @@ async def test_tool_list_cache_skips_list_tools_and_isolates_auth_identity():
         client._MCPToolsetClient__open_transport_session = fake_transport  # type: ignore[attr-defined]
         return client
 
-    def run_init(toolset: MCPToolSet, client: _MCPToolsetClient) -> _MCPToolingContext:
+    def run_init(
+        toolset: MCPToolSet, client: _MCPToolsetClient
+    ) -> tuple[_MCPToolInitializer, _MCPToolingContext]:
         ctx = _MCPToolingContext()
         builder = MagicMock()
         builder.build.return_value = client
@@ -313,3 +315,98 @@ async def test_oauth_token_fetcher_caches_with_margin_and_single_flight(monkeypa
     now = 1109.0
     assert await fetcher.fetch_oauth_token(auth) == "tok-2"
     assert calls == 2
+
+
+@pytest.mark.asyncio
+async def test_tool_list_cache_hit_still_registers_client_for_resources():
+    from quickapp.config.toolsets.mcp import MCPResourcesConfig
+
+    tool_cache = _MCPToolCacheService(ttl=300.0)
+    dial_settings = DialSettings(url="https://dial.example.com")
+    tool = SimpleNamespace(name="search", description="Search", inputSchema={"type": "object"})
+    resource = SimpleNamespace(
+        name="readme",
+        uri="mcp://srv/readme",
+        description="Readme",
+        mimeType="text/plain",
+    )
+
+    def make_init():
+        client = _MCPToolsetClient(
+            toolset_info=MCPToolSet(
+                mcp_server_info=MCPServerInfo(
+                    url="https://mcp.example.com/mcp",
+                    authorization=None,
+                    protocol=MCPProtocol.streamable_http,
+                ),
+                allowed_tools=None,
+                name="set1",
+                resources=MCPResourcesConfig(enabled=True),
+            ),
+            toolset_key="mcp:set1",
+            oauth_token_fetcher=MagicMock(),
+            dial_settings=dial_settings,
+            timeout_resolver=noop_timeout_resolver(),
+            session_manager=_MCPSessionManager(RequestAsyncCloseRegistry()),
+        )
+        live_session = MagicMock()
+        live_session.list_tools = AsyncMock(
+            return_value=SimpleNamespace(tools=[tool], nextCursor=None)
+        )
+        live_session.list_resources = AsyncMock(
+            return_value=SimpleNamespace(resources=[resource], nextCursor=None)
+        )
+        init_result = SimpleNamespace(
+            serverInfo=SimpleNamespace(name="srv", version="1.0"),
+            protocolVersion="2025-03-26",
+            capabilities=SimpleNamespace(tools=object(), resources=object(), prompts=None),
+        )
+
+        @asynccontextmanager
+        async def fake_transport(_timeout: float):
+            yield live_session, init_result
+
+        client._MCPToolsetClient__open_transport_session = fake_transport  # type: ignore[attr-defined]
+        ctx = _MCPToolingContext()
+        builder = MagicMock()
+        builder.build.return_value = client
+        tool_builder = MagicMock()
+        tool_builder.build.side_effect = lambda **kw: SimpleNamespace(**kw, stage_name_component="")
+        ts = MCPToolSet(
+            mcp_server_info=MCPServerInfo(
+                url="https://mcp.example.com/mcp",
+                authorization=None,
+                protocol=MCPProtocol.streamable_http,
+            ),
+            allowed_tools=None,
+            name="set1",
+            resources=MCPResourcesConfig(enabled=True),
+        )
+        return (
+            _MCPToolInitializer(
+                make_provider([ts]),
+                ctx,
+                dial_settings,
+                MagicMock(),
+                tool_builder,
+                builder,
+                MagicMock(),
+                MagicMock(),
+                MagicMock(),
+                None,
+                _make_app_config_mock(),
+                make_access_filter(),
+                tool_cache,
+            ),
+            ctx,
+            client,
+        )
+
+    i1, ctx1, c1 = make_init()
+    await i1.initialize()
+    assert ctx1.clients.get("set1") is c1
+
+    i2, ctx2, c2 = make_init()
+    await i2.initialize()
+    assert ctx2.clients.get("set1") is c2
+    assert len(ctx2.resource_metas) == 1

@@ -599,6 +599,9 @@ class _MCPToolInitializer(CompletionInitializer):
                             session,
                             _toolset_label_for_error(toolset_info),
                         )
+                self.__mcp_context.register_client(
+                    resolve_localized(resolved_toolset.name), toolset_client
+                )
                 return
 
             async with toolset_client.open_init_session() as (session, init_result):
