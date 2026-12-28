@@ -3,6 +3,7 @@ import json
 import logging
 from collections.abc import Awaitable
 
+from aidial_sdk.chat_completion import Status
 from injector import inject
 from pydantic import BaseModel, ConfigDict
 
@@ -75,6 +76,15 @@ _MALFORMED_PROXY_CALL = _Rejection(
     log_level=logging.WARNING,
     log_message="Model made a malformed call to the deferred tool proxy %s",
 )
+_MALFORMED_ARGUMENTS = _Rejection(
+    instructions=(
+        "The arguments you sent for '{name}' were malformed or cut off, so the tool was not run "
+        "and the call is shown with empty arguments. Retry with a complete JSON object."
+    ),
+    error="Malformed arguments for '{name}'.",
+    log_level=logging.WARNING,
+    log_message="Model sent malformed arguments for tool(s) %s",
+)
 _NOT_PROXYABLE = _Rejection(
     instructions=(
         "'{name}' is in your own tool list, so it cannot be called through "
@@ -139,6 +149,8 @@ class ToolExecutor:
                 tasks.append(self.__start_call(tc, adopted))
                 continue
             rejected.setdefault(rejection, set()).add(tc.name)
+            if stage := adopted.pop(tc.id, None):
+                self.__fail_stage(stage, tc, rejection)
             tasks.append(self.__rejected_result(tc, rejection))
         self.__log_rejections(rejected)
 
@@ -172,6 +184,8 @@ class ToolExecutor:
         """Why the call must not run, or None when it can."""
         if tc.name not in self.__tools:
             return _HIDDEN if tc.name in self.__model_hidden_names else _UNKNOWN
+        if tc.parse_arguments() is None:
+            return _MALFORMED_ARGUMENTS
         return None
 
     def __start_call(
@@ -189,6 +203,13 @@ class ToolExecutor:
             # Registered names help debug a model that invents a tool name.
             extra = (sorted(self.__tools),) if rejection is _UNKNOWN else ()
             logger.log(rejection.log_level, rejection.log_message, sorted(names), *extra)
+
+    @staticmethod
+    def __fail_stage(
+        adopted: AdoptedToolStage, tc: AccumulatedToolCall, rejection: _Rejection
+    ) -> None:
+        adopted.stage.append_content(f"> ##### Error:\n{rejection.error.format(name=tc.name)}\n")
+        adopted.stage.close(status=Status.FAILED)
 
     @staticmethod
     async def __rejected_result(tc: AccumulatedToolCall, rejection: _Rejection) -> ToolCallResult:
