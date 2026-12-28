@@ -17,7 +17,11 @@ from quickapp.common.abstract.base_tool_argument_transformer import ToolArgument
 from quickapp.common.base_stage_wrapper import BaseStageWrapper
 from quickapp.common.chat_completion_stream.argument_stream_presentation import ArgumentStreamMode
 from quickapp.common.deployment_parameter_support import remove_unsupported_parameters
-from quickapp.common.dial_request_fields import CONFIGURATION, CUSTOM_FIELDS
+from quickapp.common.dial_request_fields import (
+    CONFIGURATION,
+    CUSTOM_FIELDS,
+    to_custom_fields_payload,
+)
 from quickapp.common.form_utils import (
     form_source_tool_name_before,
     form_value_of,
@@ -28,7 +32,6 @@ from quickapp.common.payload_logging import log_payload
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.perf_timer.tool_milestones import mark_tool_milestone
 from quickapp.common.proxy_tool_call import effective_tool_call
-from quickapp.common.utils import to_plain_dict
 from quickapp.config.dial_deployment import DialDeploymentParameters, DialDeploymentToolParameters
 from quickapp.config.tools.base import ConfigurableSchemaSimpleType, JsonTypeEnum, OpenAiToolConfig
 from quickapp.config.tools.deployment import ContentPropagation, DialDeploymentTool
@@ -375,21 +378,15 @@ class BaseDeploymentTool(StagedBaseTool):
     @staticmethod
     def _merge_to_prepared_params(params: DialDeploymentParameters, prepared: dict[str, Any]):
         """Merge deployment parameters into a plain dict. Grouping into extra_body is done in DialCompletionService."""
-        params_dict = to_plain_dict(params)
-        if isinstance(params_dict, dict):
-            for key, value in params_dict.items():
-                if value is None or value == {}:
-                    continue
-                prepared[key] = value
+        dumped = params.model_dump(exclude_none=True)
+        custom_fields = to_custom_fields_payload(dumped.pop(CUSTOM_FIELDS, {}))
+        prepared.update(dumped)
+        if custom_fields:
+            prepared[CUSTOM_FIELDS] = custom_fields
 
     @staticmethod
     def _apply_static_tools(params: DialDeploymentToolParameters, prepared: dict[str, Any]) -> None:
-        """Put the configured static tools into the params, dumped verbatim.
-
-        Not part of the `_merge_to_prepared_params` dump because `to_plain_dict` drops entries
-        whose value is an empty dict, which would mangle a spec such as
-        `static_function.configuration: {}`.
-        """
+        """Put the configured static tools into the params, dumped verbatim."""
         if not params.tools:
             return
         prepared[TOOLS_PARAM] = [
