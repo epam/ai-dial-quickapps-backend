@@ -105,7 +105,7 @@ streaming and errors only**. Logic that depends on individual branches stays in 
   | `…/chat/completions` | deployment + **thread fingerprint** (a hash of the first user message only) + the **current `tool_call_id`** (empty for the root conversation; set for `run_task` sub-agents and deployment tools). Never the system prompt or tool definitions |
   | anything else | method + path with only generated segments masked (UUIDs, timestamps) + the **current `tool_call_id`**. File names stay in the key |
 
-  - **`tool_call_id` context (small production change):** a `ContextVar` in `core/agent/`, set by `ToolExecutor` **inside each tool call's own task**, so parallel calls each see their own ID. Every HTTP request made during a tool call then carries which call caused it. The IDs come from replayed LLM output, so they are stable.
+  - **`tool_call_id` context (small production change):** a `ContextVar` in `common/`, set by `StagedBaseTool` around **every tool run** (model calls, hooks, synthetic calls); each parallel call runs in its own task, so it sees its own ID. Every HTTP request made during a tool call then carries which call caused it. The IDs come from replayed LLM output, so they are stable.
   - Requests with the same key are played **once, in order**. Two requests *in flight at the same time* with the same key and different recorded responses are **ambiguous** and fail loudly.
   - Apart from the first user message, request bodies are not used for matching; they go to the snapshot. Code that rewrites the first user message (attachment injection, skill invocation, hooks, `run_task` task text) causes a **flow change**: "re-record", not a snapshot diff.
 - **Snapshots:** `snapshot.yaml` in the case folder holds a projection of each LLM request that keeps only the **structure** (roles, message order, tool names, argument keys) plus the streamed output (content, tool calls with arguments, stage names, attachment titles). No prompt or tool-description text, no tool results, no timings. A structural change fails with a diff; `make component_snapshot_update` accepts it, and the PR states why.
@@ -191,7 +191,7 @@ Small PRs, each reviewable on its own, opened as one linear stack (each PR based
 |---|---|---|---|
 | 1 | `docs: testing pipeline designs` | This design (Part 1) and the Part 2 draft | — |
 | 2 | `chore(tests): share the MCP test server` | Move it to `src/tests/test_servers/mcp/`, `pillow` to the test group, drop the header `print`; integration tests unchanged | — |
-| 3 | `feat(agent): expose current tool_call_id` | `current_tool_call_id` ContextVar in `core/agent/`, set by `ToolExecutor`, plus unit tests | — |
+| 3 | `feat(tools): expose current tool_call_id` | `current_tool_call_id` ContextVar in `common/`, set by `StagedBaseTool`, plus unit tests | — |
 | 4 | `test: component-test recorder` | `recording.py`, `vcrpy`, unit tests of the recorder itself (key, scrubbing, serializer, keep-only-on-pass, leak guard); `component_tests` added to `make test` | 3 |
 | 5 | `test: first component test (MCP)` | App client, response accessors, live servers, `conftest`, the MCP case, `dirty-equals`, `make component_test` / `component_record`, README, `.claude/rules/component-testing.md`, the Testing sections of `CLAUDE.md` and `docs/local-development.md`, the `.gitattributes` `linguist-generated` entry | 2, 4 |
 | 6 | `test: component snapshots` | Structural snapshots, `make component_snapshot_update` | 5 |
@@ -214,7 +214,7 @@ None.
 
 ### Non-breaking changes
 
-- `current_tool_call_id` ContextVar in `core/agent/`: additive, read only by tests.
+- `current_tool_call_id` ContextVar in `common/`: additive, read only by tests.
 - `AppFactory.create(overrides)`, if added: additive. Production keeps calling the existing path.
 
 ## Summary of Changes
@@ -223,7 +223,7 @@ None.
 |---|---|
 | `src/tests/component_tests/` | **New**: harness, `cases/<area>/test_<suite>.py` tests with artefacts in `test_<suite>/<case>/` (cassette, snapshot, summary), cassette scrub check |
 | `src/tests/test_servers/mcp/` | **Moved** from `integration_tests/test_runner/mcp_server/`, shared by both test suites |
-| `core/agent/` (`tool_executor.py`) | **New** `ContextVar` holding the executing `tool_call_id`, set inside each tool call's task |
+| `common/` (`staged_base_tool.py`) | **New** `ContextVar` holding the executing `tool_call_id`, set around every tool run |
 | `Makefile` | `PYTEST_UNIT` includes component tests; **new** `component_test`, `component_record`, `component_snapshot_update`, `component_summary` |
 | `pyproject.toml` | **Add** `vcrpy`, `dirty-equals` (test); **move** `pillow` from the integration group to test |
 | `CLAUDE.md`, `docs/local-development.md`, `src/tests/component_tests/README.md`, **new** `.claude/rules/component-testing.md` | Component-test commands and layout (PR 5) |
