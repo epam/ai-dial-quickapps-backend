@@ -37,6 +37,29 @@ Do **not** use this to push half-finished work, to commit on `development`, or t
 
 4. Decide the branch name (Step 1's convention), then check for an existing PR: `gh pr list --head <branch> --state open`. If one exists, tell the user and stop — this skill opens new PRs, it doesn't update them.
 
+5. **Size the change — this decides how much process the rest of the skill applies.** Classify it as **routine** or **substantive**, and say which you picked in one line before continuing.
+
+   A change is **routine** when *all* of these hold:
+   - It touches no application logic — no behavior an orchestrator, tool, skill, or endpoint can observe at runtime.
+   - It is confined to build/infra/config/docs plumbing: a dependency or base-image package bump, a CI or Makefile tweak, a lockfile refresh, a typo or comment fix, a docs-only edit.
+   - Correctness is decided by a **gate that already exists** (Trivy, `make lint`, a build, a rendered doc) rather than by reading the diff.
+   - It's small enough to hold in your head — roughly a handful of lines in one or two files.
+
+   Anything else is **substantive**: new or changed behavior, a config/schema model, a refactor, a bug fix, anything touching `src/quickapp/`, or anything where a reviewer's judgment (not a gate) decides whether it's right.
+
+   When in doubt, treat it as substantive. A routine change wrongly waved through is worse than a substantive one that got a review it didn't strictly need.
+
+   **What routine turns off:**
+
+   | | routine | substantive |
+   |---|---|---|
+   | Step 0 self-review | **skip** | required |
+   | Commit body | one or two sentences | full "why" |
+   | PR description | 3–6 lines (see Step 5) | full "why"-first write-up |
+   | Everything else (branch, format+lint gate, scoped staging, template checklist) | unchanged | unchanged |
+
+   Routine narrows *how much you write and review*. It never relaxes the format+lint gate, the scoping discipline, or the PR template.
+
 > When the in-scope files are tangled into a branch/commit that also holds parallel work, isolate them first: branch off `development` and bring over only the in-scope paths (`git checkout <other-branch> -- <in-scope-path>`, or stash the rest with `git stash push -- <out-of-scope-path>`). Verify with `git diff --stat origin/development...HEAD` that the branch carries **only** this change before opening the PR.
 
 ## Workflow
@@ -45,8 +68,8 @@ Copy this checklist into your response and tick items as you go:
 
 ```
 PR progress:
-- [ ] Preflight — scoped the change, branch matches it, no existing PR
-- [ ] Self-review (quickapps-code-review) — blockers resolved
+- [ ] Preflight — scoped the change, branch matches it, no existing PR, sized routine/substantive
+- [ ] Self-review (quickapps-code-review) — blockers resolved   (skip if routine)
 - [ ] Branch cut from development (if not already on this change's branch)
 - [ ] make format + make lint green
 - [ ] Staged only in-scope paths, committed (Conventional Commits)
@@ -55,9 +78,17 @@ PR progress:
 - [ ] gh pr create --base development; reported the URL
 ```
 
-### 0. Self-review gate
+### 0. Self-review gate — substantive changes only
 
-Before committing, run the team's pre-submit self-review. **REQUIRED SUB-SKILL:** invoke `quickapps-code-review` (scope `uncommitted` if changes aren't committed yet, else `pr`). Surface any **Blocking** findings to the user and resolve or explicitly waive them before proceeding. Don't open a PR over an unaddressed blocker.
+**Skip this step entirely for a routine change** (Preflight §5). A base-image package bump whose correctness a scanner already decides gains nothing from a prose review, and running one invites findings about code the PR doesn't touch. Say "routine — skipping self-review" and go to Step 1.
+
+For a **substantive** change, run the team's pre-submit self-review. **REQUIRED SUB-SKILL:** invoke `quickapps-code-review` (scope `uncommitted` if changes aren't committed yet, else `pr`). Surface the findings to the user and resolve or explicitly waive any **Blocking** ones, as agreed with them, before proceeding. Don't open a PR over an unaddressed blocker.
+
+**Triage every finding by who caused it, not by where it sits, then agree on it with the user before changing anything.** For each finding ask: *did this PR introduce or worsen it?* Show the user the triaged list (finding, cause, proposed action) and let them decide what gets done; don't start fixing on your own.
+
+- **Regression from this PR** → propose fixing it in this PR, even when it shows up in a file the diff doesn't touch (e.g. an untouched caller breaks because this PR changed the function it calls).
+- **Pre-existing problem** (it's already on `origin/development` without this PR) → don't silently fix it here and don't silently drop it. Usually it becomes a separate issue (`dial-create-issue`), so this PR stays scoped.
+- **Wrong range**: findings on whole files or commits that aren't part of this change usually mean the local `development` ref is stale, so `development...HEAD` replays commits that are already merged. Confirm with `git diff --stat origin/development...HEAD`; if the review's file list doesn't match yours, re-run it against the right range rather than "fixing" merged code.
 
 ### 1. Branch
 
@@ -69,7 +100,7 @@ git checkout -b <type>/<short-kebab-desc>
 git checkout -b <type>/<issue>-<short-kebab-desc>
 ```
 
-`<type>` ∈ `feat` | `fix` | `chore` | `refactor` | `docs` | `test` (see the table below). Examples from this repo: `feat/353-wrap-file-stage-content`, `fix/write-overwrite-missing-file`, `chore/core_module`.
+`<type>` ∈ `feat` | `fix` | `chore` | `docs` | `test` | `ci` (see the table below). Examples from this repo: `feat/353-wrap-file-stage-content`, `fix/write-overwrite-missing-file`, `chore/core_module`.
 
 ### 2. Pre-PR gate — format + lint must be green
 
@@ -90,6 +121,8 @@ git status --short                                 # verify: staged (left column
 ```
 
 Then commit with a `<type>: <subject>` title and a body that explains **why**, not just what. Always show the user **the staged file list, the title, and the body**, and get a quick confirmation before running the commit (see the header rule). Keep the branch `<type>` and the commit `<type>` identical.
+
+Match the body to the size call from Preflight §5: a **routine** change gets one or two sentences (what was wrong, why this fixes it) — resist padding it with CVE tables, version archaeology, or a verification transcript. A **substantive** change gets the full 1–3 paragraphs.
 
 ```bash
 git commit -F - <<'EOF'
@@ -118,6 +151,7 @@ git push -u origin <branch>
 
 - Fill `### Applicable issues` with `fixes #<issue>` (or leave `fixes #` if none).
 - Fill `### Description of changes` with the **why** first (problem/motivation), then the key implementation points — expand on the commit body. Add screenshots for user-visible / stage-rendering changes.
+- **Length follows the size call (Preflight §5).** A **routine** change gets **3–6 lines**: the symptom, the one-line fix, and how it was verified. That's the whole description — no CVE tables, no dated timeline of upstream releases, no bulleted verification log, no "alternatives considered". The reviewer is approving a one-line diff whose gate is already green; anything longer buries that. A **substantive** change gets the full write-up, and detail that a reviewer doesn't need in order to approve belongs in the linked issue instead.
 - **Keep every checklist point** from the template — do not delete rows. Tick `[x]` only the ones you've actually verified, leave the rest `[ ]`. `Title follows Conventional Commits` is safe to tick; **leave `Integration tests pass` and `Changes are tested on review environment` unticked** unless they really ran (they're CI/reviewer responsibilities, and Step 2 doesn't run them locally). If a config/schema model changed, the schema-compat row is load-bearing — address it.
 - **If a checklist point doesn't apply to this PR** (e.g. "Design documented..." on a pure refactor with no design doc), don't delete the row and don't just leave it unticked — cross it out with `~~...~~` so the reviewer can tell "not applicable" apart from "not done". Leave a short parenthetical reason, e.g. `- ~~[ ] Design documented is updated/created and approved by the team (if applicable)~~ (no design doc for this change)`.
 - Keep the license confirmation line at the bottom.
@@ -149,10 +183,12 @@ Print the PR URL `gh` returns. Give the user a 3-line summary: branch, title, an
 |---|---|
 | `feat` | New user-facing capability |
 | `fix` | Bug fix |
-| `chore` | Maintenance, deps, tooling, no behavior change |
-| `refactor` | Internal restructure, no behavior change |
+| `chore` | Maintenance, deps, tooling, refactoring; no behavior change |
 | `docs` | Docs / design docs only |
 | `test` | Tests only |
+| `ci` | CI workflows only |
+
+These are the only types the CI PR-title check (`epam/ai-dial-ci` `pr-title-check`) accepts. There is no `refactor`: a refactor is a `chore`.
 
 ## Red flags — stop and reconsider
 
@@ -165,7 +201,10 @@ Print the PR URL `gh` returns. Give the user a 3-line summary: branch, title, an
 | "lint is failing but it's unrelated" | Gate is red — fix it before the PR. |
 | "I'll target `main`" | Base is always `development`. |
 | "Schema dump changed, I'll commit it later" | It belongs in this PR — stage it now. |
-| "I'll skip the self-review" | Run `quickapps-code-review` first; resolve blockers. |
+| "I'll skip the self-review" | Only if Preflight §5 sized it **routine**. For anything substantive, run `quickapps-code-review` first and resolve blockers. |
+| "The review flagged blockers — I'd better fix them" | Not yet. Triage each one (caused by this PR or pre-existing), show the list to the user and agree on what to fix before touching code. |
+| "It's outside the diff, so it's not my problem" | Not necessarily: a changed function can break an untouched caller. Check whether the problem exists on `origin/development` without this PR. |
+| "More context in the PR body can't hurt" | It can. A 3-line diff under a 40-line description reads as a big change and wastes the reviewer's attention. |
 | "Force-push to fix the branch" | Never. Open the PR clean or make a new commit. |
 | "The title can be a sentence" | Conventional Commits: `<type>: lowercase imperative`. |
 
@@ -178,3 +217,5 @@ Print the PR URL `gh` returns. Give the user a 3-line summary: branch, title, an
 - **Unstaged schema/cache regen** from `make format`/`make dump_app_schema` — always commit regenerated artifacts.
 - **Deleting checklist rows** — keep every point from `.github/pull_request_template.md`; tick the ones you verified, leave the rest unchecked, and cross out (`~~...~~`) the ones that don't apply with a short reason. Don't remove rows.
 - **Reproducing the PR template from memory** — read `.github/pull_request_template.md` each time; it's the source of truth and it changes.
+- **Full ceremony on a one-line bump** — a self-review, a CVE table and a paragraph of upstream-release history on a dependency bump is process for its own sake. Size the change in Preflight §5 and let that drive how much you write.
+- **Mixing pre-existing fixes into the PR** — a problem the review found that already exists on `origin/development` is not this PR's regression. Raise it with the user and, most likely, file a separate issue instead of widening this PR. And verify the review range against `origin/development`: a stale local `development` makes `development...HEAD` include already-merged commits.

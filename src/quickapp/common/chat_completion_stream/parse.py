@@ -145,7 +145,9 @@ def _delta_annotations(delta: Any) -> tuple[dict[str, Any], ...]:
 
 def _normalized_choice_delta(choice: Any) -> NormalizedChoiceDelta | None:
     delta = getattr(choice, "delta", None)
-    if not delta:
+    finish_reason = getattr(choice, "finish_reason", None)
+    # The final chunk often carries finish_reason with an empty delta.
+    if not delta and not finish_reason:
         return None
     content = getattr(delta, "content", None)
     custom_raw = getattr(delta, "custom_content", None)
@@ -154,6 +156,7 @@ def _normalized_choice_delta(choice: Any) -> NormalizedChoiceDelta | None:
         custom=_custom_content_from_delta(custom_raw),
         tool_calls=_delta_tool_calls_tuple(delta),
         annotations=_delta_annotations(delta),
+        finish_reason=finish_reason,
     )
 
 
