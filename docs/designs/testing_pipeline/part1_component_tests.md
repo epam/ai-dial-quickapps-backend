@@ -192,16 +192,17 @@ Small PRs, each reviewable on its own, opened as one linear stack (each PR based
 | 1 | `docs: testing pipeline designs` | This design (Part 1) and the Part 2 draft | — |
 | 2 | `chore(tests): share the MCP test server` | Move it to `src/tests/test_servers/mcp/`, `pillow` to the test group, drop the header `print`; integration tests unchanged | — |
 | 3 | `feat(agent): expose current tool_call_id` | `current_tool_call_id` ContextVar in `core/agent/`, set by `ToolExecutor`, plus unit tests | — |
-| 4 | `test: component-test recorder` | `recording.py`, `vcrpy`, and unit tests of the recorder itself (key, scrubbing, serializer, keep-only-on-pass) | 3 |
-| 5 | `test: first component test (MCP)` | App client, response accessors, live servers, `conftest`, the MCP case, `dirty-equals`, `make component_test` / `component_record`, README, `.claude/rules/component-testing.md`, the Testing sections of `CLAUDE.md` and `docs/local-development.md`, the `.gitattributes` `linguist-generated` entry; added to `make test` | 2, 4 |
+| 4 | `test: component-test recorder` | `recording.py`, `vcrpy`, unit tests of the recorder itself (key, scrubbing, serializer, keep-only-on-pass, leak guard); `component_tests` added to `make test` | 3 |
+| 5 | `test: first component test (MCP)` | App client, response accessors, live servers, `conftest`, the MCP case, `dirty-equals`, `make component_test` / `component_record`, README, `.claude/rules/component-testing.md`, the Testing sections of `CLAUDE.md` and `docs/local-development.md`, the `.gitattributes` `linguist-generated` entry | 2, 4 |
 | 6 | `test: component snapshots` | Structural snapshots, `make component_snapshot_update` | 5 |
 | 7 | `test: readable recording summaries` | `summary.md` per case, `make component_summary` | 5 |
 
 **Then, one PR each:**
-- Reliability: `max_retries=0` in replay, the cassette scrub CI check, role-keeping bucket placeholders.
+- Reliability: `max_retries=0` in replay, the cassette scrub CI check, role-keeping bucket placeholders, replacing only the `DIAL_URL` host (not every recorded host), and the loud failure for two same-key requests in flight (Section 3).
 - The staleness hash together with the PR-template re-record checkbox (Section 6).
 - Authoring: trimmed request bodies in cassettes.
-- Coverage: a DIAL deployment tool, the code interpreter, attachments/file transfer, the error-override helper.
+- Determinism: seeded UUIDs (e.g. `synth_mcp_res_` call IDs) and `sanitize_url` before matching.
+- Coverage: a DIAL deployment tool (with a stable snapshot order for parallel deployment calls), the code interpreter, attachments/file transfer, the error-override helper, and `calls_of` for tools run through the deferred executor.
 - Identity and projects (OQ-1): `auth: user` and a projects case that asserts which bucket files land in.
 - Port the logic suites from the old integration tests: `hidden_from_model`, `tool_choice`, external client tools (`test_tools.py`), `orchestrator_contexts`, the wiring parts of `test_simple_tool` and `test_multi_tool`; error scenarios, `/v2/skills`, per-user access and consent 403s.
 
