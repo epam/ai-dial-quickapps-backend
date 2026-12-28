@@ -9,6 +9,7 @@ from quickapp.common import (
     CLIENT_CHANNEL_ID,
     DIAL_API_KEY,
     DIAL_BEARER,
+    REASONING_EFFORT,
     REQUEST_MESSAGES,
     RESPONSE_FORMAT,
     TIMEZONE_HEADER_VALUE,
@@ -109,6 +110,10 @@ class AppModule(Module):
     @provider
     def __provide_tool_choice(self, context: _RequestContext) -> TOOL_CHOICE:
         return context.tool_choice
+
+    @provider
+    def __provide_reasoning_effort(self, context: _RequestContext) -> REASONING_EFFORT:
+        return context.reasoning_effort
 
     @provider
     def __provide_forwarded_headers(self, context: _RequestContext) -> ForwardedHeaders:

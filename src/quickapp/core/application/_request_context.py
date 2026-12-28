@@ -7,6 +7,7 @@ from quickapp.common import (
     CLIENT_CHANNEL_ID,
     DIAL_API_KEY,
     DIAL_BEARER,
+    REASONING_EFFORT,
     TIMEZONE_HEADER_VALUE,
     TOOL_CHOICE,
     ForwardedHeaders,
@@ -58,6 +59,7 @@ class _RequestContext(MessagesMixin, RequestMessagesMixin):
     _forwarded_headers: ForwardedHeaders | None = None
     _client_channel_id: CLIENT_CHANNEL_ID = None
     _tool_choice: TOOL_CHOICE = None
+    _reasoning_effort: REASONING_EFFORT = None
     _extra_tools: list[Tool] | None = None
     _accept_language: ACCEPT_LANGUAGE = None
     _timezone_header_value: TIMEZONE_HEADER_VALUE = None
@@ -167,6 +169,16 @@ class _RequestContext(MessagesMixin, RequestMessagesMixin):
         if self._tool_choice is not None:
             raise RuntimeError("Tool choice is already set")
         self._tool_choice = value
+
+    @property
+    def reasoning_effort(self) -> REASONING_EFFORT:
+        return self._reasoning_effort
+
+    @reasoning_effort.setter
+    def reasoning_effort(self, value: REASONING_EFFORT) -> None:
+        if self._reasoning_effort is not None:
+            raise RuntimeError("Reasoning effort is already set")
+        self._reasoning_effort = value
 
     @property
     def extra_tools(self) -> list[Tool]:

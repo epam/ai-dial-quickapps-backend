@@ -30,7 +30,8 @@ def _temperature_rule(features: Features, _value: Any) -> bool:
     return features.temperature is not False and features.custom_temperature_supported is not False
 
 
-def _reasoning_effort_rule(features: Features, value: Any) -> bool:
+def is_reasoning_effort_supported(features: Features, value: str) -> bool:
+    """Whether `features` advertises `value` as an accepted `reasoning_effort`."""
     # An empty `reasoningEfforts` means no value is supported: a deployment that takes the
     # parameter is expected to list the values it takes.
     return value in features.reasoning_efforts
@@ -38,7 +39,7 @@ def _reasoning_effort_rule(features: Features, value: Any) -> bool:
 
 _RULES: dict[str, _Rule] = {
     TEMPERATURE_PARAM: _temperature_rule,
-    REASONING_EFFORT_PARAM: _reasoning_effort_rule,
+    REASONING_EFFORT_PARAM: is_reasoning_effort_supported,
 }
 
 FEATURE_GATED_PARAMETERS: frozenset[str] = frozenset(_RULES)
