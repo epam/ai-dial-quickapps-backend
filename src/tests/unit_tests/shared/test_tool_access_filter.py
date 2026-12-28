@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock
 
-import httpx
 import pytest
+from aidial_client import DialException, ParsingDataError
 from fastapi_injector import Injected
 from injector import Binder, Module
 from starlette.testclient import TestClient
@@ -69,16 +69,10 @@ async def test_quoted_and_unquoted_ids_match() -> None:
 @pytest.mark.parametrize(
     "failure",
     [
-        httpx.ConnectError("boom"),
-        httpx.HTTPStatusError(
-            "forbidden", request=httpx.Request("GET", "http://x"), response=httpx.Response(403)
-        ),
-        httpx.HTTPStatusError(
-            "server error", request=httpx.Request("GET", "http://x"), response=httpx.Response(500)
-        ),
-        ValueError("unexpected shape"),
+        DialException(message="Core unavailable", status_code=500),
+        ParsingDataError(message="bad body"),
     ],
-    ids=["transport", "403", "500", "bad-body"],
+    ids=["client-error", "client-parsing-error"],
 )
 async def test_fails_open_when_core_cannot_be_queried(failure: Exception) -> None:
     access = make_access_filter(_app_config(), make_deployment_names_service(failure))
@@ -87,12 +81,15 @@ async def test_fails_open_when_core_cannot_be_queried(failure: Exception) -> Non
 
 
 @pytest.mark.asyncio
-async def test_unexpected_errors_are_not_swallowed() -> None:
-    access = make_access_filter(
-        _app_config(), make_deployment_names_service(RuntimeError("programming error"))
-    )
+@pytest.mark.parametrize(
+    "failure",
+    [RuntimeError("programming error"), ValueError("unexpected shape")],
+    ids=["runtime-error", "value-error"],
+)
+async def test_unexpected_errors_are_not_swallowed(failure: Exception) -> None:
+    access = make_access_filter(_app_config(), make_deployment_names_service(failure))
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(type(failure)):
         await access.is_accessible("anything")
 
 
