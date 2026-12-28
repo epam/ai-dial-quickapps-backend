@@ -1,8 +1,10 @@
 import functools
+import hashlib
+import json
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from typing import TypeVar
+from typing import Any, TypeVar
 
 import httpx
 from injector import inject
@@ -31,6 +33,7 @@ from quickapp.config.toolsets.authorization import (
     MCPApiKeyAuthorization,
 )
 from quickapp.config.toolsets.mcp import MCPProtocol, MCPServerInfo, MCPToolSet
+from quickapp.mcp_tooling._mcp_http_pool import _MCPHttpPool
 from quickapp.mcp_tooling._mcp_session_manager import _MCPSessionManager
 from quickapp.mcp_tooling._mcp_unauthorized_exception import MCPUnauthorizedException
 from quickapp.shared.config_resolvers.tool_timeout_resolver import ToolTimeoutResolver
@@ -96,6 +99,7 @@ class _MCPToolsetClient:
         session_manager: _MCPSessionManager,
         bearer: DIAL_BEARER = None,
         forwarded_headers: ForwardedHeaders = None,
+        http_pool: _MCPHttpPool = None,  # type: ignore[assignment]
     ):
         self.__toolset_info = toolset_info
         self.__toolset_key = toolset_key
@@ -105,6 +109,27 @@ class _MCPToolsetClient:
         self.__forwarded_headers: ForwardedHeaders = forwarded_headers
         self.__timeout_resolver: ToolTimeoutResolver = timeout_resolver
         self.__session_manager: _MCPSessionManager = session_manager
+        self.__http_pool: _MCPHttpPool | None = http_pool
+
+    def auth_cache_identity(self) -> str:
+        """Hash of auth inputs so tool-list caching isolates per-user credentials."""
+        server_info = self.__toolset_info.mcp_server_info
+        bearer_val = (
+            self.__bearer.get_secret_value()
+            if self.__bearer and server_info.url.startswith(self.__dial_settings.url)
+            else None
+        )
+        auth_payload = (
+            server_info.authorization.model_dump(mode="json")
+            if server_info.authorization is not None
+            else None
+        )
+        forwarded = sorted(self.__forwarded_headers.items()) if self.__forwarded_headers else None
+        raw = json.dumps(
+            {"bearer": bearer_val, "auth": auth_payload, "forwarded": forwarded},
+            sort_keys=True,
+        )
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     async def __build_headers(self, server_info: MCPServerInfo) -> dict:
         headers = (
@@ -148,10 +173,11 @@ class _MCPToolsetClient:
             headers = await self.__build_headers(self.__toolset_info.mcp_server_info)
 
             if self.__toolset_info.mcp_server_info.protocol == MCPProtocol.streamable_http:
-                http_client = httpx.AsyncClient(
-                    headers=headers,
-                    timeout=httpx.Timeout(_MCP_HTTP_TIMEOUT_SECONDS, read=sse_read_timeout),
-                    follow_redirects=True,
+                timeout = httpx.Timeout(_MCP_HTTP_TIMEOUT_SECONDS, read=sse_read_timeout)
+                http_client = (
+                    self.__http_pool.create_http_client(headers=headers, timeout=timeout)
+                    if self.__http_pool is not None
+                    else httpx.AsyncClient(headers=headers, timeout=timeout, follow_redirects=True)
                 )
                 async with http_client:
                     async with streamable_http_client(
@@ -162,11 +188,16 @@ class _MCPToolsetClient:
                             init_result = await session.initialize()
                             yield session, init_result
             elif self.__toolset_info.mcp_server_info.protocol == MCPProtocol.sse:
-                async with sse_client(
-                    self.__toolset_info.mcp_server_info.url,
-                    headers=headers,
-                    sse_read_timeout=sse_read_timeout,
-                ) as (read_stream, write_stream):
+                sse_kwargs: dict[str, Any] = {
+                    "headers": headers,
+                    "sse_read_timeout": sse_read_timeout,
+                }
+                if self.__http_pool is not None:
+                    sse_kwargs["httpx_client_factory"] = self.__http_pool.create_http_client
+                async with sse_client(self.__toolset_info.mcp_server_info.url, **sse_kwargs) as (
+                    read_stream,
+                    write_stream,
+                ):
                     async with ClientSession(read_stream, write_stream) as session:
                         init_result = await session.initialize()
                         yield session, init_result
@@ -196,13 +227,17 @@ class _MCPToolsetClient:
 
     @asynccontextmanager
     async def open_init_session(self) -> AsyncIterator[tuple[ClientSession, InitializeResult]]:
-        """Yields (session, InitializeResult) for the initializer.
+        """Yields ``(session, InitializeResult)`` backed by ``_MCPSessionManager``.
 
-        Used by ``_MCPToolInitializer._process_toolset`` to load tools and resources
-        in one connection, capturing server capabilities from ``InitializeResult``.
+        Handing ownership to ``_MCPSessionManager`` keeps the initialized session alive
+        across tool calls in the same request so teardown (DELETE) runs once at request end.
         """
-        async with self.__open_transport_session(self.__timeout_resolver.resolve()) as pair:
-            yield pair
+        timeout = self.__timeout_resolver.resolve()
+        pair = await self.__session_manager.get_session_with_init(
+            self.__toolset_key,
+            functools.partial(self.__open_transport_session, timeout),
+        )
+        yield pair
 
     @staticmethod
     async def get_tools_list(session: ClientSession) -> list[Tool]:

@@ -6,6 +6,7 @@ from injector import AssistedBuilder, Binder, Module, ProviderOf, multiprovider,
 from quickapp.common import StagedBaseTool
 from quickapp.common.abstract.base_prompt_provider import PromptPartProvider
 from quickapp.common.abstract.base_transformer import MessagesTransformer
+from quickapp.common.base_finalizer import BaseFinalizer
 from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.common.deferred_tool_types import (
     DeferredToolCatalogEntry,
@@ -21,10 +22,12 @@ from quickapp.config.toolsets.dial_mcp import DialMCPToolSet
 from quickapp.config.toolsets.mcp import MCPToolSet
 from quickapp.mcp_tooling._di_types import DialToolsetCacheService
 from quickapp.mcp_tooling._mcp_eager_resource_transformer import _MCPEagerResourceTransformer
+from quickapp.mcp_tooling._mcp_http_pool import _MCPHttpPool, _MCPHttpPoolShutdown
 from quickapp.mcp_tooling._mcp_resource_card_provider import _MCPResourceCardProvider
 from quickapp.mcp_tooling._mcp_session_manager import _MCPSessionManager
 from quickapp.mcp_tooling._mcp_stage_wrapper import _MCPStageWrapper
 from quickapp.mcp_tooling._mcp_tool import _MCPTool
+from quickapp.mcp_tooling._mcp_tool_cache import _MCPToolCacheService
 from quickapp.mcp_tooling._mcp_tool_initializer import _MCPToolInitializer
 from quickapp.mcp_tooling._mcp_tooling_context import _MCPToolingContext
 from quickapp.mcp_tooling._mcp_toolset_client import _MCPToolsetClient
@@ -45,6 +48,8 @@ class MCPToolingModule(Module):
         binder.bind(_MCPTool, to=_MCPTool, scope=request_scope)
         binder.bind(_MCPToolsetClient, to=_MCPToolsetClient, scope=request_scope)
         binder.bind(_MCPSessionManager, to=_MCPSessionManager, scope=request_scope)
+        binder.bind(_MCPHttpPool, to=_MCPHttpPool, scope=singleton)
+        binder.bind(_MCPToolCacheService, to=_MCPToolCacheService, scope=singleton)
         binder.bind(DialToolsetCacheService, to=DialToolsetCacheService, scope=singleton)
         binder.bind(_MCPResourceCardProvider, to=_MCPResourceCardProvider, scope=request_scope)
         binder.bind(
@@ -155,3 +160,7 @@ class MCPToolingModule(Module):
                 description=READ_MCP_RESOURCE_TOOL_CONFIG.open_ai_tool.function.description,
             )
         ]
+
+    @multiprovider
+    def _provide_finalizers(self, shutdown: _MCPHttpPoolShutdown) -> list[BaseFinalizer]:
+        return [shutdown]

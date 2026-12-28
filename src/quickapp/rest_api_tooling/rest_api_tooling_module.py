@@ -2,7 +2,7 @@ import logging
 from collections.abc import Callable
 
 from fastapi_injector import request_scope
-from injector import Binder, ClassAssistedBuilder, Module, ProviderOf, multiprovider
+from injector import Binder, ClassAssistedBuilder, Module, ProviderOf, multiprovider, singleton
 
 from quickapp.common import ACCEPT_LANGUAGE, StagedBaseTool
 from quickapp.common.deferred_tool_types import (
@@ -34,7 +34,7 @@ class RestApiToolingModule(Module):
         binder.bind(_RestApiStageWrapper, to=_RestApiStageWrapper)
         binder.bind(_RestApiTool, to=_RestApiTool, scope=request_scope)
         binder.bind(_RequestDetailsBuilder, to=_RequestDetailsBuilder)
-        binder.bind(OAuthTokenFetcher, to=OAuthTokenFetcher)
+        binder.bind(OAuthTokenFetcher, to=OAuthTokenFetcher, scope=singleton)
         binder.bind(
             _RestApiDeferredToolsContext, to=_RestApiDeferredToolsContext, scope=request_scope
         )

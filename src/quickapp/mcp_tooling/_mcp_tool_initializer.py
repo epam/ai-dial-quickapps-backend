@@ -40,6 +40,7 @@ from quickapp.shared.user_access import ToolAccessFilter
 
 from ._di_types import DialToolsetCacheService
 from ._mcp_tool import _MCPTool
+from ._mcp_tool_cache import CachedMCPToolset, _MCPToolCacheService
 from ._mcp_tooling_context import _MCPToolingContext
 from ._mcp_toolset_client import _MCPToolsetClient
 from ._mcp_unauthorized_exception import MCPUnauthorizedException
@@ -138,6 +139,7 @@ class _MCPToolInitializer(CompletionInitializer):
         accept_language: ACCEPT_LANGUAGE,
         app_config: ApplicationConfig,
         access_filter: ToolAccessFilter,
+        tool_cache: _MCPToolCacheService = None,  # type: ignore[assignment]
     ):
         # Resolved lazily in initialize() because dial_app_tooling contributes
         # to this multibinder only after _DialAppResolver runs.
@@ -155,6 +157,7 @@ class _MCPToolInitializer(CompletionInitializer):
         self.__accept_language: ACCEPT_LANGUAGE = accept_language
         self.__app_config: ApplicationConfig = app_config
         self.__access_filter: ToolAccessFilter = access_filter
+        self.__tool_cache: _MCPToolCacheService | None = tool_cache
 
     @staticmethod
     # todo add Title to config so that we could use it in stage name
@@ -357,14 +360,13 @@ class _MCPToolInitializer(CompletionInitializer):
         mcp_tool.stage_name_component = f"{toolset_stage_name}: {tool.name}"
         return mcp_tool
 
-    async def _load_tools(
+    def _register_loaded_tools(
         self,
         resolved_toolset: MCPToolSet,
         toolset_info: MCPToolSet | DialMCPToolSet,
         toolset_client: _MCPToolsetClient,
-        session: Any,
+        tools: list[Tool],
     ) -> None:
-        tools = await toolset_client.get_tools_list(session)
         self._warn_unknown_tool_names(resolved_toolset, {tool.name for tool in tools})
 
         if resolved_toolset.allowed_tools:
@@ -392,6 +394,17 @@ class _MCPToolInitializer(CompletionInitializer):
                     resolve_localized(resolved_toolset.name),
                 )
             self.__mcp_context.extend_tools(created_tools)
+
+    async def _load_tools(
+        self,
+        resolved_toolset: MCPToolSet,
+        toolset_info: MCPToolSet | DialMCPToolSet,
+        toolset_client: _MCPToolsetClient,
+        session: Any,
+    ) -> list[Tool]:
+        tools = await toolset_client.get_tools_list(session)
+        self._register_loaded_tools(resolved_toolset, toolset_info, toolset_client, tools)
+        return tools
 
     async def _load_resources(
         self,
@@ -483,6 +496,32 @@ class _MCPToolInitializer(CompletionInitializer):
                     )
                 )
 
+    async def _load_resources_safely(
+        self,
+        resolved_toolset: MCPToolSet,
+        toolset_client: _MCPToolsetClient,
+        session: Any,
+        label: str,
+    ) -> None:
+        try:
+            await self._load_resources(resolved_toolset, toolset_client, session)
+        except MCPUnauthorizedException:
+            raise
+        except Exception as e:
+            logger.error(
+                "Resource loading failed for toolset '%s': %s",
+                label,
+                e,
+                exc_info=True,
+            )
+            self.__mcp_context.append_exception(
+                ToolInitializationException(
+                    message=f"Failed to load resources for toolset '{label}'",
+                    toolset_name=label,
+                    details=str(e),
+                )
+            )
+
     async def _process_toolset(self, toolset_info: MCPToolSet | DialMCPToolSet) -> None:
         if not toolset_info.enabled:
             return
@@ -530,6 +569,41 @@ class _MCPToolInitializer(CompletionInitializer):
                 toolset_key=_toolset_key(toolset_info),
             )
 
+            cache_key: str | None = None
+            if self.__tool_cache is not None:
+                auth_identity = toolset_client.auth_cache_identity()
+                if isinstance(auth_identity, str):
+                    server_info = resolved_toolset.mcp_server_info
+                    cache_key = f"{server_info.protocol.value}:{server_info.url}:{auth_identity}"
+
+            cached = (
+                self.__tool_cache.get(cache_key)
+                if self.__tool_cache is not None and cache_key is not None
+                else None
+            )
+            resources_enabled = bool(
+                resolved_toolset.resources and resolved_toolset.resources.enabled
+            )
+            if cached is not None:
+                caps = cached.to_capabilities(resolve_localized(resolved_toolset.name))
+                self.__mcp_context.extend_server_capabilities([caps])
+                if caps.supports_tools:
+                    self._register_loaded_tools(
+                        resolved_toolset, toolset_info, toolset_client, list(cached.tools)
+                    )
+                if resources_enabled and caps.supports_resources:
+                    async with toolset_client.open_init_session() as (session, _init_result):
+                        await self._load_resources_safely(
+                            resolved_toolset,
+                            toolset_client,
+                            session,
+                            _toolset_label_for_error(toolset_info),
+                        )
+                self.__mcp_context.register_client(
+                    resolve_localized(resolved_toolset.name), toolset_client
+                )
+                return
+
             async with toolset_client.open_init_session() as (session, init_result):
                 # Capture server capabilities
                 caps = MCPServerCapabilities(
@@ -545,9 +619,11 @@ class _MCPToolInitializer(CompletionInitializer):
 
                 # Tool loading — independent error scope
                 label = _toolset_label_for_error(toolset_info)
+                loaded_tools: list[Tool] = []
+                tools_loaded_ok = False
                 try:
                     if caps.supports_tools:
-                        await self._load_tools(
+                        loaded_tools = await self._load_tools(
                             resolved_toolset, toolset_info, toolset_client, session
                         )
                     else:
@@ -555,6 +631,7 @@ class _MCPToolInitializer(CompletionInitializer):
                             "Toolset '%s' server does not advertise tools capability — skipping tool list",
                             label,
                         )
+                    tools_loaded_ok = True
                 except MCPUnauthorizedException:
                     raise
                 except Exception as e:
@@ -572,27 +649,26 @@ class _MCPToolInitializer(CompletionInitializer):
                         )
                     )
 
+                if tools_loaded_ok and self.__tool_cache is not None and cache_key is not None:
+                    self.__tool_cache.put(
+                        cache_key,
+                        CachedMCPToolset(
+                            tools=tuple(loaded_tools),
+                            server_name=caps.server_name,
+                            server_version=caps.server_version,
+                            protocol_version=caps.protocol_version,
+                            supports_tools=caps.supports_tools,
+                            supports_resources=caps.supports_resources,
+                            supports_prompts=caps.supports_prompts,
+                        ),
+                    )
+
                 # Resource loading — independent error scope
-                if resolved_toolset.resources and resolved_toolset.resources.enabled:
+                if resources_enabled:
                     if caps.supports_resources:
-                        try:
-                            await self._load_resources(resolved_toolset, toolset_client, session)
-                        except MCPUnauthorizedException:
-                            raise
-                        except Exception as e:
-                            logger.error(
-                                "Resource loading failed for toolset '%s': %s",
-                                label,
-                                e,
-                                exc_info=True,
-                            )
-                            self.__mcp_context.append_exception(
-                                ToolInitializationException(
-                                    message=f"Failed to load resources for toolset '{label}'",
-                                    toolset_name=label,
-                                    details=str(e),
-                                )
-                            )
+                        await self._load_resources_safely(
+                            resolved_toolset, toolset_client, session, label
+                        )
                     else:
                         logger.warning(
                             "Toolset '%s' has resources.enabled=true but server does not "

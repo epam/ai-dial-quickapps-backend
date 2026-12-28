@@ -2,10 +2,11 @@ import asyncio
 import logging
 from collections.abc import Callable, Coroutine
 from contextlib import AbstractAsyncContextManager
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from injector import inject
 from mcp import ClientSession
+from mcp.types import InitializeResult
 
 from quickapp.common.request_async_close_registry import RequestAsyncCloseRegistry
 
@@ -15,6 +16,9 @@ _T = TypeVar("_T")
 
 # A zero-arg factory returning an async context manager that yields the live session.
 SessionOpener = Callable[[], AbstractAsyncContextManager[ClientSession]]
+InitSessionOpener = Callable[
+    [], AbstractAsyncContextManager[tuple[ClientSession, InitializeResult]]
+]
 
 
 def _retrieve_task_outcome(task: asyncio.Task) -> None:
@@ -37,6 +41,7 @@ class _SessionHandle:
         self.ready: asyncio.Event = asyncio.Event()
         self.shutdown: asyncio.Event = asyncio.Event()
         self.session: ClientSession | None = None
+        self.init_result: InitializeResult | None = None
         self.error: BaseException | None = None
         self.task: asyncio.Task | None = None
 
@@ -73,18 +78,39 @@ class _MCPSessionManager:
         memoized — the handle is dropped so a later retry (e.g. after interactive
         login) re-opens.
         """
+        handle = await self._get_or_open_handle(key, opener, unpack_init=False)
+        assert handle.session is not None
+        return handle.session
+
+    async def get_session_with_init(
+        self, key: str, opener: InitSessionOpener
+    ) -> tuple[ClientSession, InitializeResult]:
+        """Return ``(session, InitializeResult)`` for ``key``, retaining the live session."""
+        handle = await self._get_or_open_handle(key, opener, unpack_init=True)
+        assert handle.session is not None and handle.init_result is not None
+        return handle.session, handle.init_result
+
+    async def _get_or_open_handle(
+        self,
+        key: str,
+        opener: Callable[[], AbstractAsyncContextManager[Any]],
+        *,
+        unpack_init: bool,
+    ) -> _SessionHandle:
         # dict.setdefault is atomic on the event loop (no await), so concurrent
         # first-calls for the same key resolve to the same lock without a guard.
         lock = self.__locks.setdefault(key, asyncio.Lock())
         async with lock:
             handle = self.__handles.get(key)
             if handle is not None and handle.session is not None:
-                return handle.session
+                if not unpack_init or handle.init_result is not None:
+                    return handle
 
             handle = _SessionHandle()
             self.__handles[key] = handle
             handle.task = asyncio.create_task(
-                self.__run_owner(key, opener, handle), name=f"mcp-session-owner:{key}"
+                self.__run_owner(key, opener, handle, unpack_init=unpack_init),
+                name=f"mcp-session-owner:{key}",
             )
             await handle.ready.wait()
 
@@ -92,18 +118,30 @@ class _MCPSessionManager:
                 # Do not memoize failures: drop the handle so a retry re-opens.
                 self.__handles.pop(key, None)
                 raise handle.error
-            assert handle.session is not None
-            return handle.session
+            return handle
 
-    async def __run_owner(self, key: str, opener: SessionOpener, handle: _SessionHandle) -> None:
+    async def __run_owner(
+        self,
+        key: str,
+        opener: Callable[[], AbstractAsyncContextManager[Any]],
+        handle: _SessionHandle,
+        *,
+        unpack_init: bool = False,
+    ) -> None:
         try:
-            async with opener() as session:
+            async with opener() as opened:
+                if unpack_init:
+                    session, init_result = opened
+                    handle.init_result = init_result
+                else:
+                    session = opened
                 handle.session = session
                 handle.ready.set()
                 await handle.shutdown.wait()
         except BaseException as exc:  # capture transport/init failures (incl. ExceptionGroup)
             handle.error = exc
             handle.session = None
+            handle.init_result = None
             handle.ready.set()
             if isinstance(exc, asyncio.CancelledError):
                 raise
