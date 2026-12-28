@@ -40,7 +40,6 @@ def _make_builder(
         response_format=None,
         tool_choice_holder=_ToolChoiceHolder(tool_choice=None),
         pre_invocation_transformers=[],
-        presentation_settings=MagicMock(show_usage_statistics=False),
         forwarded_headers=None,
         capabilities=OrchestratorCapabilities(
             deployment=SimpleNamespace(  # type: ignore[arg-type]
@@ -97,6 +96,14 @@ def test_static_tools_sort_first_and_breakpoint_lands_on_last_function_tool():
     assert "custom_fields" not in payload["tools"][1]
     assert payload["tools"][2]["function"]["name"] == "b"
     assert payload["tools"][2]["custom_fields"] == {"cache_breakpoint": {}}
+
+
+def test_build_always_requests_usage():
+    builder = _make_builder()
+
+    payload = builder.build([Message(role=Role.USER, content="hi")])
+
+    assert payload["stream_options"] == {"include_usage": True}
 
 
 def test_promote_orchestrator_state_to_top_level():
