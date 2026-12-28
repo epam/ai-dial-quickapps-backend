@@ -39,6 +39,7 @@ def _make_builder(
         capabilities=_capabilities(),
         agent_settings=AgentSettings(),
         prompt_cache_breakpoints=_PromptCacheBreakpoints(),
+        reasoning_effort=None,
     )
 
 
@@ -88,6 +89,7 @@ class TestToolChoiceInPayload:
             capabilities=_capabilities(),
             agent_settings=AgentSettings(),
             prompt_cache_breakpoints=_PromptCacheBreakpoints(),
+            reasoning_effort=None,
         )
         first = builder.build([])
         assert first["tool_choice"] == "required"

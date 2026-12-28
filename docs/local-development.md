@@ -127,7 +127,7 @@ Navigation: [Documentation hub](./README.md) · [Configuration / env vars](../CO
           answers `431 Request Header Fields Too Large`, clear the `localhost` cookies (session
           cookies are large and other local tools add their own).
 
-    - Optional — DIAL Admin (UI + backend API, embedded H2 database):
+    - Optional — DIAL Admin UI (Core-only mode, as on the dev environment):
 
       ```bash
       docker compose --profile admin up -d
@@ -135,14 +135,11 @@ Navigation: [Documentation hub](./README.md) · [Configuration / env vars](../CO
 
       Or uncomment `COMPOSE_PROFILES=admin` in `.env` and run `docker compose up -d` as usual.
 
-      Startup order: `admin-export-init` → `redis` / `core` (healthy) / `keycloak` → `admin-backend` (healthy) → `admin-frontend`.
-
       - Admin UI: http://localhost:3020 — sign in with Keycloak as `admin-dev`/`admin-dev`. The `admin`
         realm role is what grants DIAL Core admin access, so a `user-dev` login will not do.
-      - Admin API: http://localhost:8092
-      - Backend uses H2 with dev encryption keys; Core access via `dial_api_key`. Not production-equivalent.
-      - **Admin → Core sync:** `admin-export-init` creates `docker_compose_files/core/admin-export/out.json` (gitignored) before Core starts. Admin exports merged config there (~15s after changes) and calls Core reload (`ENABLE_CONFIG_RELOAD`). Core loads static JSON from `docker_compose_files/core/configuration/` plus `out.json` (last), so Admin UI edits override the static files. Allow ~20s after a save for export + reload.
-      - Populate Admin H2 initially via the Admin UI import flow, or keep an existing `admin-backend-data` volume. Core static config is not auto-imported into Admin on startup.
+      - No admin-backend: the UI reads and writes through the Core API directly, so the deprecated
+        Entities / Builders / Audit sections are hidden and System Properties is read-only.
+      - Evaluation and Analytics sections stay hidden: they need eval / analytics services the stand does not run.
 
     - Notes:
         - If you want to run Quick Apps in Docker instead of on the host, update

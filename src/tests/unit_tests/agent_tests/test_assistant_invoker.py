@@ -69,6 +69,7 @@ def _make_config_builder(
         ),
         agent_settings=AgentSettings(),
         prompt_cache_breakpoints=_PromptCacheBreakpoints(),
+        reasoning_effort=None,
     )
 
 

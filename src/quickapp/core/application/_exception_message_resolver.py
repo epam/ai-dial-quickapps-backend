@@ -14,6 +14,7 @@ from quickapp.common.error_details import (
 )
 from quickapp.common.exceptions import (
     FallbackAgentStopException,
+    ModelOutputTruncatedException,
     OrchestratorExceedMaxIterationsException,
     OrchestratorInitializationException,
     ToolErrorException,
@@ -239,7 +240,7 @@ def _resolve_tool_error(e: ToolErrorException) -> ResolvedError | None:
 def _resolve_internal(e: Exception) -> _Resolution | None:
     if isinstance(e, FallbackAgentStopException):
         return _MSG_FALLBACK_STOP, False
-    if isinstance(e, OrchestratorExceedMaxIterationsException):
+    if isinstance(e, (OrchestratorExceedMaxIterationsException, ModelOutputTruncatedException)):
         return str(e), False
     if isinstance(e, OrchestratorInitializationException):
         return _MSG_AI_MODEL_NOT_FOUND, False

@@ -1,11 +1,14 @@
 """Tests for incremental top-level JSON object walking."""
 
+import pytest
+
 from quickapp.common.chat_completion_stream.json_object_argument_streamer import (
     JsonObjectArgumentStreamer,
     KeyReady,
     ObjectDone,
     StringChars,
     ValueComplete,
+    argument_being_written,
 )
 
 
@@ -87,3 +90,18 @@ def test_escape_split_across_chunks():
         StringChars(key="code", text="\nb"),
         StringChars(key="code", text="é"),
     ]
+
+
+@pytest.mark.parametrize(
+    "arguments, expected",
+    [
+        ('{"path": "a", "content": "ab', "content"),
+        ('{"cfg": {"a": 1, "b": [2', "cfg"),
+        ('{"path": "a", "con', None),
+        ('{"path": "a"', None),
+        ('{"path": "a"}', None),
+        ("", None),
+    ],
+)
+def test_argument_being_written(arguments, expected):
+    assert argument_being_written(arguments) == expected
