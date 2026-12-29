@@ -462,6 +462,26 @@ async def test_pre_process_params_drops_empty_configuration():
 
 
 @pytest.mark.asyncio
+async def test_pre_process_params_keeps_repeated_values():
+    """Equal values in different parameters are all sent (#873)."""
+    configured = {
+        "top_p": 1,
+        "n": 1,
+        "max_tokens": 100,
+        "seed": 100,
+        "custom_fields": {
+            "configuration": {"a": "high", "b": "high", "nested": {"x": 1, "y": 1}},
+        },
+    }
+    params = DialDeploymentToolParameters.model_validate(configured)
+    tool = _build_tool_with_config(_make_tool_config(parameters=params))
+
+    result = await tool._pre_process_params(query="draw")
+
+    assert result == {"query": "draw", **configured}
+
+
+@pytest.mark.asyncio
 async def test_pre_process_params_no_config_names_stays_flat():
     """With no configuration_param_names, all kwargs remain flat (backward compat)."""
     tool_config = _make_tool_config()
