@@ -2,8 +2,9 @@ import asyncio
 
 import uvicorn
 from fastapi import FastAPI, Request
-from test_runner.cache.rest_api_tool_test_mixin import RestApiToolTestMixin
-from test_runner.mcp_server.mcp_http_test_server import mcp
+
+from tests.integration_tests.test_runner.cache.rest_api_tool_test_mixin import RestApiToolTestMixin
+from tests.test_servers.mcp.mcp_test_server import mcp
 
 
 class RestTestServer(RestApiToolTestMixin, FastAPI):
