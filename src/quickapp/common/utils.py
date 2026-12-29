@@ -4,7 +4,6 @@ import mimetypes
 import re
 from datetime import datetime
 from pathlib import PurePosixPath
-from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
 from quickapp.config.tools.const import ALL_MIME_TYPES
@@ -179,87 +178,3 @@ def readable_url(url: str) -> str:
     canonical = canonical_url(url)
     decoded = "/".join(unquote(segment) for segment in canonical.split("/"))
     return decoded if canonical_url(decoded) == canonical else canonical
-
-
-def to_plain_dict(obj: Any, _seen: set[int] | None = None) -> Any:
-    """
-    Recursively convert an object into plain JSON-serializable structures.
-
-    Behavior:
-    - Preserves JSON primitives (str, int, float, bool) as-is.
-    - Returns an empty dict for top-level None (backwards-compatible).
-    - Converts Pydantic v2 models using `model_dump(exclude_none=True)`,
-      then recurses.
-    - Recursively converts dicts, lists, tuples, sets and mapping-like objects,
-      dropping entries with None or empty dict values.
-    - Attempts `dict(obj)` for iterable-of-pairs fallback.
-    - Avoids infinite recursion using `_seen`.
-    - On failure returns an empty dict.
-    """
-    if _seen is None:
-        _seen = set()
-
-    try:
-        obj_id = id(obj)
-    except Exception:
-        obj_id = None
-
-    if obj_id is not None:
-        if obj_id in _seen:
-            return {}
-        _seen.add(obj_id)
-
-    # None -> empty dict (preserve previous top-level behavior)
-    if obj is None:
-        return {}
-
-    # Primitive JSON types are returned unchanged
-    if isinstance(obj, (str, int, float, bool)):
-        return obj
-
-    # Pydantic v2
-    if hasattr(obj, "model_dump") and callable(getattr(obj, "model_dump")):
-        try:
-            dumped = obj.model_dump(exclude_none=True)
-        except Exception:
-            try:
-                dumped = obj.model_dump()
-            except Exception:
-                return {}
-        return to_plain_dict(dumped, _seen)
-
-    # Mapping / dict -> recurse and drop None/empty values
-    if isinstance(obj, dict):
-        result: dict = {}
-        for k, v in obj.items():
-            normalized = to_plain_dict(v, _seen)
-            if normalized is None or normalized == {}:
-                continue
-            result[k] = normalized
-        return result
-
-    # Iterable containers -> normalize elements and return list (drop empty/None)
-    if isinstance(obj, (list, tuple, set)):
-        normalized_list = []
-        for item in obj:
-            n = to_plain_dict(item, _seen)
-            if n is None or n == {}:
-                continue
-            normalized_list.append(n)
-        return normalized_list
-
-    # Try to coerce mapping-like via dict() and recurse
-    try:
-        coerced = dict(obj)
-        return to_plain_dict(coerced, _seen)
-    except Exception:
-        pass
-
-    # As a last resort, return the object if JSON-serializable, else empty dict
-    try:
-        import json
-
-        json.dumps(obj)
-        return obj
-    except Exception:
-        return {}

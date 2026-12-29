@@ -435,9 +435,8 @@ Small corrections that fall out of reviewing the same code paths:
   audience *wants* rich in-chat diagnostics — and is deferred to its own pass.
 - **Recovering LLM-fixable tool-call failures** (malformed JSON arguments in `ToolExecutor.execute`,
   hallucinated tool names) by feeding an error tool-message back to the model instead of aborting the turn.
-  This is a change to orchestrator-loop semantics, not message resolution; the existing
-  `InvalidToolCallParameterException` fallback pattern is the natural home, and it should be designed with
-  retry-budget considerations.
+  This is a change to orchestrator-loop semantics, not message resolution. It has since been implemented as
+  rejections in `ToolExecutor`; retries are bounded only by the orchestrator's max iterations.
 - **Message catalog / i18n / per-deployment customization** of the canned texts. The refactor concentrates all
   strings in one module, which is the prerequisite; externalizing them is deferred until a real localization or
   white-labeling need appears.

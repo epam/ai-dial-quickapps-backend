@@ -10,7 +10,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from aidial_sdk.chat_completion import Request
-from aidial_sdk.chat_completion.request import Function, StaticFunction, StaticTool, Tool
+from aidial_sdk.chat_completion.request import (
+    Function,
+    ReasoningEffort,
+    StaticFunction,
+    StaticTool,
+    Tool,
+)
 from aidial_sdk.deployment.configuration import ConfigurationRequest
 from aidial_sdk.exceptions import InvalidRequestError
 
@@ -77,6 +83,7 @@ def _make_chat_request(headers: dict | None = None) -> MagicMock:
     request.messages = []
     request.response_format = None
     request.tool_choice = None
+    request.reasoning_effort = None
     request.tools = None
     request.custom_fields = None
     request.headers = headers or {}
@@ -148,6 +155,37 @@ async def test_chat_request_handles_missing_bearer_token():
 def test_extra_tools_defaults_to_empty_list():
     ctx = _RequestContext()
     assert ctx.extra_tools == []
+
+
+@pytest.mark.asyncio
+async def test_chat_request_reasoning_effort_is_stored_as_a_plain_string():
+    setup, context = _make_setup()
+    request = _make_chat_request()
+    request.reasoning_effort = ReasoningEffort.LOW
+    await setup.setup_context(request)
+    assert context.reasoning_effort == "low"
+    assert type(context.reasoning_effort) is str
+
+
+@pytest.mark.asyncio
+async def test_chat_request_without_reasoning_effort_leaves_it_unset():
+    setup, context = _make_setup()
+    await setup.setup_context(_make_chat_request())
+    assert context.reasoning_effort is None
+
+
+@pytest.mark.asyncio
+async def test_configuration_request_does_not_set_reasoning_effort():
+    setup, context = _make_setup()
+    await setup.setup_context(_make_config_request())
+    assert context.reasoning_effort is None
+
+
+def test_reasoning_effort_setter_raises_on_double_set():
+    ctx = _RequestContext()
+    ctx.reasoning_effort = "low"
+    with pytest.raises(RuntimeError, match="already set"):
+        ctx.reasoning_effort = "high"
 
 
 def test_extra_tools_setter_stores_tools():

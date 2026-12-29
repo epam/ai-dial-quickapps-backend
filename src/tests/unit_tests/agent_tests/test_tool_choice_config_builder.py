@@ -34,11 +34,11 @@ def _make_builder(
         response_format=None,
         tool_choice_holder=holder,
         pre_invocation_transformers=[],
-        presentation_settings=MagicMock(show_usage_statistics=False),
         forwarded_headers=None,
         capabilities=_capabilities(),
         agent_settings=AgentSettings(),
         prompt_cache_breakpoints=_PromptCacheBreakpoints(),
+        reasoning_effort=None,
     )
 
 
@@ -83,11 +83,11 @@ class TestToolChoiceInPayload:
             response_format=None,
             tool_choice_holder=holder,
             pre_invocation_transformers=[],
-            presentation_settings=MagicMock(show_usage_statistics=False),
             forwarded_headers=None,
             capabilities=_capabilities(),
             agent_settings=AgentSettings(),
             prompt_cache_breakpoints=_PromptCacheBreakpoints(),
+            reasoning_effort=None,
         )
         first = builder.build([])
         assert first["tool_choice"] == "required"

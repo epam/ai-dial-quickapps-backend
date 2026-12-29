@@ -6,6 +6,7 @@ from fastapi_injector import Injected, request_scope
 from injector import Binder, Module, provider
 from starlette.testclient import TestClient
 
+from quickapp.common import REASONING_EFFORT
 from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.config.application import ORCHESTRATOR_DEPLOYMENT, ApplicationConfig
 from quickapp.core.agent.agent_module import AgentModule
@@ -20,6 +21,10 @@ class _StubDependenciesModule(Module):
     @provider
     def _provide_orchestrator_deployment(self) -> ORCHESTRATOR_DEPLOYMENT:
         return create_app_configuration([]).orchestrator.default_deployment
+
+    @provider
+    def _provide_reasoning_effort(self) -> REASONING_EFFORT:
+        return None
 
     def configure(self, binder: Binder) -> None:
         binder.bind(ApplicationConfig, to=lambda: create_app_configuration([]), scope=request_scope)

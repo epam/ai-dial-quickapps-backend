@@ -72,6 +72,18 @@ def _make_service(
     )
 
 
+class TestGetMetadata:
+    @pytest.mark.asyncio
+    async def test_reads_metadata_without_downloading(self):
+        client = _make_mock_dial_client()
+
+        metadata = await _make_service(client).get_metadata("files/bucket/a.pdf")
+
+        assert metadata is client.files.get_metadata.return_value
+        client.files.get_metadata.assert_awaited_once_with("files/bucket/a.pdf")
+        client.files.download.assert_not_awaited()
+
+
 class TestDownloadFile:
     @pytest.mark.asyncio
     async def test_cache_miss_downloads_and_stores(self):
