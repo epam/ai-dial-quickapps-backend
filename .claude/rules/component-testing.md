@@ -18,8 +18,9 @@ commands: `src/tests/component_tests/README.md`.
 - Assert with plain `assert` on `response.ok`, `response.calls_of(name, **args)` and `response.content`.
   Use dirty-equals (`IsList(..., check_order=False)`, `IsPartialDict`) for unordered or partial matches.
   No custom matcher DSL.
-- MCP toolsets point at `mcp_test_url(name)` (servers registered in `tests/test_servers/mcp/__init__.py`);
-  `component.chat` starts the server once per session and swaps in its live URL. Its traffic is never recorded.
+- An MCP toolset takes the test server itself: `mcp_toolset("inventory", inventory_mcp)` (servers live in
+  `tests/test_servers/mcp/`). `component.chat` starts it once per session and swaps in its live URL. Its traffic
+  is never recorded.
 
 ## Recording
 

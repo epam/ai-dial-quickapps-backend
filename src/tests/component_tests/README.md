@@ -27,7 +27,8 @@ area folder (with an `__init__.py`). The artefact folders appear on the first re
   test into its case folder.
 - Local MCP test servers (`src/tests/test_servers/mcp/`, shared with the integration tests) run
   live (`src/tests/test_servers/live.py`), each started once per session, and are never recorded.
-  An app config points a toolset at `mcp_test_url(name)`; `component.chat` swaps in the live URL.
+  An app config passes the server itself, `mcp_toolset("inventory", inventory_mcp)`; `component.chat`
+  swaps in its live URL.
 - Replay matches LLM calls by deployment + first user message + `tool_call_id`, and other calls
   by method + path. Prompts and tool descriptions are never part of the key.
 
