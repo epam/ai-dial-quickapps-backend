@@ -24,6 +24,7 @@ from quickapp.common.stage_close_registry import (
     DeferredStageCloseRegistry,
     ImmediateStageCloseRegistry,
 )
+from quickapp.common.tool_call_context import current_tool_call_id
 from quickapp.config.application import StageDisplayLevel
 from quickapp.config.tools.base import BaseOpenAITool
 from quickapp.config.tools.base import BaseTool as _BaseToolConfig
@@ -383,6 +384,7 @@ class StagedBaseTool(ABC, BaseModel, extra='allow'):
         start = time.perf_counter()
         self.__perf_timer.start_period(timer_name, 3)
         period_token = bind_tool_period(self.__perf_timer, timer_name)
+        call_id_token = current_tool_call_id.set(tool_call_id)
         try:
             params = await self._pre_process_params(**kwargs)
             self.__perf_timer.add_milestone(timer_name, "params_preprocessed")
@@ -447,5 +449,6 @@ class StagedBaseTool(ABC, BaseModel, extra='allow'):
             )
             raise
         finally:
+            current_tool_call_id.reset(call_id_token)
             unbind_tool_period(period_token)
             self.__perf_timer.stop_period(timer_name)
