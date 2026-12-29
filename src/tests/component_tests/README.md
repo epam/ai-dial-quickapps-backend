@@ -8,7 +8,8 @@ Design: [`docs/designs/testing_pipeline/part1_component_tests.md`](../../../docs
 
 ```
 component_tests/
-  conftest.py            # `component` fixture, frozen time
+  conftest.py            # `component` fixture, frozen time, MCP test servers
+  apps.py                # preconfigured app configs (e.g. INVENTORY)
   harness/               # recorder, app client, local servers
   cases/<area>/
     test_<suite>.py      # the tests; one area folder can hold several suites
@@ -24,8 +25,9 @@ area folder (with an `__init__.py`). The artefact folders appear on the first re
 
 - `component` fixture (`conftest.py`): builds the app, records or replays all Core traffic of the
   test into its case folder.
-- Local test servers (`harness/live_server.py`, e.g. the shared MCP server in `src/tests/test_servers/mcp/`, also used by the integration tests) run live on a free port and are never
-  recorded.
+- Local MCP test servers (`src/tests/test_servers/mcp/`, shared with the integration tests) run
+  live (`src/tests/test_servers/live.py`), each started once per session, and are never recorded.
+  An app config points a toolset at `mcp_test_url(name)`; `component.chat` swaps in the live URL.
 - Replay matches LLM calls by deployment + first user message + `tool_call_id`, and other calls
   by method + path. Prompts and tool descriptions are never part of the key.
 

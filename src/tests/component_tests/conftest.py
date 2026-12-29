@@ -1,5 +1,6 @@
 import re
 from collections.abc import Generator
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from quickapp.common.time_provider import TimeProvider
 from tests.component_tests.harness.app_client import app_client
 from tests.component_tests.harness.case import ComponentCase
 from tests.component_tests.harness.local_env import RECORDING_ENV, case_env, isolate_from_local_env
+from tests.component_tests.harness.mcp_servers import McpServers
 from tests.component_tests.harness.recording import is_record_mode, recording
 
 _CALL_PASSED = pytest.StashKey[bool]()
@@ -32,6 +34,13 @@ def pytest_runtest_makereport(
     return report
 
 
+@pytest.fixture(scope="session")
+def mcp_servers() -> Generator[McpServers]:
+    """MCP test servers, each started once per session on first use (they hold no state)."""
+    with ExitStack() as stack:
+        yield McpServers(stack)
+
+
 def _case_dir(request: pytest.FixtureRequest) -> Path:
     """Everything recorded for one test lives in ``<module name>/<test name>/`` next to its module."""
     module = Path(request.node.path)
@@ -41,7 +50,7 @@ def _case_dir(request: pytest.FixtureRequest) -> Path:
 
 @pytest.fixture
 def component(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, mcp_servers: McpServers
 ) -> Generator[ComponentCase]:
     # The app sees no settings from a local .env (harness/local_env.py); a recording keeps only
     # the Core to record against. A case asks for other settings with @pytest.mark.app_env.
@@ -54,5 +63,5 @@ def component(
     case_dir = _case_dir(request)
     with recording(case_dir / "cassette.yaml") as recorded:
         with app_client() as client:
-            yield ComponentCase(client, recorded)
+            yield ComponentCase(client, recorded, mcp_servers)
         recorded.keep = request.node.stash.get(_CALL_PASSED, False)

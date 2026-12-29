@@ -13,12 +13,13 @@ commands: `src/tests/component_tests/README.md`.
 
 - Add a function taking the `component` fixture to `cases/<area>/test_<suite>.py`. Its recordings land in
   `cases/<area>/test_<suite>/<test name>/`.
-- `component.client.chat(config, messages)` returns an `AppResponse`.
+- Take an app config from `apps.py` (e.g. `INVENTORY`) or add one there; `component.chat(config, "message")`
+  (or a list of messages) returns an `AppResponse`.
 - Assert with plain `assert` on `response.ok`, `response.calls_of(name, **args)` and `response.content`.
   Use dirty-equals (`IsList(..., check_order=False)`, `IsPartialDict`) for unordered or partial matches.
   No custom matcher DSL.
-- Local MCP/REST servers run live through `live_server(app)` (`harness/live_server.py`) and are never
-  recorded. The shared MCP server is `tests.test_servers.mcp.mcp_test_server.mcp`.
+- MCP toolsets point at `mcp_test_url(name)` (servers registered in `tests/test_servers/mcp/__init__.py`);
+  `component.chat` starts the server once per session and swaps in its live URL. Its traffic is never recorded.
 
 ## Recording
 
