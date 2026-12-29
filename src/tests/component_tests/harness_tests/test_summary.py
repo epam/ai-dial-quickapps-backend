@@ -94,3 +94,31 @@ def test_a_nested_call_does_not_reset_the_orchestrator_history(tmp_path: Path) -
     )
 
     assert summary.count("new since the previous call") == 1
+
+
+def test_long_texts_are_folded_with_the_full_text_inside(tmp_path: Path) -> None:
+    reply = _sse({"choices": [{"delta": {"content": "done"}, "finish_reason": "stop"}]})
+    long_prompt = "Follow the rules.\n" + "word " * 200
+
+    summary = _render(
+        tmp_path, _interaction(reply, [{"role": "system", "content": long_prompt}, USER])
+    )
+
+    assert "<details><summary>Follow the rules." in summary
+    assert "  word word" in summary  # the full text, indented under the list item
+
+
+def test_a_json_tool_result_is_pretty_printed(tmp_path: Path) -> None:
+    reply = _sse({"choices": [{"delta": {"content": "137"}, "finish_reason": "stop"}]})
+    result = {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "content": '{"sku":"SKU-1","quantity":137} [Timestamp: t]',
+    }
+
+    summary = _render(tmp_path, _interaction(reply, [USER, result]))
+
+    assert (
+        '  ```json\n  {\n    "sku": "SKU-1",\n    "quantity": 137\n  }\n  ```\n\n  [Timestamp: t]'
+        in summary
+    )

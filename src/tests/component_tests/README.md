@@ -74,7 +74,7 @@ hosts and bucket IDs: the recorder itself refuses only the `DIAL_URL` host and t
 
 ## Reading a recording
 
-`summary.md` in the case folder is a readable summary of the recorded flow: every request to
-Core in order and, for each LLM call, the messages sent (only the new ones after the first call), the
-model's answer and the tools it called. It is written on every recording and committed with the
-cassette. Read it to follow the flow; texts are shortened, so it cannot show that a cassette is clean.
+`summary.md` in the case folder is a readable summary of the recorded flow: every request to Core in
+order and, for each LLM call, the messages sent (only the new ones after the first call), the model's
+answer and the tools it called. Long texts are folded; click to see them in full. It is written on every recording and
+committed with the cassette. It does not show headers, so it cannot prove that a cassette is clean.

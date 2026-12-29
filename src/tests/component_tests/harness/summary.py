@@ -1,11 +1,15 @@
 """A human-readable Markdown summary of a cassette: what was sent to the LLM and what it answered.
 
+Long texts are folded into ``<details>`` blocks with the full text inside.
+
 Written next to the cassette (``summary.md`` in the case folder) on every recording and committed
 with it, so a reviewer reads the flow without parsing the cassette. Regenerate all summaries from the existing cassettes
 (no network) with ``make component_summary``.
 """
 
+import html
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -16,12 +20,48 @@ import yaml
 from tests.component_tests.harness.core_requests import TOOL_CALL_ID_HEADER, deployment_of
 
 _TEXT_LIMIT = 300
-_SYSTEM_LIMIT = 120
+_PREVIEW_LIMIT = 100
 
 
 def _short(text: str, limit: int = _TEXT_LIMIT) -> str:
     text = " ".join(text.split())
     return text if len(text) <= limit else f"{text[:limit]}… ({len(text):,} chars)"
+
+
+def _leading_json(text: str) -> tuple[Any, str]:
+    """A JSON object or array at the start of the text and the rest (e.g. a timestamp)."""
+    stripped = text.lstrip()
+    if not stripped.startswith(("{", "[")):
+        return None, ""
+    try:
+        value, end = json.JSONDecoder().raw_decode(stripped)
+    except ValueError:
+        return None, ""
+    return value, " ".join(stripped[end:].split())
+
+
+def _fenced(text: str, language: str) -> str:
+    """A code block indented under a list item; the fence outgrows any backticks in the text."""
+    fence = "`" * max([3, *(len(run) + 1 for run in re.findall(r"`+", text))])
+    body = "\n".join(f"  {line}".rstrip() for line in text.splitlines())
+    return f"  {fence}{language}\n{body}\n  {fence}"
+
+
+def _text_item(label: str, text: str) -> str:
+    """A list item: short text inline, JSON pretty-printed, long text folded under a preview."""
+    flat = " ".join(text.split())
+    value, rest = _leading_json(text)
+    if value is None and len(flat) <= _TEXT_LIMIT:
+        return f"- {label}: {flat}"
+    if value is None:
+        block = _fenced(text.strip(), "text")
+    else:
+        block = _fenced(json.dumps(value, indent=2, ensure_ascii=False), "json")
+        block += f"\n\n  {rest}" if rest else ""
+    if len(flat) <= _TEXT_LIMIT:
+        return f"- {label}:\n\n{block}\n"
+    preview = html.escape(f"{flat[:_PREVIEW_LIMIT]}… ({len(flat):,} chars)")
+    return f"- {label}:\n  <details><summary>{preview}</summary>\n\n{block}\n\n  </details>\n"
 
 
 def _content_text(content: Any) -> str:
@@ -40,28 +80,26 @@ def _call(name: str, arguments: str) -> str:
     except ValueError:
         parsed = None
     if not isinstance(parsed, dict):
-        return f"`{name}({_short(arguments, 200)})`"
+        return f"{name}({_short(arguments, 200)})"
     args = ", ".join(
         f"{key}={json.dumps(value, ensure_ascii=False)}" for key, value in parsed.items()
     )
-    return f"`{name}({_short(args, 200)})`"
+    return f"{name}({_short(args, 200)})"
 
 
 def _message_line(message: dict[str, Any]) -> str:
     role = message.get("role", "?")
     text = _content_text(message.get("content"))
-    if role == "system":
-        return f"- **system**: {_short(text, _SYSTEM_LIMIT)}"
     if role == "tool":
-        return f"- **tool result** `{message.get('tool_call_id', '')}`: {_short(text)}"
+        return _text_item(f"**tool result** `{message.get('tool_call_id', '')}`", text)
     calls = message.get("tool_calls") or []
     if role == "assistant" and calls:
         rendered = ", ".join(
-            _call(c["function"]["name"], c["function"].get("arguments", "")) for c in calls
+            f"`{_call(c['function']['name'], c['function'].get('arguments', ''))}`" for c in calls
         )
         prefix = f"{_short(text)} " if text.strip() else ""
         return f"- **assistant** → {prefix}{rendered}"
-    return f"- **{role}**: {_short(text)}"
+    return _text_item(f"**{role}**", text)
 
 
 def _json(text: str) -> Any:
@@ -166,14 +204,14 @@ def render_summary(cassette_path: Path, name: str | None = None) -> str:
         lines.append("")
         if content.strip():
             lines.append(f"> {_short(content, 1000)}")
-        lines += [f"- → {_call(call['name'], call['arguments'])}" for call in calls]
+        lines += [f"- → `{_call(call['name'], call['arguments'])}`" for call in calls]
         lines.append("")
     header = [
         f"# {cassette_path.parent.name}",
         "",
         f"Generated from `{name or cassette_path.name}` on recording; do not edit. "
         f"{len(interactions)} requests to DIAL Core, {llm_calls} of them LLM calls. "
-        "Long texts are shortened.",
+        "Long texts are folded.",
         "",
     ]
     return "\n".join(header + lines).rstrip() + "\n"
