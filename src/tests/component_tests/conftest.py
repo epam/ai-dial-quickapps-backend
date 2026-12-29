@@ -61,7 +61,7 @@ def component(
     # Freeze "now", so time-based tool results replay byte for byte.
     monkeypatch.setattr(TimeProvider, "now", lambda self: _FROZEN_NOW.astimezone(self.tz))
     case_dir = _case_dir(request)
-    with recording(case_dir / "cassette.yaml") as recorded:
+    with recording(case_dir / "cassette.yaml", case_dir / "summary.md") as recorded:
         with app_client() as client:
             yield ComponentCase(client, recorded, mcp_servers)
         recorded.keep = request.node.stash.get(_CALL_PASSED, False)
