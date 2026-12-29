@@ -11,6 +11,10 @@ Matching never looks at our prompts or tool definitions, so a prompt change cann
 - anything else: method + path with generated segments masked + current ``tool_call_id``.
 
 Each recorded interaction is played once, in order, so position counts only within a key.
+
+Replay also compares each LLM request with the recorded one by structure (message roles, tool
+calls, tool names): the recorded answer would otherwise hide a request that changed. Text is not
+compared, so a prompt change still passes.
 """
 
 import hashlib
@@ -79,6 +83,31 @@ def interaction_key(request: VcrRequest) -> tuple[str, ...]:
     if deployment is not None:
         return ("chat", deployment, _first_user_message_hash(request), tool_call_id)
     return (request.method, _GENERATED_SEGMENT.sub("<id>", path), tool_call_id)
+
+
+def _messages_and_tools(request: VcrRequest) -> tuple[list[list[str]], set[str]]:
+    """An LLM request without its text: each message's role and tool calls, and the tool names."""
+    body = _body_json(request) or {}
+    messages = [
+        [m.get("role"), *(c["function"]["name"] for c in m.get("tool_calls") or [])]
+        for m in body.get("messages") or []
+    ]
+    return messages, {t["function"]["name"] for t in body.get("tools") or []}
+
+
+def _llm_request_change(recorded: VcrRequest, live: VcrRequest) -> str:
+    """How the structure of an LLM request changed since recording; empty if it did not."""
+    (old_messages, old_tools), (new_messages, new_tools) = map(
+        _messages_and_tools, (recorded, live)
+    )
+    changes = []
+    if new_messages != old_messages:
+        changes.append(f"messages {old_messages} -> {new_messages}")
+    if new_tools - old_tools:
+        changes.append(f"new tools {sorted(new_tools - old_tools)}")
+    if old_tools - new_tools:
+        changes.append(f"missing tools {sorted(old_tools - new_tools)}")
+    return "; ".join(changes)
 
 
 def _key_matcher(live: VcrRequest, recorded: VcrRequest) -> None:
@@ -152,8 +181,8 @@ class Recording:
     """
 
     def __init__(self) -> None:
-        self.chat_requests: list[dict[str, Any]] = []
         self.misses: list[tuple[str, ...]] = []
+        self.changed_requests: list[str] = []
         self.keep = False
         self._pending: list[tuple[Path, Path]] = []
 
@@ -194,18 +223,19 @@ def _recording_secrets() -> list[tuple[str, str]]:
     return [(name, value) for name, value in secrets if value]
 
 
-def _miss_message(cassette_path: Path, misses: list[tuple[str, ...]]) -> str:
+def _replay_problems(cassette_path: Path, result: Recording) -> str | None:
     where = f"{cassette_path.parent.name}/{cassette_path.name}"
-    if not cassette_path.exists():
+    if result.misses and not cassette_path.exists():
         return f"No cassette {where}: record this case with RECORD=1."
-    return (
-        f"Requests missing from {where}: {misses}. "
-        "The flow changed: re-record this case with RECORD=1."
-    )
+    problems = [f"Requests missing from {where}: {result.misses}"] if result.misses else []
+    problems += result.changed_requests
+    if not problems:
+        return None
+    return "\n".join([*problems, "The flow changed: re-record this case with RECORD=1."])
 
 
 def _track_requests(cassette: Cassette, result: Recording) -> None:
-    """Collect every live request's LLM body and replay misses on ``result``.
+    """Collect replay misses and LLM requests that differ from the recorded ones on ``result``.
 
     Wraps the cassette's private ``_try_play_response`` (hence the ~10.0 vcrpy pin; the round-trip
     tests catch a break): httpx calls it exactly once per live request, unlike the vcrpy filters.
@@ -214,13 +244,18 @@ def _track_requests(cassette: Cassette, result: Recording) -> None:
 
     def try_play_response(request: VcrRequest) -> Any:
         live = cassette.filter_request(request)
-        if live is not None and deployment_of(urlsplit(live.uri).path) is not None:
-            body = _body_json(live)
-            if body is not None:
-                result.chat_requests.append(body)
+        played_before = cassette.play_counts.copy()
         response = play(request)
-        if response is None and cassette.write_protected and live is not None:
-            result.misses.append(interaction_key(live))
+        if live is None:
+            return response
+        if response is None:
+            if cassette.write_protected:
+                result.misses.append(interaction_key(live))
+        elif deployment_of(urlsplit(live.uri).path) is not None:
+            index = next(i for i, n in cassette.play_counts.items() if n != played_before[i])
+            change = _llm_request_change(cassette.data[index][0], live)
+            if change:
+                result.changed_requests.append(f"LLM request #{index} changed: {change}")
         return response
 
     setattr(cassette, "_try_play_response", try_play_response)
@@ -249,10 +284,12 @@ def recording(cassette_path: Path) -> Generator[Recording]:
             try:
                 yield result
             except Exception as error:
-                if result.misses:
-                    raise AssertionError(_miss_message(cassette_path, result.misses)) from error
+                problems = _replay_problems(cassette_path, result)
+                if problems:
+                    raise AssertionError(problems) from error
                 raise
-            assert not result.misses, _miss_message(cassette_path, result.misses)
+            problems = _replay_problems(cassette_path, result)
+            assert not problems, problems
             if not record and not cassette.all_played:
                 unplayed = [
                     interaction_key(request)

@@ -113,7 +113,7 @@ def test_serializer_keeps_bodies_readable_and_round_trips() -> None:
 
 class TestKeepOnlyOnPass:
     def test_a_kept_recording_replaces_the_committed_file(self, tmp_path: Path) -> None:
-        final = tmp_path / "snapshot.yaml"
+        final = tmp_path / "notes.md"
         final.write_text("old")
         recorded = Recording()
         recorded.stage(final).write_text("new")
@@ -125,7 +125,7 @@ class TestKeepOnlyOnPass:
         assert list(tmp_path.iterdir()) == [final]
 
     def test_a_failed_recording_leaves_the_committed_file(self, tmp_path: Path) -> None:
-        final = tmp_path / "snapshot.yaml"
+        final = tmp_path / "notes.md"
         final.write_text("old")
         recorded = Recording()
         recorded.stage(final).write_text("new")
@@ -149,11 +149,15 @@ def core_url() -> Generator[str]:
         yield url
 
 
-def _ask(url: str, user: str) -> httpx.Response:
+def _ask(
+    url: str, user: str, *, system: str = "Be brief.", tools: tuple[str, ...] = ()
+) -> httpx.Response:
+    body = {
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "tools": [{"type": "function", "function": {"name": name}} for name in tools],
+    }
     with httpx.Client() as client:
-        return client.post(
-            f"{url}{CHAT_PATH}", json={"messages": [{"role": "user", "content": user}]}
-        )
+        return client.post(f"{url}{CHAT_PATH}", json=body)
 
 
 class TestRoundTrip:
@@ -197,6 +201,33 @@ class TestRoundTrip:
         with pytest.raises(AssertionError, match="re-record this case"):
             with recording(cassette):
                 _ask("http://unreachable.invalid", "a different question")
+
+    def test_replay_fails_when_an_llm_request_changes_structure(
+        self, core_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cassette = tmp_path / "cassette.yaml"
+        monkeypatch.setenv("RECORD", "1")
+        with recording(cassette) as recorded:
+            _ask(core_url, "ping", tools=("lookup",))
+            recorded.keep = True
+        monkeypatch.delenv("RECORD")
+
+        with pytest.raises(AssertionError, match=r"LLM request #0 changed: new tools \[.extra.\]"):
+            with recording(cassette):
+                _ask("http://unreachable.invalid", "ping", tools=("lookup", "extra"))
+
+    def test_replay_ignores_a_text_change(
+        self, core_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cassette = tmp_path / "cassette.yaml"
+        monkeypatch.setenv("RECORD", "1")
+        with recording(cassette) as recorded:
+            _ask(core_url, "ping", system="Be brief.")
+            recorded.keep = True
+        monkeypatch.delenv("RECORD")
+
+        with recording(cassette):
+            _ask("http://unreachable.invalid", "ping", system="Talk like a pirate.")
 
     def test_replay_fails_when_a_recorded_request_is_never_made(
         self, core_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -243,11 +274,11 @@ class TestRoundTrip:
     ) -> None:
         monkeypatch.setenv("RECORD", "1")
         monkeypatch.setenv("DIAL_URL", "https://dev-core.example:8443")
-        snapshot = tmp_path / "snapshot.yaml"
+        notes = tmp_path / "notes.md"
 
         with pytest.raises(AssertionError, match="DIAL_URL host"):
             with recording(tmp_path / "cassette.yaml") as recorded:
-                recorded.stage(snapshot).write_text("content: see dev-core.example")
+                recorded.stage(notes).write_text("content: see dev-core.example")
                 recorded.keep = True
 
-        assert not snapshot.exists()
+        assert not notes.exists()

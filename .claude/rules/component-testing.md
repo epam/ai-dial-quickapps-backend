@@ -33,6 +33,8 @@ commands: `src/tests/component_tests/README.md`.
 - Never hand-edit a cassette; re-record.
 - Prompts and tool descriptions are not in the replay key: a prompt change still replays, while a new LLM
   call or a different tool flow fails with "re-record this case".
+- Replay compares each LLM request with the recorded one by structure (roles, tool calls, tools list): a
+  new or missing tool or message fails with "LLM request #N changed".
 - Cross-module flows belong here; branch logic belongs in unit tests.
 - App settings from a local `.env` are removed for every case (`harness/local_env.py`). A case asks for
   other settings with `@pytest.mark.app_env(NAME="value")`, not `monkeypatch.setenv`.
