@@ -8,7 +8,13 @@ from aidial_client import AsyncDial
 from aidial_sdk.chat_completion import Attachment, Stage
 from fastapi_injector import Injected
 from injector import Binder, Injector, InstanceProvider
-from mcp.types import BlobResourceContents, EmbeddedResource, ImageContent, TextResourceContents
+from mcp.types import (
+    Annotations,
+    BlobResourceContents,
+    EmbeddedResource,
+    ImageContent,
+    TextResourceContents,
+)
 from pydantic import AnyUrl, SecretStr
 from starlette.testclient import TestClient
 
@@ -358,6 +364,103 @@ async def test_mcp_tool_narrow_supported_types_skips_non_matching(
         # Upload should only be called once (for the image)
         assert mock_dial_attachment_service.upload_output_attachment.call_count == 1
         mock_dial_attachment_service.upload_appdata_attachment.assert_not_called()
+
+    client = TestClient(app)
+    response = client.get("/")
+    assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("audience", "expected_upload", "unused_upload"),
+    [
+        (None, "upload_output_attachment", "upload_appdata_attachment"),
+        (["user"], "upload_output_attachment", "upload_appdata_attachment"),
+        (["user", "assistant"], "upload_output_attachment", "upload_appdata_attachment"),
+        (["assistant"], "upload_appdata_attachment", "upload_output_attachment"),
+        ([], "upload_appdata_attachment", "upload_output_attachment"),
+    ],
+)
+@patch(
+    "quickapp.mcp_tooling._mcp_tool_initializer._MCPToolsetClient.call_mcp_tool",
+    new_callable=AsyncMock,
+)
+@patch(
+    "quickapp.mcp_tooling._mcp_tool_initializer._MCPToolsetClient.get_tools_list",
+    new_callable=AsyncMock,
+)
+@patch(_OPEN_INIT_SESSION_PATCH, new=_mock_open_init_session)
+async def test_mcp_tool_audience_picks_upload_root(
+    mock_get_tools_list, mock_call_mcp_tool, audience, expected_upload, unused_upload
+):
+    """A file whose MCP audience leaves out the user is a working file: appdata, not outputs."""
+    mock_get_tools_list.return_value = [
+        SimpleNamespace(name="render", description="Render tool", inputSchema={})
+    ]
+
+    async def mock_upload(attachment):
+        attachment.url = "mocked_url"
+        attachment.data = None
+        return attachment
+
+    mock_dial_attachment_service = MagicMock(spec=AttachmentService)
+    mock_dial_attachment_service.upload_output_attachment = AsyncMock(side_effect=mock_upload)
+    mock_dial_attachment_service.upload_appdata_attachment = AsyncMock(side_effect=mock_upload)
+
+    annotations = None if audience is None else Annotations(audience=audience)
+    mock_call_mcp_tool.return_value = SimpleNamespace(
+        content=[
+            ImageContent(
+                mimeType="image/png",
+                data=base64.b64encode(b"img").decode("utf-8"),
+                type="image",
+                annotations=annotations,
+            )
+        ],
+        isError=False,
+    )
+
+    mcp_toolset = MCPToolSet(
+        type="mcp",
+        mcp_server_info=MCPServerInfo(
+            url="https://test/mcp", authorization=None, protocol=MCPProtocol.streamable_http
+        ),
+        name="mcp-toolset",
+        description="MCP toolset",
+    )
+
+    def configure(binder: Binder) -> None:
+        binder.bind(Stage, to=MagicMock(spec=Stage))
+        binder.bind(DialSettings, DialSettings(url="https://core"))
+        binder.bind(DIAL_API_KEY, SecretStr("some_api_key"))
+        binder.bind(DIAL_BEARER, to=InstanceProvider(SecretStr("some_token")))
+        binder.bind(
+            AsyncDial,
+            to=InstanceProvider(AsyncDial(api_key="some_api_key", base_url="https://core")),
+        )
+        binder.bind(AttachmentService, mock_dial_attachment_service)
+        binder.bind(ApplicationConfig, to=create_app_configuration([mcp_toolset]))
+        binder.bind(PerformanceTimer, to=PerformanceTimer)
+        binder.bind(StageDisplayLevel, to=InstanceProvider(StageDisplayLevel.INFO))
+        binder.bind(ForwardedHeaders, to=InstanceProvider(None))
+        binder.bind(FileStorage, to=V1FileStorage)  # type: ignore[type-abstract]
+        binder.bind(PROJECT_CONTEXT, to=InstanceProvider(None))
+        binder.bind(ACCEPT_LANGUAGE, to=InstanceProvider(None))
+        binder.bind(CLIENT_CHANNEL_ID, to=InstanceProvider(None))
+        binder.bind(ClientChannelSettings, to=ClientChannelSettings())
+        binder.multibind(list[ToolArgumentTransformer], to=[])
+
+    app = create_test_app([MCPToolingModule, configure])
+
+    @app.get("/")
+    async def get_method(injector: Injector = Injected(Injector)):
+        await injector.get(list[CompletionInitializer])[0].initialize()
+        result = await injector.get(list[StagedBaseTool])[0].arun("call-1")
+
+        assert result.attachments is not None
+        assert [a.url for a in result.attachments] == ["mocked_url"]
+        getattr(mock_dial_attachment_service, expected_upload).assert_awaited_once()
+        getattr(mock_dial_attachment_service, unused_upload).assert_not_awaited()
 
     client = TestClient(app)
     response = client.get("/")
