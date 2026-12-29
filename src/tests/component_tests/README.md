@@ -31,6 +31,9 @@ area folder (with an `__init__.py`). The artefact folders appear on the first re
   swaps in its live URL.
 - Replay matches LLM calls by deployment + first user message + `tool_call_id`, and other calls
   by method + path. Prompts and tool descriptions are never part of the key.
+- Replay also checks that each LLM request has the recorded structure: message roles, tool calls
+  and the tools list. The recorded answer would otherwise hide a request that changed. Text is not
+  compared, so a prompt change still passes.
 
 ## Environment
 
@@ -63,3 +66,5 @@ good cassette. Review the cassette diff before committing.
 ## When a test fails
 
 - *"re-record this case"*: the flow changed (a new LLM call, different tools). Re-record.
+- *"LLM request #N changed"*: the app sent the LLM a different structure (messages, new or missing
+  tools). Fix the code, or re-record if the change is intended and say why in the PR.

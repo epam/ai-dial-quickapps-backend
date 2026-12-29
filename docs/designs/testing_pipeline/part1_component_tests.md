@@ -38,14 +38,14 @@ are covered by [Part 2](part2_contract_and_eval.md).
 ### UC-1: Add a test case
 
 **Trigger:** A developer writes a test (app config, user messages, intent asserts) and runs `make component_record TEST=…`.\
-**Behavior:** The case runs against real dev Core. Every Core HTTP exchange is saved to a cassette, with a structural snapshot of the requests and the streamed output, and a readable `summary.md`.\
+**Behavior:** The case runs against real dev Core. Every Core HTTP exchange is saved to a cassette, with a readable `summary.md`.\
 **Outcome:** The developer reads `summary.md`; if the result is what they expect, they commit the case folder. That result is the expected one. CI replays the case offline.
 
 ### UC-2: A prompt or request changes
 
 **Trigger:** A PR changes the system prompt or a tool description.\
-**Behavior:** Replay still matches, because matching never uses our prompts or tool definitions. The snapshot keeps only the structure (roles, message order, tool names, argument keys), so it is unchanged. The cassette's prompt/tool-schema hash differs, so the case is marked stale (the staleness hash is a follow-up PR, see Migration).\
-**Outcome:** The test passes, and the case appears in the CI "stale cassettes" summary. The author re-records the affected cases (Section 6) or leaves them stale knowingly. If the change also alters the request structure, the snapshot fails with a diff, and the author fixes the code or accepts it, explaining why in the PR.
+**Behavior:** Replay still matches, because matching never uses our prompts or tool definitions. The request-structure check (Section 3) compares only roles, tool calls and tool names, so it passes. The cassette's prompt/tool-schema hash differs, so the case is marked stale (the staleness hash is a follow-up PR, see Migration).\
+**Outcome:** The test passes, and the case appears in the CI "stale cassettes" summary. The author re-records the affected cases (Section 6) or leaves them stale knowingly. If the change also alters the request structure, replay fails with "LLM request #N changed", and the author fixes the code or re-records, explaining why in the PR.
 
 ### UC-3: The flow changes
 
@@ -107,8 +107,8 @@ streaming and errors only**. Logic that depends on individual branches stays in 
 
   - **`tool_call_id` context (small production change):** a `ContextVar` in `common/`, set by `StagedBaseTool` around **every tool run** (model calls, hooks, synthetic calls); each parallel call runs in its own task, so it sees its own ID. Every HTTP request made during a tool call then carries which call caused it. The IDs come from replayed LLM output, so they are stable.
   - Requests with the same key are played **once, in order**. Two requests *in flight at the same time* with the same key and different recorded responses are **ambiguous** and fail loudly.
-  - Apart from the first user message, request bodies are not used for matching; they go to the snapshot. Code that rewrites the first user message (attachment injection, skill invocation, hooks, `run_task` task text) causes a **flow change**: "re-record", not a snapshot diff.
-- **Snapshots:** `snapshot.yaml` in the case folder holds a projection of each LLM request that keeps only the **structure** (roles, message order, tool names, argument keys) plus the streamed output (content, tool calls with arguments, stage names, attachment titles). No prompt or tool-description text, no tool results, no timings. A structural change fails with a diff; `make component_snapshot_update` accepts it, and the PR states why.
+  - Apart from the first user message, request bodies are not used for matching; they go to the structure check below. Code that rewrites the first user message (attachment injection, skill invocation, hooks, `run_task` task text) causes a **flow change**: "re-record", not a structure diff.
+- **Request structure:** on replay, each LLM request is compared with the recorded one it matched: message roles and order, tool-call names, and the set of tool names. The recorded answer would otherwise hide a request that changed (a lost tool result, a missing synthetic pair, a tool leaking into the list). Text is not compared, so a wording change still passes. A difference fails with "LLM request #N changed: …"; the author fixes the code or re-records. No separate snapshot file: the cassette is the expected value.
 - **Summary:** `summary.md` in the case folder, generated from the cassette on recording: every Core request in order and, per LLM call, the messages sent, the model's reply and the tools it called. Reviewers read it instead of the cassette.
 - **Staleness:** each recorded completion call stores a hash of its system prompt and tool schemas. On replay, a differing hash marks the case **stale**: it still passes, and a "stale cassettes" summary goes to the CI job summary. This is the only signal for a pure wording change.
 - **Errors:** a cassette override helper, e.g. `cassette.fail(deployment=…, call=2, status=429)` or `cassette.stream_cut(after_chunks=3)`. Error body shapes come from `src/tests/sample_apps/error_injection_app`.
@@ -124,13 +124,13 @@ component_tests/
     test_<suite>.py          # the tests; an area can hold several suites
     test_<suite>/            # recorded artefacts, grouped by suite
       <case>/                # everything recorded for one test
-        cassette.yaml  snapshot.yaml  summary.md
+        cassette.yaml  summary.md
 ```
 
 - A case is a Python test function using the `component` fixture; its name is the case folder name, under a folder named after its module.
 - Asserts are plain pytest `assert`s over `AppResponse` accessors (`ok`, `calls_of(name, **args)`), with dirty-equals (`IsList(check_order=False)`, `IsPartialDict`) for partial and unordered comparisons. No custom matcher DSL.
 - Only current features and config shapes get cases. Not covered: deprecated config aliases, Usage Statistics, behaviour specific to the v1 files API, py-interpreter, DIAL prompt skills.
-- The snapshot is checked for every case. Intent asserts guard the scenario's purpose when a snapshot is later accepted without a close look.
+- The request structure is checked for every case. Intent asserts guard the scenario's purpose when a case is later re-recorded without a close look.
 
 ### 5. Flaky quarantine
 
@@ -140,9 +140,9 @@ Because replay is deterministic, a flake is treated as a harness bug and never r
 ### 6. Changes to model-facing text
 
 Replay proves our code, not how the model reacts. A change to a system prompt, tool description or predefined config
-is **visible** (the stale-cassettes summary, plus a snapshot diff if the request structure changes), but its **effect** on the model is not.
+is **visible** (the stale-cassettes summary, plus a structure failure if the request structure changes), but its **effect** on the model is not.
 
-- **Re-record the affected cases** in the same PR: one live run per case. The intent asserts check the new behaviour, and the snapshot and `summary.md` diffs show it to the reviewer. A checkbox in the PR template asks for it, and the stale summary shows what was skipped.
+- **Re-record the affected cases** in the same PR: one live run per case. The intent asserts check the new behaviour, and the `summary.md` diff shows it to the reviewer. A checkbox in the PR template asks for it, and the stale summary shows what was skipped.
 - Measuring the effect across models is Part 2 (eval stage).
 
 ### 7. Alternatives considered
@@ -155,6 +155,8 @@ is **visible** (the stale-cassettes summary, plus a snapshot diff if the request
 | Recording reverse proxy at `DIAL_URL` | Viable fallback. VCR at the httpx level needs less code and also catches self-built httpx clients without rerouting them. |
 | Scripted LLM written by hand per test | Deterministic, but every case needs hand-written turns. Recording produces them, and they can still be edited for error cases. |
 | Custom matcher DSL (`expect(x).to(...)`) | RSpec-style, not idiomatic Python; loses pytest's assertion diffs. Plain `assert` plus dirty-equals is enough. |
+| Separate `snapshot.yaml` of the request structure | Duplicates the cassette, which already holds every request, and adds a file, an update command and diffs to review. |
+| Comparing the full request body with the recording | Also catches wording changes, but every prompt, skill or tool-result edit then needs a live re-record of every case it touches. |
 
 ---
 
@@ -194,7 +196,7 @@ Small PRs, each reviewable on its own, opened as one linear stack (each PR based
 | 3 | `feat(tools): expose current tool_call_id` | `current_tool_call_id` ContextVar in `common/`, set by `StagedBaseTool`, plus unit tests | — |
 | 4 | `test: component-test recorder` | `recording.py`, `vcrpy`, unit tests of the recorder itself (key, scrubbing, serializer, keep-only-on-pass, leak guard); `component_tests` added to `make test` | 3 |
 | 5 | `test: first component test (MCP)` | App client, response accessors, live servers, `conftest`, the MCP case, `dirty-equals`, `make component_test` / `component_record`, README, `.claude/rules/component-testing.md`, the Testing sections of `CLAUDE.md` and `docs/local-development.md`, the `.gitattributes` `linguist-generated` entry | 2, 4 |
-| 6 | `test: component snapshots` | Structural snapshots, `make component_snapshot_update` | 5 |
+| 6 | `test: check LLM request structure on replay` | Compare each replayed LLM request with the recorded one by structure; re-record the MCP case | 5 |
 | 7 | `test: readable recording summaries` | `summary.md` per case, `make component_summary` | 5 |
 
 **Then, one PR each:**
@@ -202,7 +204,7 @@ Small PRs, each reviewable on its own, opened as one linear stack (each PR based
 - The staleness hash together with the PR-template re-record checkbox (Section 6).
 - Authoring: trimmed request bodies in cassettes.
 - Determinism: seeded UUIDs (e.g. `synth_mcp_res_` call IDs) and `sanitize_url` before matching.
-- Coverage: a DIAL deployment tool (with a stable snapshot order for parallel deployment calls), the code interpreter, attachments/file transfer, the error-override helper, and `calls_of` for tools run through the deferred executor.
+- Coverage: a DIAL deployment tool (with a stable request order for parallel deployment calls), the code interpreter, attachments/file transfer, the error-override helper, and `calls_of` for tools run through the deferred executor.
 - Identity and projects (OQ-1): `auth: user` and a projects case that asserts which bucket files land in.
 - Port the logic suites from the old integration tests: `hidden_from_model`, `tool_choice`, external client tools (`test_tools.py`), `orchestrator_contexts`, the wiring parts of `test_simple_tool` and `test_multi_tool`; error scenarios, `/v2/skills`, per-user access and consent 403s.
 
@@ -221,10 +223,10 @@ None.
 
 | Component | Change |
 |---|---|
-| `src/tests/component_tests/` | **New**: harness, `cases/<area>/test_<suite>.py` tests with artefacts in `test_<suite>/<case>/` (cassette, snapshot, summary), cassette scrub check |
+| `src/tests/component_tests/` | **New**: harness, `cases/<area>/test_<suite>.py` tests with artefacts in `test_<suite>/<case>/` (cassette, summary), cassette scrub check |
 | `src/tests/test_servers/mcp/` | **Moved** from `integration_tests/test_runner/mcp_server/`, shared by both test suites |
 | `common/` (`staged_base_tool.py`) | **New** `ContextVar` holding the executing `tool_call_id`, set around every tool run |
-| `Makefile` | `PYTEST_UNIT` includes component tests; **new** `component_test`, `component_record`, `component_snapshot_update`, `component_summary` |
+| `Makefile` | `PYTEST_UNIT` includes component tests; **new** `component_test`, `component_record`, `component_summary` |
 | `pyproject.toml` | **Add** `vcrpy`, `dirty-equals` (test); **move** `pillow` from the integration group to test |
 | `CLAUDE.md`, `docs/local-development.md`, `src/tests/component_tests/README.md`, **new** `.claude/rules/component-testing.md` | Component-test commands and layout (PR 5) |
 | `.gitattributes` | **New** `linguist-generated` entry for case cassettes (PR 5) |
