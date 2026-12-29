@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 import time
@@ -15,6 +16,7 @@ from quickapp.common.chat_completion_stream.adopted_tool_stage import AdoptedToo
 from quickapp.common.exceptions import FallbackAgentStopException
 from quickapp.common.perf_timer.perf_timer import PerformanceTimer
 from quickapp.common.stage_close_registry import DeferredStageCloseRegistry
+from quickapp.common.tool_call_context import current_tool_call_id
 from quickapp.config.application import StageDisplayLevel
 from quickapp.config.tools.base import AttachmentConfig
 from quickapp.config.tools.display.tool import ToolDisplayConfig, ToolStageConfig
@@ -704,3 +706,54 @@ def test_open_background_stage_is_closed_when_writing_to_it_fails(mock_stage_wra
 
     wrapper.__exit__.assert_called_once()
     assert wrapper.__exit__.call_args.args[0] is RuntimeError
+
+
+class _CallIdReportingTool(CustomTestStagedBaseTool):
+    """Records the ``current_tool_call_id`` it sees mid-run."""
+
+    def __init__(self, seen: list[str | None], **kwargs: Any):
+        super().__init__(**kwargs)
+        self._seen = seen
+
+    async def _run_in_stage_async(
+        self, stage_wrapper, tool_call_id: str | None, *args: Any, **kwargs: Any
+    ) -> ToolCallResult:
+        await asyncio.sleep(0)  # yield, so parallel calls interleave
+        self._seen.append(current_tool_call_id.get())
+        return ToolCallResult(content="ok", content_type="text/plain")
+
+
+def _call_id_tool(seen, mock_stage_wrapper_factory, **kwargs: Any) -> _CallIdReportingTool:
+    return _CallIdReportingTool(
+        seen,
+        stage_wrapper_builder=mock_stage_wrapper_factory,
+        tool_config=_make_tool_config(),
+        perf_timer=Mock(),
+        **kwargs,
+    )
+
+
+@pytest.mark.asyncio
+async def test_parallel_calls_each_see_their_own_tool_call_id(mock_stage_wrapper_factory):
+    seen: list[str | None] = []
+    tool = _call_id_tool(seen, mock_stage_wrapper_factory)
+
+    await asyncio.gather(tool.arun("call_a"), tool.arun("call_b"))
+
+    assert sorted(seen) == ["call_a", "call_b"]
+    assert current_tool_call_id.get() is None
+
+
+@pytest.mark.asyncio
+async def test_tool_call_id_is_set_on_every_run_path(mock_stage_wrapper_factory):
+    seen: list[str | None] = []
+    tool = _call_id_tool(
+        seen, mock_stage_wrapper_factory, stage_display_level=StageDisplayLevel.DEBUG
+    )
+
+    await tool.arun("visible", stage_level=StageDisplayLevel.ERROR)
+    await tool.arun("suppressed", stage_level=StageDisplayLevel.DEBUG)
+    await tool.arun_in_background("background")
+
+    assert seen == ["visible", "suppressed", "background"]
+    assert current_tool_call_id.get() is None
