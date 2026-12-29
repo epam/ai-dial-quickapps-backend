@@ -108,17 +108,21 @@ def test_long_texts_are_folded_with_the_full_text_inside(tmp_path: Path) -> None
     assert "  word word" in summary  # the full text, indented under the list item
 
 
-def test_a_json_tool_result_is_pretty_printed(tmp_path: Path) -> None:
+def test_a_tool_result_shows_its_call_and_pretty_printed_json(tmp_path: Path) -> None:
     reply = _sse({"choices": [{"delta": {"content": "137"}, "finish_reason": "stop"}]})
+    call = {"id": "c1", "function": {"name": "lookup", "arguments": '{"sku": "SKU-1"}'}}
     result = {
         "role": "tool",
         "tool_call_id": "c1",
         "content": '{"sku":"SKU-1","quantity":137} [Timestamp: t]',
     }
 
-    summary = _render(tmp_path, _interaction(reply, [USER, result]))
+    summary = _render(
+        tmp_path, _interaction(reply, [USER, {"role": "assistant", "tool_calls": [call]}, result])
+    )
 
+    assert '- **tool result** ← `lookup(sku="SKU-1")`:' in summary
     assert (
-        '  ```json\n  {\n    "sku": "SKU-1",\n    "quantity": 137\n  }\n  ```\n\n  [Timestamp: t]'
+        '  ```json\n  {\n    "sku": "SKU-1",\n    "quantity": 137\n  }\n  [Timestamp: t]\n  ```'
         in summary
     )

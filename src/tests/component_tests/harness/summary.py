@@ -37,7 +37,7 @@ def _leading_json(text: str) -> tuple[Any, str]:
         value, end = json.JSONDecoder().raw_decode(stripped)
     except ValueError:
         return None, ""
-    return value, " ".join(stripped[end:].split())
+    return value, stripped[end:].strip()
 
 
 def _fenced(text: str, language: str) -> str:
@@ -48,7 +48,8 @@ def _fenced(text: str, language: str) -> str:
 
 
 def _text_item(label: str, text: str) -> str:
-    """A list item: short text inline, JSON pretty-printed, long text folded under a preview."""
+    """A list item: short text inline, JSON pretty-printed (with any text after it in the same
+    block), long text folded under a preview."""
     flat = " ".join(text.split())
     value, rest = _leading_json(text)
     if value is None and len(flat) <= _TEXT_LIMIT:
@@ -56,8 +57,8 @@ def _text_item(label: str, text: str) -> str:
     if value is None:
         block = _fenced(text.strip(), "text")
     else:
-        block = _fenced(json.dumps(value, indent=2, ensure_ascii=False), "json")
-        block += f"\n\n  {rest}" if rest else ""
+        pretty = json.dumps(value, indent=2, ensure_ascii=False)
+        block = _fenced(f"{pretty}\n{rest}" if rest else pretty, "json")
     if len(flat) <= _TEXT_LIMIT:
         return f"- {label}:\n\n{block}\n"
     preview = html.escape(f"{flat[:_PREVIEW_LIMIT]}… ({len(flat):,} chars)")
@@ -87,11 +88,24 @@ def _call(name: str, arguments: str) -> str:
     return f"{name}({_short(args, 200)})"
 
 
-def _message_line(message: dict[str, Any]) -> str:
+def _calls_by_id(messages: list[dict[str, Any]]) -> dict[str, str]:
+    """Each tool call in the conversation, rendered, by its ID."""
+    return {
+        call.get("id", ""): _call(call["function"]["name"], call["function"].get("arguments", ""))
+        for message in messages
+        for call in message.get("tool_calls") or []
+    }
+
+
+def _message_line(message: dict[str, Any], calls_by_id: dict[str, str]) -> str:
     role = message.get("role", "?")
     text = _content_text(message.get("content"))
     if role == "tool":
-        return _text_item(f"**tool result** `{message.get('tool_call_id', '')}`", text)
+        call_id = message.get("tool_call_id", "")
+        call = calls_by_id.get(call_id)
+        return _text_item(
+            f"**tool result** ← `{call}`" if call else f"**tool result** `{call_id}`", text
+        )
     calls = message.get("tool_calls") or []
     if role == "assistant" and calls:
         rendered = ", ".join(
@@ -175,7 +189,8 @@ def render_summary(cassette_path: Path, name: str | None = None) -> str:
         origin = f" (from tool call `{tool_call_id}`)" if tool_call_id else ""
         deployment = deployment_of(path)
         if deployment is None:
-            lines.append(f"{number}. `{request['method']} {path}` → {status}{origin}")
+            # A heading like the LLM calls: a lone "1. …" line would render as an indented list.
+            lines += ["", f"### {number}. `{request['method']} {path}` → {status}{origin}"]
             continue
         llm_calls += 1
         sent = _json(request.get("body") or "{}")
@@ -190,7 +205,7 @@ def render_summary(cassette_path: Path, name: str | None = None) -> str:
             f"**Sent** ({len(messages)} messages, {len(sent.get('tools') or [])} tools; "
             f"{'new since the previous call' if len(new) < len(messages) else 'all'}):",
             "",
-            *(_message_line(message) for message in new),
+            *(_message_line(message, _calls_by_id(messages)) for message in new),
             "",
         ]
         if status != 200:
