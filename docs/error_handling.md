@@ -141,6 +141,17 @@ the code says *what happened*, the status says *how to route it*. API consumers 
 not status. Similarly, when the upstream supplied no `type`, Quick Apps fills in the protocol-conventional
 one for the outgoing status: `invalid_request_error` for client statuses, `runtime_error` otherwise.
 
+### Errors that carry their own fields
+
+Some failures are raised by Quick Apps as ready protocol errors, with a code and fields a client can act on.
+Their display message, status, code and type are kept, and their extra fields are copied to the outgoing
+error unchanged (fields of upstream errors are not):
+
+| Code | Status | Extra fields | When |
+|---|---|---|---|
+| `project_access_denied`, `project_not_found` | 403, 404 | — | The request's project cannot be reached ([`projects.md`](projects.md)) |
+| `toolset_signin_required` | 403 | `toolsets`: DIAL toolset ids to sign in to | A toolset returned 401 at initialization and the request has no client channel, so nobody can sign in ([`agent.md`](agent.md), [design](designs/toolset_signin_required_error.md)) |
+
 ### Leaving the conversation tidy
 
 An aborted turn must not leave visual debris behind. Before the error is delivered:

@@ -59,3 +59,11 @@ async def test_external_service_signin_asks_with_the_url():
 
     client_channel.ask.assert_awaited_once_with("external-service/signin", {url: {"url": url}})
     assert result == ClientChannelResult.SUCCESS
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_can_ask_follows_the_client_channel(available: bool):
+    client_channel = _client_channel()
+    client_channel.is_available.return_value = available
+
+    assert _SigninService(client_channel).can_ask() is available

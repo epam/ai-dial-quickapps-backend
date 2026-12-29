@@ -17,6 +17,10 @@ class _SigninService:
     def __init__(self, client_channel: ClientChannelService):
         self.__client_channel = client_channel
 
+    def can_ask(self) -> bool:
+        """Whether the user can be asked at all (see ``ClientChannelService.is_available``)."""
+        return self.__client_channel.is_available()
+
     async def request_signin_batch(
         self, toolset_dial_ids: list[str]
     ) -> dict[str, ClientChannelResult]:
