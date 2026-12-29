@@ -53,9 +53,10 @@ A project lives under Core's `projects/{bucket}/{path}/files/`:
 7. **Tool outputs.** Files that tools produce for the user (MCP tool files, REST response files, code interpreter
    charts) are saved to `artifacts/`, so Chat lists them as the project's **Outputs**. An MCP content block whose
    `annotations.audience` leaves out `"user"` (e.g. `["assistant"]`: page images the agent inspects) is a working
-   file: it stays in the app's appdata. Internal files (large-result offloads, external URLs downloaded for a
-   deployment or the interpreter) stay in the app's appdata too. Outside a project all of them go to appdata, as
-   before.
+   file: it stays in the app's appdata. The audience decides only where the file is stored: the tool's
+   `attachment.propagate_types_to_choice` can still show it in the chat answer. Internal files (large-result
+   offloads, external URLs downloaded for a deployment or the interpreter) stay in the app's appdata too. Outside a
+   project all of them go to appdata, as before.
 8. **Downstream.** DIAL deployment attachments accept home-relative paths in every chat, like `get_content`. Project
    files go to deployments as `url` attachments as is; a deployment or the code interpreter that can't read `projects/` URLs answers with its own error, shown as a tool
    error. Nested apps, MCP servers and REST API tools receive `x-project-id` like any other `X-*` header.
