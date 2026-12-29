@@ -27,6 +27,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | Unit tests | `make test` | |
 | Unit tests (filtered) | `make test ARGS="-k test_name -x"` | |
 | Unit tests + coverage | `make test_cov` | |
+| Component tests (replay) | `make component_test TEST=<-k expr>` | Also run by `make test`; no network, no secrets |
+| Component tests (record) | `make component_record TEST=<-k expr>` | Re-records cassettes against `DIAL_URL` from `.env` |
 | Integration tests (single model) | `make integration_test MODEL=<model>` | Automatically starts/stops the local MCP + REST test server |
 | Integration tests (all models, local) | `make integration_test_all` | Sequential run over `INTEGRATION_TEST_MODELS` in Makefile |
 | Integration tests (CI) | `make integration_test_ci MODEL=<model>` | Used by the manual **Integration Tests** GitHub Actions workflow |
@@ -129,7 +131,7 @@ See `CODESTYLE.md` for full details. Key rules:
 
 ## Testing
 
-Unit tests are fast and isolated. Integration tests use cached LLM responses for determinism.
+Unit tests are fast and isolated. Component tests (`src/tests/component_tests/`) run the real app against recorded DIAL Core traffic, offline. Integration tests use cached LLM responses for determinism.
 
 → Details auto-loaded via `.claude/rules/` when working in test directories.
 
