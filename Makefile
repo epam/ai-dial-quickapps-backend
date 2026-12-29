@@ -16,7 +16,7 @@ export PYDANTIC_V2=True
 
 .PHONY: init_venv install install_dev install_integration install_all clean \
 	lint mypy format install_pre_commit_hooks run_chat run_error_injection_app test test_cov \
-	component_test component_record \
+	component_test component_record component_summary \
 	dump_app_schema dump_internal_tools dump_config_support_openapi generate_dial_config generate_certs start_test_server stop_test_server \
 	integration_test integration_test_run integration_test_ci integration_test_all print-integration-test-models \
 	e2e_test run_python \
@@ -133,6 +133,10 @@ component_test: install_dev
 # Files are replaced only when the test passes.
 component_record: install_dev
 	RECORD=1 $(COMPONENT_PYTEST) $(ARGS)
+
+# Regenerate the readable summary.md in each case folder (no network).
+component_summary: install_dev
+	PYTHONPATH=src $(POETRY) run python -m tests.component_tests.harness.summary
 
 dump_app_schema: install_dev
 	ENABLE_PREVIEW_FEATURES=true $(POETRY) run python src/scripts/dump_app_schema.py docs/generated-app-schema.json

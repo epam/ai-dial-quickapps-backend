@@ -10,12 +10,13 @@ Design: [`docs/designs/testing_pipeline/part1_component_tests.md`](../../../docs
 component_tests/
   conftest.py            # `component` fixture, frozen time, MCP test servers
   apps.py                # preconfigured app configs (e.g. INVENTORY)
-  harness/               # recorder, app client, local servers
+  harness/               # recorder, app client, summaries, local servers
   cases/<area>/
     test_<suite>.py      # the tests; one area folder can hold several suites
     test_<suite>/        # recorded artefacts of this module's tests
       <test name>/       # everything recorded for one test, committed with it
         cassette.yaml    #   Core traffic replayed by the test
+        summary.md       #   readable flow: messages sent, model replies, tool calls
 ```
 
 Add a test to an existing `test_<suite>.py`, add a new module to an area folder, or create a new
@@ -59,12 +60,21 @@ Don't use `monkeypatch.setenv` for app settings: the app is already built when t
 |---|---|
 | Replay (CI) | `make test` (with unit tests) or `make component_test [TEST=<-k expression>]` |
 | Record / re-record a case | `make component_record TEST=<test name or -k expression>` (uses `DIAL_URL`/`DIAL_API_KEY` from `.env`) |
+| Regenerate readable summaries | `make component_summary` (no network) |
 
 A recording is committed only if the test passes, so a transient model error never overwrites a
-good cassette. Review the cassette diff before committing.
+good cassette. Before committing, read `summary.md` and the cassette diff, and search the cassette for real
+hosts and bucket IDs: the recorder itself refuses only the `DIAL_URL` host and the API key.
 
 ## When a test fails
 
 - *"re-record this case"*: the flow changed (a new LLM call, different tools). Re-record.
 - *"LLM request #N changed"*: the app sent the LLM a different structure (messages, new or missing
   tools). Fix the code, or re-record if the change is intended and say why in the PR.
+
+## Reading a recording
+
+`summary.md` in the case folder is a readable summary of the recorded flow: every request to Core in
+order and, for each LLM call, the messages sent (only the new ones after the first call), the model's
+answer and the tools it called. Long texts are folded; click to see them in full. It is written on every recording and
+committed with the cassette. It does not show headers, so it cannot prove that a cassette is clean.

@@ -35,6 +35,7 @@ from vcr.request import Request as VcrRequest
 
 from quickapp.common.tool_call_context import current_tool_call_id
 from tests.component_tests.harness.core_requests import TOOL_CALL_ID_HEADER, deployment_of
+from tests.component_tests.harness.summary import render_summary
 from tests.test_servers.live import is_live
 
 CORE_PLACEHOLDER = "http://core"
@@ -174,8 +175,8 @@ class _ReadableYamlSerializer:
 class Recording:
     """What one test sent to Core and what was missing from its cassette.
 
-    In record mode nothing is written in place: the cassette and any other recorded file go to a
-    ``.recording`` sibling and replace the committed files only if
+    In record mode nothing is written in place: the cassette and any other recorded file (the
+    summary) go to a ``.recording`` sibling and replace the committed files only if
     the test passed (``keep``). A failed recording, e.g. a transient model error, never overwrites
     a good one. A passed recording that wrote no file (e.g. no Core requests) removes the old one.
     """
@@ -262,8 +263,11 @@ def _track_requests(cassette: Cassette, result: Recording) -> None:
 
 
 @contextmanager
-def recording(cassette_path: Path) -> Generator[Recording]:
-    """Record or replay all Core traffic of the block, depending on ``RECORD``."""
+def recording(cassette_path: Path, summary_path: Path | None = None) -> Generator[Recording]:
+    """Record or replay all Core traffic of the block, depending on ``RECORD``.
+
+    A recording also writes a readable summary of the cassette to ``summary_path``, if given.
+    """
     record = is_record_mode()
     result = Recording()
     target = result.stage(cassette_path) if record else cassette_path
@@ -302,6 +306,8 @@ def recording(cassette_path: Path) -> Generator[Recording]:
                 )
     finally:
         try:
+            if record and result.keep and summary_path is not None and target.exists():
+                result.stage(summary_path).write_text(render_summary(target, cassette_path.name))
             leaked = result._leaked_secrets() if record else []
             if leaked:
                 result.keep = False
