@@ -26,6 +26,7 @@ def _make_builder(
     breakpoints_enabled: bool = True,
     features: dict | None = None,
     parameters_model: DialDeploymentParameters | None = None,
+    request_reasoning_effort: str | None = None,
 ) -> _ChatCompletionConfigBuilder:
     deployment = MagicMock()
     if parameters_model is not None:
@@ -39,7 +40,6 @@ def _make_builder(
         response_format=None,
         tool_choice_holder=_ToolChoiceHolder(tool_choice=None),
         pre_invocation_transformers=[],
-        presentation_settings=MagicMock(show_usage_statistics=False),
         forwarded_headers=None,
         capabilities=OrchestratorCapabilities(
             deployment=SimpleNamespace(  # type: ignore[arg-type]
@@ -51,6 +51,7 @@ def _make_builder(
         ),
         agent_settings=AgentSettings(PROMPT_CACHE_BREAKPOINTS_ENABLED=breakpoints_enabled),
         prompt_cache_breakpoints=_PromptCacheBreakpoints(),
+        reasoning_effort=request_reasoning_effort,
     )
 
 
@@ -95,6 +96,14 @@ def test_static_tools_sort_first_and_breakpoint_lands_on_last_function_tool():
     assert "custom_fields" not in payload["tools"][1]
     assert payload["tools"][2]["function"]["name"] == "b"
     assert payload["tools"][2]["custom_fields"] == {"cache_breakpoint": {}}
+
+
+def test_build_always_requests_usage():
+    builder = _make_builder()
+
+    payload = builder.build([Message(role=Role.USER, content="hi")])
+
+    assert payload["stream_options"] == {"include_usage": True}
 
 
 def test_promote_orchestrator_state_to_top_level():
@@ -197,6 +206,55 @@ def test_reasoning_effort_is_dropped_when_deployment_advertises_none():
     result = builder.build([])
 
     assert "reasoning_effort" not in result
+
+
+@pytest.mark.parametrize(
+    ("manifest", "request_value", "expected"),
+    [
+        ({"reasoning_effort": "high"}, "low", "low"),
+        ({}, "low", "low"),
+        ({"reasoning_effort": "high"}, None, "high"),
+        # The manifest value is unsupported and dropped; the caller's supported value still goes out.
+        ({"reasoning_effort": "minimal"}, "low", "low"),
+    ],
+    ids=[
+        "request_overrides_manifest",
+        "request_without_manifest",
+        "manifest_default",
+        "manifest_value_dropped",
+    ],
+)
+def test_request_reasoning_effort_takes_precedence_over_manifest(
+    manifest: dict, request_value: str | None, expected: str
+):
+    builder = _make_builder(
+        parameters={**manifest, "temperature": 0.5},
+        reasoning_efforts=["low", "high"],
+        request_reasoning_effort=request_value,
+    )
+
+    result = builder.build([])
+
+    assert result["reasoning_effort"] == expected
+    assert result["temperature"] == 0.5
+
+
+def test_no_reasoning_effort_anywhere_sends_none():
+    builder = _make_builder(reasoning_efforts=["low"])
+
+    assert "reasoning_effort" not in builder.build([])
+
+
+def test_request_reasoning_effort_leaves_the_app_config_untouched():
+    parameters = DialDeploymentParameters(reasoning_effort="high")
+    builder = _make_builder(
+        parameters_model=parameters,
+        reasoning_efforts=["low", "high"],
+        request_reasoning_effort="low",
+    )
+
+    assert builder.build([])["reasoning_effort"] == "low"
+    assert parameters.reasoning_effort == "high"
 
 
 @pytest.mark.parametrize(

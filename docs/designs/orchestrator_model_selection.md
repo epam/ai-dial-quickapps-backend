@@ -242,8 +242,9 @@ nothing is stored server-side.
 - **Shared parameter defaults across entries.** Every entry is self-contained by decision. A `defaults` block or YAML
   anchors could remove repetition later but would reintroduce cross-model parameter leakage.
 - **`reasoning_effort` and other per-request parameters
-  ([#573](https://github.com/epam/ai-dial-quickapps-backend/issues/573)).** They can later become further
-  configuration properties; this design only fixes model selection.
+  ([#573](https://github.com/epam/ai-dial-quickapps-backend/issues/573)).** `reasoning_effort` is implemented as the
+  chat completion request field that overrides the manifest value (see [docs/agent.md](../agent.md)); this design only
+  fixes model selection.
 - **Editor orchestrator selector ([epam/ai-dial-chat#6515](https://github.com/epam/ai-dial-chat/issues/6515)).**
   Unrelated authoring UI.
 - **Per-user or role-based allowed lists.** Access filtering uses existing Core permissions only.
