@@ -30,6 +30,7 @@ from quickapp.config.tool_access_filter import ToolAccessFilterConfig
 from quickapp.config.tool_call_result_offload import ToolCallResultOffloadConfig
 from quickapp.config.tool_discovery import ToolDiscoveryConfig
 from quickapp.config.toolsets.toolset import ToolSet
+from quickapp.config.untrusted_content import UntrustedContentEnvelopeConfig
 from quickapp.config.web_fetch import WebFetchConfig
 
 logger = logging.getLogger(__name__)
@@ -408,6 +409,14 @@ class Features(BaseModel):
             "Set individual sub-fields to false to disable specific tools, or set the "
             "section to null to disable it entirely (null keeps its pre-existing "
             "meaning for backward compatibility)."
+        ),
+    )
+    untrusted_content_envelope: UntrustedContentEnvelopeConfig | None = PreviewField(  # type: ignore[assignment]
+        default=None,
+        description=(
+            "Mark tool results as untrusted content (spotlighting) against indirect prompt "
+            "injection. Omit or set to null to leave it off; set `enabled` to true to turn it on. "
+            "The admin env switch `ENFORCE_UNTRUSTED_CONTENT_ENVELOPE` can force it on for all apps."
         ),
     )
     run_task: RunTaskConfig | None = PreviewField(  # type: ignore[assignment]

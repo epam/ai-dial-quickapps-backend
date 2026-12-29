@@ -6,6 +6,10 @@ from injector import AssistedBuilder, Binder, Module, multiprovider, singleton
 from quickapp.common import StagedBaseTool
 from quickapp.common.abstract.base_prompt_provider import PromptPartProvider
 from quickapp.common.abstract.base_transformer import MessagesTransformer
+from quickapp.common.abstract.tool_result_trust_policy import (
+    ToolResultTrustPolicy,
+    TrustedToolNames,
+)
 from quickapp.common.exceptions import InitializationException
 from quickapp.common.multibind_request_scope import multibind_request_scope
 from quickapp.skills.registry._inject_file_transfer_instruction_transformer import (
@@ -55,6 +59,11 @@ class SkillsModule(Module):
         skills_registry: SkillsRegistry,
     ) -> list[PromptPartProvider]:
         return [skills_registry]
+
+    @multiprovider
+    def _provide_tool_result_trust_policies(self) -> list[ToolResultTrustPolicy]:
+        # Skills are instructions the builder or user chose for the agent to follow.
+        return [TrustedToolNames(frozenset({SKILL_READER_TOOL_NAME}))]
 
     @multiprovider
     def _provide_skill_providers(self, provider: AgentSkillsProvider) -> list[SkillsProvider]:

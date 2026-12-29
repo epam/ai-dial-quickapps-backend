@@ -15,6 +15,11 @@ from quickapp.attachment_processing._tool_configs import AVAILABLE_CONTEXT_TOOL_
 from quickapp.common import StagedBaseTool
 from quickapp.common.abstract.base_transformer import MessagesTransformer
 from quickapp.common.abstract.tool_attachment_keep_policy import AttachmentKeepPolicy
+from quickapp.common.abstract.tool_result_trust_policy import (
+    ToolResultTrustPolicy,
+    TrustedToolNames,
+)
+from quickapp.common.tool_names import INTERNAL_ATTACHMENTS_AVAILABLE_CONTEXT_TOOL_NAME
 from quickapp.config.application import ApplicationConfig
 
 logger = logging.getLogger(__name__)
@@ -56,6 +61,11 @@ class AttachmentProcessingModule(Module):
         attachment_notification_injector: _AttachmentNotificationInjector,
     ) -> list[MessagesTransformer]:
         return [attachment_notification_injector]
+
+    @multiprovider
+    def provide_tool_result_trust_policies(self) -> list[ToolResultTrustPolicy]:
+        # The context list is built by QuickApps from the request, not returned by a tool.
+        return [TrustedToolNames(frozenset({INTERNAL_ATTACHMENTS_AVAILABLE_CONTEXT_TOOL_NAME}))]
 
     @multiprovider
     def provide_tool_attachment_keep_policies(

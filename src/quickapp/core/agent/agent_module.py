@@ -20,6 +20,7 @@ from quickapp.common.abstract.tool_attachment_keep_policy import AttachmentKeepP
 from quickapp.common.abstract.tool_call_result_enricher import ToolCallResultEnricher
 from quickapp.common.abstract.tool_call_result_processor import ToolCallResultProcessor
 from quickapp.common.abstract.tool_execution_history_policy import ToolExecutionHistoryPolicy
+from quickapp.common.abstract.tool_result_trust_policy import ToolResultTrustPolicy
 from quickapp.common.base_initializer import CompletionInitializer
 from quickapp.common.chat_completion_recovery import ChatCompletionRecoveryService
 from quickapp.common.chat_completion_stream.chat_stream_sink_factory import ChatStreamSinkFactory
@@ -268,6 +269,10 @@ class AgentModule(Module):
         context_usage_stripper: _ContextUsageStateStripper,
     ) -> list[PreInvocationTransformer]:
         return [attachment_filter, context_usage_stripper]
+
+    @multiprovider
+    def provide_tool_result_trust_policies(self) -> list[ToolResultTrustPolicy]:
+        return []
 
     @multiprovider
     def provide_chat_completion_recovery_policies(self) -> list[ChatCompletionRecoveryPolicy]:

@@ -32,6 +32,7 @@ from quickapp.starters.starters_module import StartersModule
 from quickapp.task_tooling import TaskToolingModule
 from quickapp.timestamp_tooling.timestamp_module import TimestampModule
 from quickapp.tool_discovery.tool_discovery_module import ToolDiscoveryModule
+from quickapp.untrusted_content.untrusted_content_module import UntrustedContentModule
 from quickapp.web_tooling.web_tooling_module import WebToolingModule
 
 
@@ -63,6 +64,7 @@ class AppFactory:
             ToolDiscoveryModule(),
             *skills_module,
             TimestampModule(),
+            UntrustedContentModule(),
             AgentHooksModule(),
             DialFilesToolingModule(),
             WebToolingModule(),

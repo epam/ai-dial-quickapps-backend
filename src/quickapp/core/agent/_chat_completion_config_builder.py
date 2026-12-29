@@ -177,7 +177,8 @@ class _ChatCompletionConfigBuilder:
 
     def _prepare_messages(self, messages: list[Message]) -> list[dict[str, Any]]:
         transformed_messages = messages
-        for transformer in self.__pre_invocation_transformers:
+        # sorted() is stable: registration order still decides within a stage.
+        for transformer in sorted(self.__pre_invocation_transformers, key=lambda t: t.stage):
             transformed_messages = transformer.transform(transformed_messages)
         result: list[dict[str, Any]] = []
         for message in transformed_messages:

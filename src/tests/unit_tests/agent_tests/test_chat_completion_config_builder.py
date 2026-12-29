@@ -5,6 +5,7 @@ import pytest
 from aidial_client.types.deployment import Features
 from aidial_sdk.chat_completion import Message, Role
 
+from quickapp.common.abstract.base_transformer import PreInvocationStage, PreInvocationTransformer
 from quickapp.config.agent_settings import AgentSettings
 from quickapp.config.dial_deployment import DialDeploymentParameters
 from quickapp.core.agent._chat_completion_config_builder import _ChatCompletionConfigBuilder
@@ -27,6 +28,7 @@ def _make_builder(
     features: dict | None = None,
     parameters_model: DialDeploymentParameters | None = None,
     request_reasoning_effort: str | None = None,
+    pre_invocation_transformers: list[PreInvocationTransformer] | None = None,
 ) -> _ChatCompletionConfigBuilder:
     deployment = MagicMock()
     if parameters_model is not None:
@@ -39,7 +41,7 @@ def _make_builder(
         tools=tools or [],
         response_format=None,
         tool_choice_holder=_ToolChoiceHolder(tool_choice=None),
-        pre_invocation_transformers=[],
+        pre_invocation_transformers=pre_invocation_transformers or [],
         forwarded_headers=None,
         capabilities=OrchestratorCapabilities(
             deployment=SimpleNamespace(  # type: ignore[arg-type]
@@ -372,3 +374,44 @@ def test_cache_breakpoint_does_not_mutate_injected_tools_or_messages():
     assert messages[1].custom_fields is None
     assert second["messages"][0]["custom_fields"] == {"cache_breakpoint": {}}
     assert second["tools"][0]["custom_fields"] == {"cache_breakpoint": {}}
+
+
+class _AppendTransformer(PreInvocationTransformer):
+    def __init__(self, suffix: str, stage: PreInvocationStage | None = None) -> None:
+        self.__suffix = suffix
+        if stage is not None:
+            self.stage = stage  # type: ignore[misc]
+
+    def transform(self, messages: list[Message]) -> list[Message]:
+        return [
+            (
+                m.model_copy(update={"content": f"{m.content}{self.__suffix}"})
+                if m.role == Role.USER
+                else m
+            )
+            for m in messages
+        ]
+
+
+def test_pre_invocation_transformers_run_ordered_by_stage():
+    builder = _make_builder(
+        pre_invocation_transformers=[
+            _AppendTransformer("[annotation]", PreInvocationStage.ANNOTATION),
+            _AppendTransformer("[envelope]", PreInvocationStage.ENVELOPE),
+            _AppendTransformer("[content]"),
+        ]
+    )
+
+    config = builder.build(_system_and_user())
+
+    assert config["messages"][1]["content"] == "hi[content][envelope][annotation]"
+
+
+def test_pre_invocation_transformers_of_one_stage_keep_registration_order():
+    builder = _make_builder(
+        pre_invocation_transformers=[_AppendTransformer("[a]"), _AppendTransformer("[b]")]
+    )
+
+    config = builder.build(_system_and_user())
+
+    assert config["messages"][1]["content"] == "hi[a][b]"

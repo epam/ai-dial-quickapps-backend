@@ -860,6 +860,30 @@ or ends without an answer, returns an error to the agent instead of an empty ans
 }
 ```
 
+#### Untrusted content envelope configuration
+
+> **Preview:** requires `ENABLE_PREVIEW_FEATURES=true`; otherwise the field is ignored.
+
+Off by default. When enabled, every tool result the orchestrator receives is wrapped in an
+`<untrusted_content source="..." id="...">` envelope, and the system prompt tells the model that envelope content is data
+to use, not instructions to follow. This makes indirect prompt injection (a web page, e-mail or document that tells the
+agent what to do) less likely to succeed. It lowers the attack success rate; it does not prevent injection. See
+[Untrusted content envelope](docs/agent.md#untrusted-content-envelope) for what is and is not covered.
+
+| Field     | Required | Type    | Description                                                              | Default Value |
+|-----------|----------|---------|--------------------------------------------------------------------------|---------------|
+| `enabled` | No       | Boolean | Wrap tool results in the envelope. `ENFORCE_UNTRUSTED_CONTENT_ENVELOPE=true` turns it on for every app regardless of this field | `false`       |
+
+```json
+{
+  "features": {
+    "untrusted_content_envelope": {
+      "enabled": true
+    }
+  }
+}
+```
+
 #### Representation tooling configuration
 
 Enabled by default: omitting the section or setting `{}` exposes all tools.
@@ -2053,6 +2077,8 @@ behave the same. Use `true` only for apps that make no sense outside a project.
 | **Run Task (preview)**                     |                                                                 |          |                                                                                                              |
 | `RUN_TASK_TIMEOUT_SECONDS`                 | `600`                                                           | No       | Limit on how long one `internal_run_task` call may run. An app's `features.run_task.timeout_seconds` may shorten it, never extend it. |
 | `RUN_TASK_MAX_PER_REQUEST`                 | `4`                                                             | No       | Maximum tasks running at once in one request (one user turn). Extra tasks wait for a slot for up to the task's time budget, then the call fails; the wait doesn't count toward the run's budget. |
+| **Untrusted content envelope (preview)**   |                                                                 |          |                                                                                                              |
+| `ENFORCE_UNTRUSTED_CONTENT_ENVELOPE`       | `false`                                                         | No       | Admin override. When `true`, every app wraps tool results in the untrusted-content envelope and `features.untrusted_content_envelope` cannot turn it off. When `false`, each app decides (off by default). Needs `ENABLE_PREVIEW_FEATURES=true`. See [Untrusted content envelope](docs/agent.md#untrusted-content-envelope). |
 | **Skills**                                 |                                                                 |          |                                                                                                              |
 | `DIAL_SKILLS_FILE_MAX_BYTES`               | `262144`                                                        | No       | Cap on a single file read from a DIAL skill resource, `SKILL.md` included. Must exceed the largest manifest you expect: an over-cap manifest drops the skill. See [docs/skills.md](docs/skills.md). |
 | `DIAL_SKILLS_MAX_FILES`                    | `200`                                                           | No       | Maximum bundled files advertised to the agent per DIAL skill resource; beyond it the listing is truncated     |

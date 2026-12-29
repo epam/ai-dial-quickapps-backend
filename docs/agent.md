@@ -281,6 +281,59 @@ Design: [`designs/prompt_cache_breakpoints.md`](designs/prompt_cache_breakpoints
 
 ---
 
+## Untrusted content envelope
+
+> **Preview:** requires `ENABLE_PREVIEW_FEATURES=true`.
+
+Tool results reach the model as `role=tool` messages, and a tool can return text that an attacker controls (a web
+page, an e-mail, a document). With `features.untrusted_content_envelope.enabled` (or the admin switch
+`ENFORCE_UNTRUSTED_CONTENT_ENVELOPE=true`), `_UntrustedContentEnvelopeTransformer` wraps every such message before each
+orchestrator call:
+
+```
+<untrusted_content source="mcp:mail_read" id="9f2c4e7a1b3d5806">
+...tool output, unchanged...
+</untrusted_content id="9f2c4e7a1b3d5806">
+```
+
+and a short paragraph is added to the system prompt saying that envelope content is data and its instructions are not
+to be followed.
+
+- **Applied at request time only.** The stored history, `ToolCallResult.content` and UI stages keep the raw output.
+- **Stable bytes.** The id is the first 64 bits of a SHA-256 over the tool call id and the wrapped text, so a
+  historical message is rewritten identically on every request. Content cannot carry a valid closing tag, because the
+  tag would have to contain a hash of the text that holds it. The content itself is never escaped.
+- **What is wrapped.** Every `role=tool` message, including results of REST, MCP, deployment and client-side tools,
+  `web_fetch`, offloaded-file reads, and the synthetic pairs for user attachments and MCP resources. The `source` is
+  `<kind>:<tool name>` (`rest`, `mcp`, `deployment`, `internal`, `client`, `tool`) or `unknown` when the tool cannot
+  be found in the request.
+- **What is not.** Results of tools that a `ToolResultTrustPolicy` trusts: the skill reader (`read_skill`), the
+  timestamp tool and the available-context tool. A name that does not resolve to a registered tool is never trusted.
+
+### Known issues
+
+- **Not a complete defence.** The envelope lowers the success rate of indirect prompt injection; adaptive attacks
+  still work. It does not stop the agent from sending data out through tool arguments (REST calls, `file:` transfer,
+  URLs). Keep the [external URL fetch](../CONFIGURATION.md#external-url-fetch-configuration) gates and tool access
+  filtering on.
+- **Images and other binary parts of a tool result are not marked.** Only text is wrapped.
+- **Earlier tool results are replayed to a sub-deployment as `assistant` messages without the envelope**
+  (`DialDeploymentTool` conversation history).
+- **Text the model repeats from a result** is plain assistant text on the next turn and is not marked.
+- **Turning the flag on or off rewrites the history sent to the model.** That is one prompt-cache miss for
+  existing conversations. On Claude endpoints that enforce thinking-block binding (for example with
+  `prefix_mismatch_behavior: "error"`), the earlier thinking blocks of those conversations no longer replay and the call
+  fails with HTTP 400. Workaround: `"prefix_mismatch_behavior": "drop_block"`, or toggle the flag only for new
+  conversations.
+- **Tools whose output is meant to be followed** (a planner sub-agent, a prompt-template service) are wrapped too, and
+  the model may treat their output as information only. There is no per-tool opt-out yet.
+- **Not measured on every adapter.** Whether an adapter parses tool message content as JSON, which the wrapper
+  would turn into plain text, has not been checked.
+
+Design: [`designs/untrusted_content_envelope.md`](designs/untrusted_content_envelope.md).
+
+---
+
 ## Orchestrator model selection
 
 An app can offer several orchestrator models (`orchestrator.deployments`) and let the user pick one per request.
@@ -635,8 +688,14 @@ Before each LLM call, `AssistantInvoker` runs all `PreInvocationTransformer` ins
    attachments remain inline in `custom_content` via pluggable **`AttachmentKeepPolicy`** implementations
    (merged from all DI modules). An attachment is kept if any policy votes to keep it; the default
    `_LegacyUserImageKeepPolicy` retains USER `image/*` for vision models.
-2. **Timestamp Annotation Transformer** (`_TimestampAnnotationTransformer`): Appends human-readable
+2. **Untrusted Content Envelope Transformer** (`_UntrustedContentEnvelopeTransformer`, only when enabled): Wraps
+   tool results in an `<untrusted_content>` envelope. See [Untrusted content envelope](#untrusted-content-envelope).
+3. **Timestamp Annotation Transformer** (`_TimestampAnnotationTransformer`): Appends human-readable
    `[Timestamp: ...]` annotations to tool messages that carry timestamp metadata.
+
+Transformers run ordered by `PreInvocationTransformer.stage` (`CONTENT`, `ENVELOPE`, `ANNOTATION`); registration
+order only decides the order inside one stage. That is why the attachment XML, whose titles and URLs can come from a
+tool, ends up inside the envelope, and the timestamp, which QuickApps generates, stays outside it.
 
 ### Streaming Response Processing
 

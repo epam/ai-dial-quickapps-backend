@@ -1938,6 +1938,19 @@
           ],
           "description": "Tools that control how the agent surfaces its output to the user. Enabled by default: when omitted or set to {}, all tools are exposed. Set individual sub-fields to false to disable specific tools, or set the section to null to disable it entirely (null keeps its pre-existing meaning for backward compatibility)."
         },
+        "untrusted_content_envelope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UntrustedContentEnvelopeConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Mark tool results as untrusted content (spotlighting) against indirect prompt injection. Omit or set to null to leave it off; set `enabled` to true to turn it on. The admin env switch `ENFORCE_UNTRUSTED_CONTENT_ENVELOPE` can force it on for all apps.",
+          "x-preview": true
+        },
         "run_task": {
           "anyOf": [
             {
@@ -4467,6 +4480,19 @@
       ],
       "title": "TriggerOnType",
       "type": "string"
+    },
+    "UntrustedContentEnvelopeConfig": {
+      "description": "Per-app switch for marking tool results as untrusted before the orchestrator sees them.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Wrap every tool result sent to the orchestrator in an `<untrusted_content>` envelope and tell the model that its content is data, not instructions. This lowers the success rate of indirect prompt injection; it does not prevent it. Results of trusted internal tools (skills, timestamp, available context) are not wrapped. The admin env switch `ENFORCE_UNTRUSTED_CONTENT_ENVELOPE=true` turns the envelope on for every app regardless of this field.",
+          "title": "Enabled",
+          "type": "boolean"
+        }
+      },
+      "title": "UntrustedContentEnvelopeConfig",
+      "type": "object"
     },
     "UserDefinedContextConfig": {
       "properties": {
