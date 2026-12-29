@@ -16,6 +16,7 @@ export PYDANTIC_V2=True
 
 .PHONY: init_venv install install_dev install_integration install_all clean \
 	lint mypy format install_pre_commit_hooks run_chat run_error_injection_app test test_cov \
+	component_test component_record \
 	dump_app_schema dump_internal_tools dump_config_support_openapi generate_dial_config generate_certs start_test_server stop_test_server \
 	integration_test integration_test_run integration_test_ci integration_test_all print-integration-test-models \
 	e2e_test run_python \
@@ -118,6 +119,20 @@ test: install_dev
 
 test_cov: install_dev
 	$(PYTEST_UNIT) --cov=src/quickapp --cov-report=term-missing $(ARGS)
+
+# --- Component tests (src/tests/component_tests) ---------------------------------------------
+# Real app + recorded DIAL Core traffic (cassettes). Also part of `make test`.
+# TEST selects tests by a pytest -k expression; empty runs them all.
+COMPONENT_PYTEST = $(POETRY) run pytest src/tests/component_tests -k "$(TEST)"
+
+# Replay from cassettes: no network, no secrets.
+component_test: install_dev
+	$(COMPONENT_PYTEST) $(ARGS)
+
+# Re-record cassettes against the DIAL Core from .env (DIAL_URL / DIAL_API_KEY).
+# Files are replaced only when the test passes.
+component_record: install_dev
+	RECORD=1 $(COMPONENT_PYTEST) $(ARGS)
 
 dump_app_schema: install_dev
 	ENABLE_PREVIEW_FEATURES=true $(POETRY) run python src/scripts/dump_app_schema.py docs/generated-app-schema.json

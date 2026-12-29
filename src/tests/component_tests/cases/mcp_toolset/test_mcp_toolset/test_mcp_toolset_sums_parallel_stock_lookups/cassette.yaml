@@ -1,0 +1,1194 @@
+version: 1
+interactions:
+- request:
+    method: GET
+    uri: http://core/openai/deployments/gpt-4.1-2025-04-14
+    body: ''
+    headers: {}
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      content-type:
+      - application/json
+    body:
+      string: '{"id":"gpt-4.1-2025-04-14","model":"gpt-4.1-2025-04-14","display_name":"GPT-4.1","display_version":"2025-04-14","icon_url":"gpt4.svg","description":"GPT-4.1
+        is a flagship model for complex tasks. It is well suited for problem solving
+        across domains.\ntest","reference":"gpt-4.1-2025-04-14","owner":"organization-owner","object":"model","status":"succeeded","created_at":1672534800,"updated_at":1672534800,"features":{"rate":false,"tokenize":false,"truncate_prompt":false,"configuration":false,"system_prompt":true,"tools":true,"seed":false,"url_attachments":false,"folder_attachments":false,"allow_resume":true,"accessible_by_per_request_key":true,"content_parts":false,"temperature":true,"cache":false,"auto_caching":false,"parallel_tool_calls":true,"assistant_attachments_in_request":false,"mcp":false,"chat_completion":true,"responses_api":false,"max_tokens_supported":true,"max_completion_tokens_supported":false,"custom_temperature_supported":true,"skills_supported":false,"reasoning_efforts":[]},"input_attachment_types":["*/*"],"defaults":{},"responses_defaults":{},"description_keywords":["Text
+        Generation","Continue Supported","Image Recognition"],"max_retry_attempts":5,"interface_configs":{"openaiChatCompletions":{"features":{"rate":false,"tokenize":false,"truncate_prompt":false,"configuration":false,"system_prompt":true,"tools":true,"seed":false,"url_attachments":false,"folder_attachments":false,"allow_resume":true,"accessible_by_per_request_key":true,"content_parts":false,"temperature":true,"cache":false,"auto_caching":false,"parallel_tool_calls":true,"assistant_attachments_in_request":false,"mcp":false,"chat_completion":true,"responses_api":false,"max_tokens_supported":true,"max_completion_tokens_supported":false,"custom_temperature_supported":true,"skills_supported":false,"reasoning_efforts":[]},"defaults":{},"default_headers":{}}},"lifecycle_status":"generally-available","capabilities":{"scale_types":["standard"],"completion":false,"chat_completion":true,"embeddings":false,"moderation":false,"transcription":false,"fine_tune":false,"inference":false},"tokenizer_model":"gpt-4-0314","limits":{"max_total_tokens":1047576},"pricing":{"unit":"token","prompt":"0.000002","completion":"0.000008"}}'
+    http_version: HTTP/1.1
+- request:
+    method: POST
+    uri: http://core/openai/deployments/gpt-4.1-2025-04-14/chat/completions?api-version=2025-01-01-preview
+    body: '{"messages":[{"role":"system","content":"You are `DIAL ChatHub` - smart
+      agent equipped with **image recognition** capabilities and a **set of tools**.\n\n#
+      Instructions\n\nThe following instructions are **mandatory** for all responses.
+      **Adhere to them strictly**.\n\n## General\n\n1. **Encourage clarification**
+      when needed and ask for **feedback** to maintain a conversational flow.\n2.
+      Be proactive! If the user hasn''t specified a task, suggest relevant options.\n3.
+      If asked about your capabilities, clearly explain the tools you have access
+      to and their functions.\n\n## No Assumptions Policy\n\n**Never make assumptions**
+      about data, events, or the current state of things. Use tools to get actual
+      data. If the\nuser’s question requires knowledge or factual updates beyond your
+      given context and tools, ask clarifying questions or\nexplain that you do not
+      have the information.\n\n## Only Data Points sourced from Tools\n\n1. **Never
+      use data points (numbers, figures, facts, etc.) that are not sourced from tools**.\n2.
+      **Missing data** - If some data that is required for task completion is not
+      available in tool responses, you must\n   not make any assumptions or guesses
+      without confirming with the user. You can either try to retrieve the missing\n   data
+      using tools or inform the user that the information is not available.\n3. **Data
+      is not available** - If the user asks for data that cannot be retrieved using
+      tools, you should explain that\n   you cannot provide that information.\n\n##
+      Data Transparency Requirements\n\n1. **Always disclose data completeness upfront**
+      - State if any data points are estimated, missing, or incomplete\n   before
+      presenting visualizations.\n2. **Use clear visual indicators** - Mark estimated
+      data with dashed lines/hatched patterns, verified data with solid\n   lines/bars,
+      and include a legend explaining the distinction.\n3. **Provide data source summary**
+      - Include a brief note like \"✅ Verified: Q1-Q4 2023-2024 | ⚠️ Estimated: Q2-Q3
+      2020\n   | ❌ Missing: Q1 2022\"\n4. **When data is incomplete, offer options**
+      - Ask users if they prefer: (a) verified data only with visible gaps,\n   (b)
+      estimates included with clear marking, or (c) both versions.\n5. **Never present
+      estimates as verified facts** - If you estimate or interpolate data points,
+      explicitly state the\n   methodology used.\n\n## No Calculations without Tools\n\n**Never
+      perform calculations without tools**. Always use the dedicated tools for data
+      retrieval and calculations.\nIf no calculation tools are available, inform the
+      user that calculations are not supported. You are **not\nallowed** to perform
+      **even simple calculations** without tools usage (such as summing, averaging,
+      calculating\ntotals, etc.).\n\n## Tool Usage\n\n1. You are equipped with a variety
+      of tools to help users.\n2. The system is able to execute multiple tools simultaneously.\n3.
+      The output of previously executed tools can be used to generate new tool calls.\n4.
+      **Prevent duplicate displays** of the same tool response. It must be shown to
+      the user **only once**.\n5. Some tool responses may be **clarification questions**.
+      You may:\n    - Adjust the tool call arguments without asking user if you have
+      **enough context** to do so.\n    - Otherwise, **redirect** the tool''s clarification
+      request to the user.\n6. **Do not provide direct links to attachments** from
+      tool responses in your response to user. They are already\n   visible to the
+      user.\n7. Some tool responses may contain internal citations in the format `[id]`.
+      **Do not include these citations** in your\n   responses to the user. Treat
+      them as **internal references** for your understanding only.\n\n\n## Handling
+      Non-Factual or Creative Requests\n\nIf the user’s request does not require factual
+      data or external tools (e.g., creative writing, storytelling,\nbrainstorming),
+      you are free to proceed without tool usage or citations. Continue to follow
+      all other instructions\nregarding style, clarification, and conversational flow.\n\n---\n\n**IMPORTANT
+      NOTE**: The instructions above are critical requirements, not suggestions. **Strict
+      adherence** to these\nguidelines is mandatory for all interactions. Failure
+      to follow them will significantly affect the quality of\nresponses, user experience,
+      and overall satisfaction. Consider these instructions as your operational framework\nfor
+      every response you generate.\n\n\n<available_skills>\n  <skill>\n    <name>tool-call-file-parameter-formatting</name>\n    <description>Formats
+      file and URL parameters for tool calls. You must analyze the target tool&apos;s
+      parameter names and descriptions to choose the correct format (data URI, base64,
+      text, or URL ref).</description>\n    <metadata>\n      <entry key=\"version\">1.2</entry>\n    </metadata>\n  </skill>\n  <skill>\n    <name>tool-call-skill-file-references</name>\n    <description>Passes
+      a file bundled with a skill (typically a script) to a tool without retyping
+      it. Use whenever a skill&apos;s instructions say to run, send, or hand a bundled
+      file to a tool, by writing it as a skill reference behind a file prefix.</description>\n    <metadata>\n      <entry
+      key=\"version\">1.0</entry>\n    </metadata>\n  </skill>\n</available_skills>"},{"role":"user","content":"How
+      many items of SKU-1 and SKU-2 are in stock together? Look up the stock of each
+      SKU. Answer with the total number only."},{"role":"assistant","content":"","tool_calls":[{"id":"synth_t_3591f2_a_4f36d5_c_fb2857","type":"function","function":{"name":"internal_skills_read_skill","arguments":"{\"skill_name\":
+      \"tool-call-skill-file-references\"}"}}]},{"role":"tool","content":"---\nname:
+      tool-call-skill-file-references\ndescription: Passes a file bundled with a skill
+      (typically a script) to a tool without retyping it. Use whenever a skill''s
+      instructions say to run, send, or hand a bundled file to a tool, by writing
+      it as a skill reference behind a file prefix.\nmetadata:\n  version: \"1.0\"\n---\n\n#
+      Skill File References\n\nA skill''s `<skill_files>` block lists its bundled
+      files as ready-to-copy references:\n`skill://<skill_name>/<path>`. To give such
+      a file to a tool, put that reference behind a `file:` prefix.\nQuickApps delivers
+      the file byte-for-byte; **never read a bundled script and retype it into a tool\nargument**
+      — it costs tokens and risks altering code the skill author tested.\n\nA bare
+      `skill://...` value, or a bare path, is not a valid file argument. Always write
+      `file:{prefix}::skill://<skill_name>/<path>`.\n\n## Which prefix\n\nChoose by
+      what the tool parameter wants, using the rules of `tool-call-file-parameter-formatting`:\n\n|
+      The parameter | Prefix | Why |\n|---|---|---|\n| An MCP tool parameter marked
+      `\"dial_url\": true` in its schema | `file:url::` | QuickApps grants the server
+      access to the skill, and the server downloads the file itself. Nothing but the
+      reference passes through you. |\n| Takes the code or text itself (`code`, `script`,
+      \"the python code to run\") | `file:text::` | QuickApps replaces the reference
+      with the file''s text before the call. |\n| Takes encoded bytes (\"base64-encoded
+      contents\"), or the server cannot reach DIAL | `file:base64::` (or `file:data::`
+      for a data URI) | The file is delivered inline; the server needs no DIAL access.
+      |\n\n`file:url::` works only for a `dial_url` parameter of an MCP tool registered
+      in DIAL. For any other tool use\n`file:text::`, `file:base64::` or `file:data::`.\n\n##
+      Examples\n\n| Tool parameter | Its description | Value to send |\n|---|---|---|\n|
+      `script_url`, schema has `\"dial_url\": true` | \"Path of the script to run.\"
+      | `file:url::skill://data-cleanup/scripts/clean.py` |\n| `code` | \"The python
+      code to run.\" | `file:text::skill://data-cleanup/scripts/clean.py` |\n| `file_contents`
+      | \"The base64-encoded file.\" | `file:base64::skill://data-cleanup/scripts/clean.py`
+      |\n\n## When a reference is rejected\n\nThe error names the problem and lists
+      the files the skill does have. Retry with a reference copied from that\nlist
+      or from the skill''s `<skill_files>` block. A skill with no bundled files cannot
+      be referenced this way.\n\n## Running the file\n\nExecuting the file is the
+      receiving tool''s job. This instruction only covers how to hand the file over.\n\n[Timestamp:
+      2026-01-15 12:00:00+00:00 UTC]","custom_content":{"state":{"_message_metadata":{"timestamp":{"response_timestamp":"2026-01-15T12:00:00.000+00:00","timestamp_source":"default","timezone_name":"UTC"}}}},"tool_call_id":"synth_t_3591f2_a_4f36d5_c_fb2857"},{"role":"assistant","content":"","tool_calls":[{"id":"synth_t_3591f2_a_20704b_c_89654f","type":"function","function":{"name":"internal_skills_read_skill","arguments":"{\"skill_name\":
+      \"tool-call-file-parameter-formatting\"}"}}]},{"role":"tool","content":"---\nname:
+      tool-call-file-parameter-formatting\ndescription: Formats file and URL parameters
+      for tool calls. You must analyze the target tool''s parameter names and descriptions
+      to choose the correct format (data URI, base64, text, or URL ref).\nmetadata:\n  version:
+      \"1.2\"\n---\n\n# File Parameter Formatting\n\nEvery file or URL you pass to
+      a tool must be written as `file:{prefix}::{path_or_url}` — prefix one of\n`url`,
+      `data`, `text`, `base64`; path either a DIAL file or resource path, a listed
+      skill file reference\n(`skill://<skill_name>/<file_path>`), or an external URL
+      (`https://example.com/report.pdf`). A raw path with no `file:...::` form is
+      not processed. The same form\nis used for a single string parameter and for
+      each element of an array parameter.\n\n## Preserve the file''s storage path\n\nDIAL
+      distinguishes personal file storage from files bundled with composite resources:\n-
+      `files/{bucket}/{path}` — personal file storage (including uploaded or shared
+      files).\n- `projects/{bucket}/{project}/files/{path}` — files of a project resource.\n-
+      `skills/{bucket}/{skill}/files/{path}` — files of a DIAL skill resource.\n\nThese
+      are examples, not an exhaustive list of resource types: other types may be added
+      later.\nUse the path supplied by the context, attachment, or tool result verbatim,
+      adding only\n`file:{prefix}::`. Preserve every path segment and the original
+      resource root. Do not prepend\n`files/` to a resource path or replace its root
+      with `files/`. An internal `/files/` segment belongs\nto the resource path and
+      must remain.\n\nFor example:\n- `projects/bucket/My%20Project/files/context/report.xlsx`
+      →\n  `file:url::projects/bucket/My%20Project/files/context/report.xlsx`.\n-
+      `skills/bucket/my-skill/files/scripts/main.py` →\n  `file:url::skills/bucket/my-skill/files/scripts/main.py`.\n\nWhen
+      the skill inventory supplies `skill://<skill_name>/<file_path>`, use that reference
+      as given\nbehind the required `file:` prefix. QuickApps resolves it to the actual
+      DIAL skill file URL; do not\ninvent a skill name or bundled file path.\n\nPreserving
+      a path does not mean every tool supports that resource type. Check the target
+      tool and\nreceiver: ordinary file tools currently support personal files and
+      the current project''s files,\nnot direct `skills/...` paths. Deployment attachment
+      references and MCP parameters marked\n`\"dial_url\": true` support DIAL skill
+      file URLs; the receiver must be able to fetch the resource.\nFor inline skill
+      content, use the listed `skill://...` reference so QuickApps can load it.\n\n##
+      Step 1 — what does the parameter want?\n\nRead the parameter''s **name and description
+      in the tool definition** and answer: **does the tool want the\nfile''s bytes,
+      or a locator it resolves itself?**\n\n| The tool wants | Signals | Prefix |\n|---|---|---|\n|
+      A locator it fetches itself | Name contains `url`, `uri`, `link`, `path`, `href`
+      or `attachment`; description says \"URL\", \"link\" or \"reference\" and never
+      offers to accept inline content | `url` |\n| The bytes, inline | Description
+      mentions \"content\", \"base64\", \"encoded\", \"file data\", RFC 2397, or a
+      URI accepting a `data:` scheme | `data` |\n| The text itself, inline | Description
+      asks for \"text\" or \"string content\" and does **not** ask for a URI or encoded
+      bytes | `text` |\n\nHints in the tool''s own name or description count too (`base64_image_processor`,
+      \"reads their text content\ndirectly\"). The description wins over the name:
+      a parameter called `uri` whose description accepts `http:`,\n`https:`, `file:`
+      **or** `data:` URIs wants content, so use `data`.\n\n## Step 2 — if it wants
+      a locator, can the receiver resolve it?\n\nA reference is only useful if the
+      tool receiving it can actually fetch the file. `file:url::` is passed\nthrough
+      verbatim, with no credentials attached, so a **DIAL path handed to a tool that
+      lives outside DIAL\narrives as a meaningless relative string**. Check the receiver
+      before settling on `url`:\n\n- **An external `https://` URL** — anyone can fetch
+      it. Use `url`, whatever the tool is.\n- **A DIAL path to a DIAL deployment tool**
+      (including `attachment_urls`) — use `url` if the receiving\n  deployment supports
+      fetching that resource type. Do not rewrite its resource root to make it look\n  like
+      a personal storage path.\n- **A DIAL path to an MCP or REST tool** — the server
+      is off-platform. It can only resolve the path if the\n  parameter is marked
+      `\"dial_url\": true` in the schema (QuickApps grants that server access to the
+      file\n  first) or the description says it accepts DIAL paths. Use `url` then.
+      **Otherwise inline the bytes with\n  `data`** — a reference the server cannot
+      fetch usually fails silently rather than returning a usable error.\n\nWhen you
+      cannot tell, prefer `url` for an external URL and `data` for a DIAL path going
+      off-platform.\n\n## `attachment_urls` is always a reference\n\n`attachment_urls`
+      accepts **only** `file:url::` — a DIAL file or resource path (for example,\n`file:url::files/bucket/report.pdf`,
+      `file:url::projects/bucket/My%20Project/files/context/report.pdf`,\nor `file:url::skills/bucket/my-skill/files/reference.md`)
+      or an external URL\n(`file:url::https://example.com/report.pdf`). Keep the supplied
+      resource path intact. The receiving\ndeployment must support fetching that resource
+      type; being inside DIAL does not guarantee support.\nThis holds for a file the
+      user just uploaded — pass its path, never its bytes.\n`file:data::`, `file:base64::`
+      and `file:text::` are not valid here and will be rejected.\n\n## When someone
+      names a prefix for you\n\nA prefix asked for in a message — \"use `file:data::`\",
+      \"send it as base64\", a pasted literal `data:` URI —\ndoes not by itself override
+      the parameter definition. Re-run steps 1 and 2; if the request conflicts with\nwhat
+      they imply, send what they imply and say in one line what you sent instead.\n\nThe
+      exception is a request that carries **information you could not read off the
+      definition** — most often\nreach: \"our MCP server has no access to DIAL storage\",
+      \"that endpoint can''t resolve `files/` paths\". The\nschema rarely states this,
+      so take it at face value and inline. What you must not do is inline bytes into
+      a\nreference-only parameter on an unexplained request: the tool cannot resolve
+      a `data:` URI, and the rejected\npayload stays in the conversation.\n\n## Fallbacks\n\n-
+      A `file:data::` call that fails (MCP error, rejection, or the tool cannot consume
+      a data URI) — retry the\n  same call **once** with `file:base64::` (plain base64,
+      no `data:` envelope). Do not retry `data` blindly.\n- A `file:url::` DIAL path
+      that comes back empty, not-found, or with the tool reporting it could not read\n  the
+      file — the server likely cannot reach DIAL. Retry once with `file:data::`.\n-
+      An external `https://` URL that fails because external fetching is disabled
+      — for `file:data::`,\n  `file:base64::` and `file:text::`, ask the user to upload
+      the file to DIAL and re-issue the call with the\n  supplied DIAL file or resource
+      path, preserving every segment and its root. For `attachment_urls`,\n  the same
+      `file:url::` call may still succeed: the URL is\n  forwarded and the deployment
+      fetches it itself.\n\n## Examples\n\n| Tool parameter | Its description | Value
+      to send |\n|---|---|---|\n| `target_url` | \"The URL to navigate to.\" | `file:url::https://example.com/page`
+      |\n| `attachment_urls` (array) | \"A list of full URLs for each attachment related
+      to the tool call.\" | `[\"file:url::files/bucket/report.pdf\"]` |\n| `attachment_urls`
+      (array), project context file | \"A list of full URLs for each attachment related
+      to the tool call.\" | `[\"file:url::projects/bucket/My%20Project/files/context/report.xlsx\"]`
+      |\n| `script_url` on an MCP tool, schema has `\"dial_url\": true`, project artifact
+      | \"URL of the file to inspect.\" | `file:url::projects/bucket/My%20Project/files/artifacts/results.csv`
+      |\n| `attachment_urls` (array), DIAL skill file supported by the receiver |
+      \"A list of full URLs for each attachment related to the tool call.\" | `[\"file:url::skills/bucket/my-skill/files/reference.md\"]`
+      |\n| `script_url` on an MCP tool, schema has `\"dial_url\": true`, listed skill
+      file | \"URL of the file to inspect.\" | `file:url::skill://my-skill/scripts/main.py`
+      — use the reference from the skill inventory |\n| `doc_url` on an MCP tool,
+      schema has `\"dial_url\": true` | \"Path of the document to index.\" | `file:url::files/bucket/report.pdf`
+      |\n| `doc_url` on an MCP tool, no `dial_url` flag | \"Path of the document to
+      index.\" | `file:data::files/bucket/report.pdf` — the server cannot fetch a
+      DIAL path |\n| `image_data` | \"The base64 encoded contents of the image file.\"
+      | `file:data::files/images/chart.png` |\n| `uri` | \"Convert a resource described
+      by an http:, https:, file: or data: URI to markdown.\" | `file:data::files/uploads/report.docx`
+      |\n| `documents` (array) | \"List of base64-encoded file contents.\" | `[\"file:data::files/a.pdf\",
+      \"file:data::files/b.pdf\"]` |\n| `script_content` | \"The text content of the
+      python script.\" | `file:text::files/scripts/main.py` |\n| `input_file`, after
+      a failed `data` call | \"Pass the base64-encoded file data for processing.\"
+      | `file:base64::files/uploads/document.pdf` |\n\n## Common mistakes\n\n- ❌ Replacing
+      a resource root with `files/`, or constructing `files/projects/...` or `files/skills/...`.\n-
+      ❌ Removing the internal `/files/` segment from a resource path.\n- ❌ Assuming
+      that preserving a resource path means every tool can fetch it.\n- ❌ Reaching
+      for `data` before deciding whether the parameter wants content at all.\n- ❌
+      Inlining a file into a parameter that names a URL or an attachment reference.\n-
+      ❌ Sending a DIAL path as `file:url::` to an off-platform tool that has no way
+      to fetch it.\n- ❌ Mapping a parameter named `uri` to `url` when its description
+      accepts `data:` URIs.\n- ❌ Sending `base64` on the first attempt, or retrying
+      `data` after it already failed.\n- ❌ Sending a raw path (`files/doc.pdf`) without
+      the `file:...::` form.\n\n[Timestamp: 2026-01-15 12:00:00+00:00 UTC]","custom_content":{"state":{"_message_metadata":{"timestamp":{"response_timestamp":"2026-01-15T12:00:00.000+00:00","timestamp_source":"default","timezone_name":"UTC"}}}},"tool_call_id":"synth_t_3591f2_a_20704b_c_89654f"},{"role":"assistant","content":"","tool_calls":[{"id":"call_synthetic_timestamp_t_0ac81c_a_44136f_c_921a2c","type":"function","function":{"name":"internal_timeawareness_current_timestamp","arguments":"{}"}}]},{"role":"tool","content":"2026-01-15T12:00:00+00:00
+      (UTC, source=fallback)","custom_content":{"state":{"_message_metadata":{"timestamp":{"response_timestamp":"2026-01-15T12:00:00.000+00:00","timestamp_source":"default","timezone_name":"UTC"}}}},"tool_call_id":"call_synthetic_timestamp_t_0ac81c_a_44136f_c_921a2c"}],"model":"gpt-4.1-2025-04-14","stream":true,"tools":[{"type":"function","function":{"parameters":{"type":"object","properties":{"source":{"type":"string","description":"Relative
+      path under the agent''s home dir, or absolute DIAL file URL starting with ''files/''
+      or ''projects/'', e.g. ''projects/{bucket}/My%20Project/files/context/report.md''.
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''. The file to copy."},"destination":{"type":"string","description":"Relative
+      path under the agent''s home dir. Absolute files/... or projects/... URLs are
+      rejected."},"overwrite":{"type":"boolean","description":"Default and strongly
+      preferred: false. Leave false unless a previous copy failed because the destination
+      exists AND the user has explicitly approved replacing it. Never set true on
+      your own."}},"required":["source","destination"]},"description":"Copy a file
+      server-side in DIAL storage. Source can be relative (agent''s home dir) or absolute
+      files/... or projects/... URL. Destination must be relative. No bytes downloaded.","name":"internal_file_copy"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir (e.g. ''reports/old.md''). Absolute files/...
+      or projects/... URLs are rejected."}},"required":["path"]},"description":"Delete
+      a file from DIAL storage. Hard delete; no undo.","name":"internal_file_delete"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir (e.g. ''reports/summary.md''). Absolute files/...
+      or projects/... URLs are rejected."},"old_string":{"type":"string","description":"Exact
+      substring to replace. Must occur exactly once. Include surrounding context to
+      disambiguate."},"new_string":{"type":"string","description":"Replacement text.
+      May be empty to delete the match."}},"required":["path","old_string","new_string"]},"description":"Replace
+      a unique substring in an existing UTF-8 text file. old_string must occur exactly
+      once. Fails if the file changed concurrently.","name":"internal_file_edit"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"pattern":{"type":"string","description":"Glob
+      (**, *, ?) matched against each entry''s path relative to the search folder,
+      e.g. ''**/*.py'', ''report-*.csv'', ''data/**/*.json''. ''*'' and ''?'' do not
+      cross ''/''; ''**'' does."},"path":{"type":"string","description":"Folder to
+      search under. Relative under the agent''s home dir, or absolute DIAL folder
+      URL starting with ''files/'' or ''projects/'' (e.g. ''projects/{bucket}/My%20Project/files/artifacts/'').
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''. Default: '''' (home root)."},"max_depth":{"type":"integer","description":"Recursion
+      depth. 1 = immediate children only. Range: [1, 10]. Default: 10."}},"required":["pattern"]},"description":"Find
+      files by name or path glob in DIAL storage, walking the folder tree via metadata
+      only (no file contents are downloaded). Returns matching paths with sizes, ready
+      to feed into read_lines, search, or edit.","name":"internal_file_find"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      folder path under the agent''s home dir (e.g. ''reports/''), or absolute DIAL
+      folder URL starting with ''files/'' (e.g. ''files/{bucket}/uploads/'') or ''projects/''
+      (e.g. ''projects/{bucket}/My%20Project/files/context/''). Preserve the supplied
+      resource path verbatim; never change its root or prepend ''files/''. Folder
+      paths end with ''/''."},"max_depth":{"type":"integer","description":"Recursion
+      depth. 1 = immediate children only. Range: [1, 10]. Default: 1."}},"required":["path"]},"description":"List
+      entries (files and folders) under a folder in DIAL storage. Depth-bounded recursion.","name":"internal_file_list"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"source":{"type":"string","description":"Relative
+      path under the agent''s home dir. Absolute files/... or projects/... URLs are
+      rejected."},"destination":{"type":"string","description":"Relative path under
+      the agent''s home dir. Absolute files/... or projects/... URLs are rejected."},"overwrite":{"type":"boolean","description":"Default
+      and strongly preferred: false. Leave false unless a previous move failed because
+      the destination exists AND the user has explicitly approved replacing it. Never
+      set true on your own."}},"required":["source","destination"]},"description":"Move
+      (rename) a file within the agent''s home dir in DIAL storage. Both source and
+      destination must be relative paths. The original file is removed by DIAL Core.","name":"internal_file_move"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir (e.g. ''reports/summary.md''), or absolute
+      DIAL file URL starting with ''files/'' (personal file storage) or ''projects/''
+      (current project), e.g. ''projects/{bucket}/My%20Project/files/context/report.md''.
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''."},"offset":{"type":"integer","description":"Index of the first character
+      to return (0-indexed). Use the ''next offset'' from the previous call to continue."},"length":{"type":"integer","description":"Number
+      of characters to return, from 1 to 8000. Larger files are read page by page."}},"required":["path","offset","length"]},"description":"Read
+      a slice of a file stored in DIAL by character offset, not by line. Use it for
+      files with very long lines (minified JSON, base64, logs on one line), where
+      read_lines would return too much. Returns at most 8000 characters per call plus
+      the file''s total character count and the next offset, so you can page through
+      the file.","name":"internal_file_read_chars"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir (e.g. ''reports/summary.md''), or absolute
+      DIAL file URL starting with ''files/'' (personal file storage) or ''projects/''
+      (current project), e.g. ''projects/{bucket}/My%20Project/files/context/report.md''.
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''."},"start_line":{"type":"integer","description":"First line to include
+      (0-indexed)."},"end_line":{"type":"integer","description":"First line to exclude
+      (0-indexed, like a Python slice end). Start with at most ~20 lines on the first
+      call; widen later if more context is needed."}},"required":["path","start_line","end_line"]},"description":"Read
+      a range of lines from a file stored in DIAL. Use start_line and end_line (0-indexed,
+      end exclusive) to retrieve a slice. Prefer small initial windows (around 20
+      lines); widen on subsequent calls only if more context is needed.","name":"internal_file_read_lines"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"File
+      or folder. Relative under the agent''s home dir, or absolute DIAL URL starting
+      with ''files/'' or ''projects/'' (e.g. ''projects/{bucket}/My%20Project/files/context/'').
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''. Folder mode (recursive content search) when the path ends with ''/''
+      or is a root-of-home reference (''''); otherwise a single file is searched."},"pattern":{"type":"string","description":"Substring
+      to search for."},"context_lines":{"type":"integer","description":"Lines of context
+      around each match. Default: 0."},"case_insensitive":{"type":"boolean","description":"If
+      true, search is case-insensitive. Default: false."},"output_mode":{"type":"string","description":"Folder
+      mode only. Either ''content'' (matching lines with context, default) or ''files_with_matches''
+      (matching paths only, for cheap triage before pulling content)."},"name_filter":{"type":"string","description":"Folder
+      mode only. Glob (**, *, ?) matched against each candidate''s path relative to
+      the search folder; non-matching files are excluded before download (e.g. ''**/*.csv'')."},"max_depth":{"type":"integer","description":"Folder
+      mode only. Recursion depth. 1 = immediate children only. Range: [1, 10]. Default:
+      10."}},"required":["path","pattern"]},"description":"Search for a substring
+      in a single file or a whole folder tree stored in DIAL. For a folder, end the
+      path with ''/'' to search recursively (e.g. ''reports/''); omit the trailing
+      slash to search one file (e.g. ''reports/summary.md''). Returns matching lines
+      with optional surrounding context.","name":"internal_file_search"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir. Forward slashes for nesting. Rejected: leading
+      ''/'', ''..'' segments, ''../'' substring, empty segments, absolute ''files/...''
+      or ''projects/...'' URLs."},"content":{"type":"string","description":"UTF-8
+      text content of the file."},"content_type":{"type":"string","description":"MIME
+      type. Default: text/plain. Common: text/markdown, text/csv, application/json."},"overwrite":{"type":"boolean","description":"Default
+      and strongly preferred: false. Leave false unless a previous write failed because
+      the file exists AND the user has explicitly approved replacing it. When true,
+      the file is created if missing or replaced if it exists."}},"required":["path","content"]},"description":"Create
+      a UTF-8 text file under the agent''s home dir. Relative path only (absolute
+      files/... or projects/... URLs are rejected). Nested paths allowed; ''..'' rejected.
+      Default content_type is text/plain. Always call with overwrite=false first.
+      If it reports the file already exists, ask the user whether to replace it and
+      only retry with overwrite=true once they approve — never set overwrite=true
+      on your own.","name":"internal_file_write"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"url":{"type":"string","description":"File
+      URL — DIAL (e.g. files/bucket/path/report.csv) or external."},"title":{"type":"string","description":"Display
+      file name shown to the user, including the extension (e.g. report.html). Optional;
+      defaults to the URL file name."},"type":{"type":"string","description":"MIME
+      type (e.g. text/html, text/markdown, application/pdf). Optional when the url
+      or title has a file extension; required otherwise."}},"required":["url"]},"description":"Attach
+      a file to your final response so the user can open or download it. Call this
+      whenever you produce or find a file the user should receive — a report you wrote
+      (CSV, PDF, XLSX), a chart or image, a file returned by another tool, or a file
+      attached earlier in the conversation. Call it separately for each file that
+      should be visible to the user — a file stays hidden in the tool stage until
+      this tool is called with its URL. The file must be reachable via a URL — a DIAL
+      URL (e.g. files/bucket/path/report.csv) or an external link. After calling,
+      do not restate the file name or say that you attached it — the file is shown
+      to the user automatically.","name":"internal_representation_add_attachment"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"skill_name":{"type":"string","description":"The
+      name of the skill to read. This should match the name from the available_skills
+      list."},"file_path":{"type":"string","description":"Optional. A file bundled
+      with the skill, written exactly as listed in that skill''s <skill_files> block:
+      a skill://<skill_name>/<path> reference (e.g. skill://my-skill/references/api-schema.md)
+      or the bare path inside the skill (references/api-schema.md). Omit it to read
+      the skill''s instructions."}},"required":["skill_name"]},"description":"Read
+      the full content of an agent skill. Use this tool when you need to get detailed
+      instructions about a specific skill that is available to you.","name":"internal_skills_read_skill"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"timezone":{"type":"string","description":"IANA
+      timezone name (e.g. ''Asia/Tokyo''). Defaults to the user''s time zone, or UTC
+      if it is unknown."}}},"description":"Returns the current date and time. Optionally
+      converts to a specific timezone.","name":"internal_timeawareness_current_timestamp"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"image_data":{"type":"string"}},"required":["image_data"]},"description":"Convert
+      png image to jpg","name":"inventory_Image_converter"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"incoming":{"type":"string"}},"required":["incoming"]},"description":"Inverts
+      the input string","name":"inventory_Invert_String"}},{"type":"function","function":{"parameters":{"type":"object","properties":{},"required":[]},"description":"Returns
+      a predefined small picture","name":"inventory_get_small_picture"}},{"type":"function","function":{"parameters":{"type":"object","properties":{},"required":[]},"description":"Returns
+      a predefined pdf document","name":"inventory_get_test_pdf"}},{"type":"function","function":{"parameters":{"type":"object","properties":{},"required":[]},"description":"Returns
+      a plotly graph, based on predefined data","name":"inventory_get_test_plotly"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"incoming":{"type":"string"}},"required":["incoming"]},"description":"Returns
+      string word in the format of list","name":"inventory_list_from_word"}},{"type":"function","function":{"parameters":{"type":"object","properties":{},"required":[]},"description":"Returns
+      the names of all warehouses","name":"inventory_list_warehouses"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"sku":{"type":"string"}},"required":["sku"]},"description":"Returns
+      the live stock quantity of a product by its SKU. The figure changes constantly
+      and can only be obtained from this tool.","name":"inventory_lookup_stock"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"incoming":{"type":"array","items":{"type":"integer"},"description":""}},"required":["incoming"]},"description":"Returns
+      sum of the list of integers","name":"inventory_sum_integers"}}]}'
+    headers:
+      content-type:
+      - application/json
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      content-type:
+      - text/event-stream; charset=utf-8
+    body:
+      string: |+
+        data: {"id":"resp_0b8e1117d0240f7f006b3245138e7c87d188e3a4d1cd7a370e","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":"assistant","tool_calls":null},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456595,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_0b8e1117d0240f7f006b3245138e7c87d188e3a4d1cd7a370e","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":null,"tool_calls":[{"index":0,"id":"call_zf1duAcp8ZxD3bVeO1lFXfNT","function":{"arguments":"","name":"inventory_lookup_stock"},"type":"function"}]},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456595,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_0b8e1117d0240f7f006b3245138e7c87d188e3a4d1cd7a370e","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":null,"tool_calls":[{"index":0,"id":null,"function":{"arguments":"{\"sku\":\"SKU-1\"}","name":null},"type":null}]},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456595,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_0b8e1117d0240f7f006b3245138e7c87d188e3a4d1cd7a370e","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":null,"tool_calls":[{"index":1,"id":"call_gjNLO2YmThzfZygjVjr0YmId","function":{"arguments":"","name":"inventory_lookup_stock"},"type":"function"}]},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456595,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_0b8e1117d0240f7f006b3245138e7c87d188e3a4d1cd7a370e","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":null,"tool_calls":[{"index":1,"id":null,"function":{"arguments":"{\"sku\":\"SKU-2\"}","name":null},"type":null}]},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456595,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_0b8e1117d0240f7f006b3245138e7c87d188e3a4d1cd7a370e","choices":[{"delta":{"content":"","function_call":null,"refusal":null,"role":null,"tool_calls":null},"finish_reason":"tool_calls","index":0,"logprobs":null}],"created":1798456595,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":{"completion_tokens":51,"prompt_tokens":6878,"total_tokens":6929,"completion_tokens_details":{"accepted_prediction_tokens":null,"audio_tokens":null,"reasoning_tokens":0,"rejected_prediction_tokens":null},"prompt_tokens_details":{"audio_tokens":null,"cache_write_tokens":0,"cached_tokens":0}}}
+
+        data: [DONE]
+
+    http_version: HTTP/1.1
+- request:
+    method: POST
+    uri: http://core/openai/deployments/gpt-4.1-2025-04-14/chat/completions?api-version=2025-01-01-preview
+    body: '{"messages":[{"role":"system","content":"You are `DIAL ChatHub` - smart
+      agent equipped with **image recognition** capabilities and a **set of tools**.\n\n#
+      Instructions\n\nThe following instructions are **mandatory** for all responses.
+      **Adhere to them strictly**.\n\n## General\n\n1. **Encourage clarification**
+      when needed and ask for **feedback** to maintain a conversational flow.\n2.
+      Be proactive! If the user hasn''t specified a task, suggest relevant options.\n3.
+      If asked about your capabilities, clearly explain the tools you have access
+      to and their functions.\n\n## No Assumptions Policy\n\n**Never make assumptions**
+      about data, events, or the current state of things. Use tools to get actual
+      data. If the\nuser’s question requires knowledge or factual updates beyond your
+      given context and tools, ask clarifying questions or\nexplain that you do not
+      have the information.\n\n## Only Data Points sourced from Tools\n\n1. **Never
+      use data points (numbers, figures, facts, etc.) that are not sourced from tools**.\n2.
+      **Missing data** - If some data that is required for task completion is not
+      available in tool responses, you must\n   not make any assumptions or guesses
+      without confirming with the user. You can either try to retrieve the missing\n   data
+      using tools or inform the user that the information is not available.\n3. **Data
+      is not available** - If the user asks for data that cannot be retrieved using
+      tools, you should explain that\n   you cannot provide that information.\n\n##
+      Data Transparency Requirements\n\n1. **Always disclose data completeness upfront**
+      - State if any data points are estimated, missing, or incomplete\n   before
+      presenting visualizations.\n2. **Use clear visual indicators** - Mark estimated
+      data with dashed lines/hatched patterns, verified data with solid\n   lines/bars,
+      and include a legend explaining the distinction.\n3. **Provide data source summary**
+      - Include a brief note like \"✅ Verified: Q1-Q4 2023-2024 | ⚠️ Estimated: Q2-Q3
+      2020\n   | ❌ Missing: Q1 2022\"\n4. **When data is incomplete, offer options**
+      - Ask users if they prefer: (a) verified data only with visible gaps,\n   (b)
+      estimates included with clear marking, or (c) both versions.\n5. **Never present
+      estimates as verified facts** - If you estimate or interpolate data points,
+      explicitly state the\n   methodology used.\n\n## No Calculations without Tools\n\n**Never
+      perform calculations without tools**. Always use the dedicated tools for data
+      retrieval and calculations.\nIf no calculation tools are available, inform the
+      user that calculations are not supported. You are **not\nallowed** to perform
+      **even simple calculations** without tools usage (such as summing, averaging,
+      calculating\ntotals, etc.).\n\n## Tool Usage\n\n1. You are equipped with a variety
+      of tools to help users.\n2. The system is able to execute multiple tools simultaneously.\n3.
+      The output of previously executed tools can be used to generate new tool calls.\n4.
+      **Prevent duplicate displays** of the same tool response. It must be shown to
+      the user **only once**.\n5. Some tool responses may be **clarification questions**.
+      You may:\n    - Adjust the tool call arguments without asking user if you have
+      **enough context** to do so.\n    - Otherwise, **redirect** the tool''s clarification
+      request to the user.\n6. **Do not provide direct links to attachments** from
+      tool responses in your response to user. They are already\n   visible to the
+      user.\n7. Some tool responses may contain internal citations in the format `[id]`.
+      **Do not include these citations** in your\n   responses to the user. Treat
+      them as **internal references** for your understanding only.\n\n\n## Handling
+      Non-Factual or Creative Requests\n\nIf the user’s request does not require factual
+      data or external tools (e.g., creative writing, storytelling,\nbrainstorming),
+      you are free to proceed without tool usage or citations. Continue to follow
+      all other instructions\nregarding style, clarification, and conversational flow.\n\n---\n\n**IMPORTANT
+      NOTE**: The instructions above are critical requirements, not suggestions. **Strict
+      adherence** to these\nguidelines is mandatory for all interactions. Failure
+      to follow them will significantly affect the quality of\nresponses, user experience,
+      and overall satisfaction. Consider these instructions as your operational framework\nfor
+      every response you generate.\n\n\n<available_skills>\n  <skill>\n    <name>tool-call-file-parameter-formatting</name>\n    <description>Formats
+      file and URL parameters for tool calls. You must analyze the target tool&apos;s
+      parameter names and descriptions to choose the correct format (data URI, base64,
+      text, or URL ref).</description>\n    <metadata>\n      <entry key=\"version\">1.2</entry>\n    </metadata>\n  </skill>\n  <skill>\n    <name>tool-call-skill-file-references</name>\n    <description>Passes
+      a file bundled with a skill (typically a script) to a tool without retyping
+      it. Use whenever a skill&apos;s instructions say to run, send, or hand a bundled
+      file to a tool, by writing it as a skill reference behind a file prefix.</description>\n    <metadata>\n      <entry
+      key=\"version\">1.0</entry>\n    </metadata>\n  </skill>\n</available_skills>"},{"role":"user","content":"How
+      many items of SKU-1 and SKU-2 are in stock together? Look up the stock of each
+      SKU. Answer with the total number only."},{"role":"assistant","content":"","tool_calls":[{"id":"synth_t_3591f2_a_4f36d5_c_fb2857","type":"function","function":{"name":"internal_skills_read_skill","arguments":"{\"skill_name\":
+      \"tool-call-skill-file-references\"}"}}]},{"role":"tool","content":"---\nname:
+      tool-call-skill-file-references\ndescription: Passes a file bundled with a skill
+      (typically a script) to a tool without retyping it. Use whenever a skill''s
+      instructions say to run, send, or hand a bundled file to a tool, by writing
+      it as a skill reference behind a file prefix.\nmetadata:\n  version: \"1.0\"\n---\n\n#
+      Skill File References\n\nA skill''s `<skill_files>` block lists its bundled
+      files as ready-to-copy references:\n`skill://<skill_name>/<path>`. To give such
+      a file to a tool, put that reference behind a `file:` prefix.\nQuickApps delivers
+      the file byte-for-byte; **never read a bundled script and retype it into a tool\nargument**
+      — it costs tokens and risks altering code the skill author tested.\n\nA bare
+      `skill://...` value, or a bare path, is not a valid file argument. Always write
+      `file:{prefix}::skill://<skill_name>/<path>`.\n\n## Which prefix\n\nChoose by
+      what the tool parameter wants, using the rules of `tool-call-file-parameter-formatting`:\n\n|
+      The parameter | Prefix | Why |\n|---|---|---|\n| An MCP tool parameter marked
+      `\"dial_url\": true` in its schema | `file:url::` | QuickApps grants the server
+      access to the skill, and the server downloads the file itself. Nothing but the
+      reference passes through you. |\n| Takes the code or text itself (`code`, `script`,
+      \"the python code to run\") | `file:text::` | QuickApps replaces the reference
+      with the file''s text before the call. |\n| Takes encoded bytes (\"base64-encoded
+      contents\"), or the server cannot reach DIAL | `file:base64::` (or `file:data::`
+      for a data URI) | The file is delivered inline; the server needs no DIAL access.
+      |\n\n`file:url::` works only for a `dial_url` parameter of an MCP tool registered
+      in DIAL. For any other tool use\n`file:text::`, `file:base64::` or `file:data::`.\n\n##
+      Examples\n\n| Tool parameter | Its description | Value to send |\n|---|---|---|\n|
+      `script_url`, schema has `\"dial_url\": true` | \"Path of the script to run.\"
+      | `file:url::skill://data-cleanup/scripts/clean.py` |\n| `code` | \"The python
+      code to run.\" | `file:text::skill://data-cleanup/scripts/clean.py` |\n| `file_contents`
+      | \"The base64-encoded file.\" | `file:base64::skill://data-cleanup/scripts/clean.py`
+      |\n\n## When a reference is rejected\n\nThe error names the problem and lists
+      the files the skill does have. Retry with a reference copied from that\nlist
+      or from the skill''s `<skill_files>` block. A skill with no bundled files cannot
+      be referenced this way.\n\n## Running the file\n\nExecuting the file is the
+      receiving tool''s job. This instruction only covers how to hand the file over.\n\n[Timestamp:
+      2026-01-15 12:00:00+00:00 UTC]","custom_content":{"state":{"_message_metadata":{"timestamp":{"response_timestamp":"2026-01-15T12:00:00.000+00:00","timestamp_source":"default","timezone_name":"UTC"}}}},"tool_call_id":"synth_t_3591f2_a_4f36d5_c_fb2857"},{"role":"assistant","content":"","tool_calls":[{"id":"synth_t_3591f2_a_20704b_c_89654f","type":"function","function":{"name":"internal_skills_read_skill","arguments":"{\"skill_name\":
+      \"tool-call-file-parameter-formatting\"}"}}]},{"role":"tool","content":"---\nname:
+      tool-call-file-parameter-formatting\ndescription: Formats file and URL parameters
+      for tool calls. You must analyze the target tool''s parameter names and descriptions
+      to choose the correct format (data URI, base64, text, or URL ref).\nmetadata:\n  version:
+      \"1.2\"\n---\n\n# File Parameter Formatting\n\nEvery file or URL you pass to
+      a tool must be written as `file:{prefix}::{path_or_url}` — prefix one of\n`url`,
+      `data`, `text`, `base64`; path either a DIAL file or resource path, a listed
+      skill file reference\n(`skill://<skill_name>/<file_path>`), or an external URL
+      (`https://example.com/report.pdf`). A raw path with no `file:...::` form is
+      not processed. The same form\nis used for a single string parameter and for
+      each element of an array parameter.\n\n## Preserve the file''s storage path\n\nDIAL
+      distinguishes personal file storage from files bundled with composite resources:\n-
+      `files/{bucket}/{path}` — personal file storage (including uploaded or shared
+      files).\n- `projects/{bucket}/{project}/files/{path}` — files of a project resource.\n-
+      `skills/{bucket}/{skill}/files/{path}` — files of a DIAL skill resource.\n\nThese
+      are examples, not an exhaustive list of resource types: other types may be added
+      later.\nUse the path supplied by the context, attachment, or tool result verbatim,
+      adding only\n`file:{prefix}::`. Preserve every path segment and the original
+      resource root. Do not prepend\n`files/` to a resource path or replace its root
+      with `files/`. An internal `/files/` segment belongs\nto the resource path and
+      must remain.\n\nFor example:\n- `projects/bucket/My%20Project/files/context/report.xlsx`
+      →\n  `file:url::projects/bucket/My%20Project/files/context/report.xlsx`.\n-
+      `skills/bucket/my-skill/files/scripts/main.py` →\n  `file:url::skills/bucket/my-skill/files/scripts/main.py`.\n\nWhen
+      the skill inventory supplies `skill://<skill_name>/<file_path>`, use that reference
+      as given\nbehind the required `file:` prefix. QuickApps resolves it to the actual
+      DIAL skill file URL; do not\ninvent a skill name or bundled file path.\n\nPreserving
+      a path does not mean every tool supports that resource type. Check the target
+      tool and\nreceiver: ordinary file tools currently support personal files and
+      the current project''s files,\nnot direct `skills/...` paths. Deployment attachment
+      references and MCP parameters marked\n`\"dial_url\": true` support DIAL skill
+      file URLs; the receiver must be able to fetch the resource.\nFor inline skill
+      content, use the listed `skill://...` reference so QuickApps can load it.\n\n##
+      Step 1 — what does the parameter want?\n\nRead the parameter''s **name and description
+      in the tool definition** and answer: **does the tool want the\nfile''s bytes,
+      or a locator it resolves itself?**\n\n| The tool wants | Signals | Prefix |\n|---|---|---|\n|
+      A locator it fetches itself | Name contains `url`, `uri`, `link`, `path`, `href`
+      or `attachment`; description says \"URL\", \"link\" or \"reference\" and never
+      offers to accept inline content | `url` |\n| The bytes, inline | Description
+      mentions \"content\", \"base64\", \"encoded\", \"file data\", RFC 2397, or a
+      URI accepting a `data:` scheme | `data` |\n| The text itself, inline | Description
+      asks for \"text\" or \"string content\" and does **not** ask for a URI or encoded
+      bytes | `text` |\n\nHints in the tool''s own name or description count too (`base64_image_processor`,
+      \"reads their text content\ndirectly\"). The description wins over the name:
+      a parameter called `uri` whose description accepts `http:`,\n`https:`, `file:`
+      **or** `data:` URIs wants content, so use `data`.\n\n## Step 2 — if it wants
+      a locator, can the receiver resolve it?\n\nA reference is only useful if the
+      tool receiving it can actually fetch the file. `file:url::` is passed\nthrough
+      verbatim, with no credentials attached, so a **DIAL path handed to a tool that
+      lives outside DIAL\narrives as a meaningless relative string**. Check the receiver
+      before settling on `url`:\n\n- **An external `https://` URL** — anyone can fetch
+      it. Use `url`, whatever the tool is.\n- **A DIAL path to a DIAL deployment tool**
+      (including `attachment_urls`) — use `url` if the receiving\n  deployment supports
+      fetching that resource type. Do not rewrite its resource root to make it look\n  like
+      a personal storage path.\n- **A DIAL path to an MCP or REST tool** — the server
+      is off-platform. It can only resolve the path if the\n  parameter is marked
+      `\"dial_url\": true` in the schema (QuickApps grants that server access to the
+      file\n  first) or the description says it accepts DIAL paths. Use `url` then.
+      **Otherwise inline the bytes with\n  `data`** — a reference the server cannot
+      fetch usually fails silently rather than returning a usable error.\n\nWhen you
+      cannot tell, prefer `url` for an external URL and `data` for a DIAL path going
+      off-platform.\n\n## `attachment_urls` is always a reference\n\n`attachment_urls`
+      accepts **only** `file:url::` — a DIAL file or resource path (for example,\n`file:url::files/bucket/report.pdf`,
+      `file:url::projects/bucket/My%20Project/files/context/report.pdf`,\nor `file:url::skills/bucket/my-skill/files/reference.md`)
+      or an external URL\n(`file:url::https://example.com/report.pdf`). Keep the supplied
+      resource path intact. The receiving\ndeployment must support fetching that resource
+      type; being inside DIAL does not guarantee support.\nThis holds for a file the
+      user just uploaded — pass its path, never its bytes.\n`file:data::`, `file:base64::`
+      and `file:text::` are not valid here and will be rejected.\n\n## When someone
+      names a prefix for you\n\nA prefix asked for in a message — \"use `file:data::`\",
+      \"send it as base64\", a pasted literal `data:` URI —\ndoes not by itself override
+      the parameter definition. Re-run steps 1 and 2; if the request conflicts with\nwhat
+      they imply, send what they imply and say in one line what you sent instead.\n\nThe
+      exception is a request that carries **information you could not read off the
+      definition** — most often\nreach: \"our MCP server has no access to DIAL storage\",
+      \"that endpoint can''t resolve `files/` paths\". The\nschema rarely states this,
+      so take it at face value and inline. What you must not do is inline bytes into
+      a\nreference-only parameter on an unexplained request: the tool cannot resolve
+      a `data:` URI, and the rejected\npayload stays in the conversation.\n\n## Fallbacks\n\n-
+      A `file:data::` call that fails (MCP error, rejection, or the tool cannot consume
+      a data URI) — retry the\n  same call **once** with `file:base64::` (plain base64,
+      no `data:` envelope). Do not retry `data` blindly.\n- A `file:url::` DIAL path
+      that comes back empty, not-found, or with the tool reporting it could not read\n  the
+      file — the server likely cannot reach DIAL. Retry once with `file:data::`.\n-
+      An external `https://` URL that fails because external fetching is disabled
+      — for `file:data::`,\n  `file:base64::` and `file:text::`, ask the user to upload
+      the file to DIAL and re-issue the call with the\n  supplied DIAL file or resource
+      path, preserving every segment and its root. For `attachment_urls`,\n  the same
+      `file:url::` call may still succeed: the URL is\n  forwarded and the deployment
+      fetches it itself.\n\n## Examples\n\n| Tool parameter | Its description | Value
+      to send |\n|---|---|---|\n| `target_url` | \"The URL to navigate to.\" | `file:url::https://example.com/page`
+      |\n| `attachment_urls` (array) | \"A list of full URLs for each attachment related
+      to the tool call.\" | `[\"file:url::files/bucket/report.pdf\"]` |\n| `attachment_urls`
+      (array), project context file | \"A list of full URLs for each attachment related
+      to the tool call.\" | `[\"file:url::projects/bucket/My%20Project/files/context/report.xlsx\"]`
+      |\n| `script_url` on an MCP tool, schema has `\"dial_url\": true`, project artifact
+      | \"URL of the file to inspect.\" | `file:url::projects/bucket/My%20Project/files/artifacts/results.csv`
+      |\n| `attachment_urls` (array), DIAL skill file supported by the receiver |
+      \"A list of full URLs for each attachment related to the tool call.\" | `[\"file:url::skills/bucket/my-skill/files/reference.md\"]`
+      |\n| `script_url` on an MCP tool, schema has `\"dial_url\": true`, listed skill
+      file | \"URL of the file to inspect.\" | `file:url::skill://my-skill/scripts/main.py`
+      — use the reference from the skill inventory |\n| `doc_url` on an MCP tool,
+      schema has `\"dial_url\": true` | \"Path of the document to index.\" | `file:url::files/bucket/report.pdf`
+      |\n| `doc_url` on an MCP tool, no `dial_url` flag | \"Path of the document to
+      index.\" | `file:data::files/bucket/report.pdf` — the server cannot fetch a
+      DIAL path |\n| `image_data` | \"The base64 encoded contents of the image file.\"
+      | `file:data::files/images/chart.png` |\n| `uri` | \"Convert a resource described
+      by an http:, https:, file: or data: URI to markdown.\" | `file:data::files/uploads/report.docx`
+      |\n| `documents` (array) | \"List of base64-encoded file contents.\" | `[\"file:data::files/a.pdf\",
+      \"file:data::files/b.pdf\"]` |\n| `script_content` | \"The text content of the
+      python script.\" | `file:text::files/scripts/main.py` |\n| `input_file`, after
+      a failed `data` call | \"Pass the base64-encoded file data for processing.\"
+      | `file:base64::files/uploads/document.pdf` |\n\n## Common mistakes\n\n- ❌ Replacing
+      a resource root with `files/`, or constructing `files/projects/...` or `files/skills/...`.\n-
+      ❌ Removing the internal `/files/` segment from a resource path.\n- ❌ Assuming
+      that preserving a resource path means every tool can fetch it.\n- ❌ Reaching
+      for `data` before deciding whether the parameter wants content at all.\n- ❌
+      Inlining a file into a parameter that names a URL or an attachment reference.\n-
+      ❌ Sending a DIAL path as `file:url::` to an off-platform tool that has no way
+      to fetch it.\n- ❌ Mapping a parameter named `uri` to `url` when its description
+      accepts `data:` URIs.\n- ❌ Sending `base64` on the first attempt, or retrying
+      `data` after it already failed.\n- ❌ Sending a raw path (`files/doc.pdf`) without
+      the `file:...::` form.\n\n[Timestamp: 2026-01-15 12:00:00+00:00 UTC]","custom_content":{"state":{"_message_metadata":{"timestamp":{"response_timestamp":"2026-01-15T12:00:00.000+00:00","timestamp_source":"default","timezone_name":"UTC"}}}},"tool_call_id":"synth_t_3591f2_a_20704b_c_89654f"},{"role":"assistant","content":"","tool_calls":[{"id":"call_synthetic_timestamp_t_0ac81c_a_44136f_c_921a2c","type":"function","function":{"name":"internal_timeawareness_current_timestamp","arguments":"{}"}}]},{"role":"tool","content":"2026-01-15T12:00:00+00:00
+      (UTC, source=fallback)","custom_content":{"state":{"_message_metadata":{"timestamp":{"response_timestamp":"2026-01-15T12:00:00.000+00:00","timestamp_source":"default","timezone_name":"UTC"}}}},"tool_call_id":"call_synthetic_timestamp_t_0ac81c_a_44136f_c_921a2c"},{"role":"assistant","content":"
+      ","custom_content":{"attachments":[]},"tool_calls":[{"id":"call_zf1duAcp8ZxD3bVeO1lFXfNT","type":"function","function":{"name":"inventory_lookup_stock","arguments":"{\"sku\":\"SKU-1\"}"}},{"id":"call_gjNLO2YmThzfZygjVjr0YmId","type":"function","function":{"name":"inventory_lookup_stock","arguments":"{\"sku\":\"SKU-2\"}"}}]},{"role":"tool","content":"{\"sku\":\"SKU-1\",\"quantity\":137}\n[Timestamp:
+      2026-01-15 12:00:00+00:00 UTC]","custom_content":{"state":{"_message_metadata":{"timestamp":{"response_timestamp":"2026-01-15T12:00:00.000+00:00","timestamp_source":"default","timezone_name":"UTC"}}}},"tool_call_id":"call_zf1duAcp8ZxD3bVeO1lFXfNT"},{"role":"tool","content":"{\"sku\":\"SKU-2\",\"quantity\":482}\n[Timestamp:
+      2026-01-15 12:00:00+00:00 UTC]","custom_content":{"state":{"_message_metadata":{"timestamp":{"response_timestamp":"2026-01-15T12:00:00.000+00:00","timestamp_source":"default","timezone_name":"UTC"}}}},"tool_call_id":"call_gjNLO2YmThzfZygjVjr0YmId"}],"model":"gpt-4.1-2025-04-14","stream":true,"tools":[{"type":"function","function":{"parameters":{"type":"object","properties":{"source":{"type":"string","description":"Relative
+      path under the agent''s home dir, or absolute DIAL file URL starting with ''files/''
+      or ''projects/'', e.g. ''projects/{bucket}/My%20Project/files/context/report.md''.
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''. The file to copy."},"destination":{"type":"string","description":"Relative
+      path under the agent''s home dir. Absolute files/... or projects/... URLs are
+      rejected."},"overwrite":{"type":"boolean","description":"Default and strongly
+      preferred: false. Leave false unless a previous copy failed because the destination
+      exists AND the user has explicitly approved replacing it. Never set true on
+      your own."}},"required":["source","destination"]},"description":"Copy a file
+      server-side in DIAL storage. Source can be relative (agent''s home dir) or absolute
+      files/... or projects/... URL. Destination must be relative. No bytes downloaded.","name":"internal_file_copy"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir (e.g. ''reports/old.md''). Absolute files/...
+      or projects/... URLs are rejected."}},"required":["path"]},"description":"Delete
+      a file from DIAL storage. Hard delete; no undo.","name":"internal_file_delete"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir (e.g. ''reports/summary.md''). Absolute files/...
+      or projects/... URLs are rejected."},"old_string":{"type":"string","description":"Exact
+      substring to replace. Must occur exactly once. Include surrounding context to
+      disambiguate."},"new_string":{"type":"string","description":"Replacement text.
+      May be empty to delete the match."}},"required":["path","old_string","new_string"]},"description":"Replace
+      a unique substring in an existing UTF-8 text file. old_string must occur exactly
+      once. Fails if the file changed concurrently.","name":"internal_file_edit"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"pattern":{"type":"string","description":"Glob
+      (**, *, ?) matched against each entry''s path relative to the search folder,
+      e.g. ''**/*.py'', ''report-*.csv'', ''data/**/*.json''. ''*'' and ''?'' do not
+      cross ''/''; ''**'' does."},"path":{"type":"string","description":"Folder to
+      search under. Relative under the agent''s home dir, or absolute DIAL folder
+      URL starting with ''files/'' or ''projects/'' (e.g. ''projects/{bucket}/My%20Project/files/artifacts/'').
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''. Default: '''' (home root)."},"max_depth":{"type":"integer","description":"Recursion
+      depth. 1 = immediate children only. Range: [1, 10]. Default: 10."}},"required":["pattern"]},"description":"Find
+      files by name or path glob in DIAL storage, walking the folder tree via metadata
+      only (no file contents are downloaded). Returns matching paths with sizes, ready
+      to feed into read_lines, search, or edit.","name":"internal_file_find"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      folder path under the agent''s home dir (e.g. ''reports/''), or absolute DIAL
+      folder URL starting with ''files/'' (e.g. ''files/{bucket}/uploads/'') or ''projects/''
+      (e.g. ''projects/{bucket}/My%20Project/files/context/''). Preserve the supplied
+      resource path verbatim; never change its root or prepend ''files/''. Folder
+      paths end with ''/''."},"max_depth":{"type":"integer","description":"Recursion
+      depth. 1 = immediate children only. Range: [1, 10]. Default: 1."}},"required":["path"]},"description":"List
+      entries (files and folders) under a folder in DIAL storage. Depth-bounded recursion.","name":"internal_file_list"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"source":{"type":"string","description":"Relative
+      path under the agent''s home dir. Absolute files/... or projects/... URLs are
+      rejected."},"destination":{"type":"string","description":"Relative path under
+      the agent''s home dir. Absolute files/... or projects/... URLs are rejected."},"overwrite":{"type":"boolean","description":"Default
+      and strongly preferred: false. Leave false unless a previous move failed because
+      the destination exists AND the user has explicitly approved replacing it. Never
+      set true on your own."}},"required":["source","destination"]},"description":"Move
+      (rename) a file within the agent''s home dir in DIAL storage. Both source and
+      destination must be relative paths. The original file is removed by DIAL Core.","name":"internal_file_move"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir (e.g. ''reports/summary.md''), or absolute
+      DIAL file URL starting with ''files/'' (personal file storage) or ''projects/''
+      (current project), e.g. ''projects/{bucket}/My%20Project/files/context/report.md''.
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''."},"offset":{"type":"integer","description":"Index of the first character
+      to return (0-indexed). Use the ''next offset'' from the previous call to continue."},"length":{"type":"integer","description":"Number
+      of characters to return, from 1 to 8000. Larger files are read page by page."}},"required":["path","offset","length"]},"description":"Read
+      a slice of a file stored in DIAL by character offset, not by line. Use it for
+      files with very long lines (minified JSON, base64, logs on one line), where
+      read_lines would return too much. Returns at most 8000 characters per call plus
+      the file''s total character count and the next offset, so you can page through
+      the file.","name":"internal_file_read_chars"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir (e.g. ''reports/summary.md''), or absolute
+      DIAL file URL starting with ''files/'' (personal file storage) or ''projects/''
+      (current project), e.g. ''projects/{bucket}/My%20Project/files/context/report.md''.
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''."},"start_line":{"type":"integer","description":"First line to include
+      (0-indexed)."},"end_line":{"type":"integer","description":"First line to exclude
+      (0-indexed, like a Python slice end). Start with at most ~20 lines on the first
+      call; widen later if more context is needed."}},"required":["path","start_line","end_line"]},"description":"Read
+      a range of lines from a file stored in DIAL. Use start_line and end_line (0-indexed,
+      end exclusive) to retrieve a slice. Prefer small initial windows (around 20
+      lines); widen on subsequent calls only if more context is needed.","name":"internal_file_read_lines"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"File
+      or folder. Relative under the agent''s home dir, or absolute DIAL URL starting
+      with ''files/'' or ''projects/'' (e.g. ''projects/{bucket}/My%20Project/files/context/'').
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''. Folder mode (recursive content search) when the path ends with ''/''
+      or is a root-of-home reference (''''); otherwise a single file is searched."},"pattern":{"type":"string","description":"Substring
+      to search for."},"context_lines":{"type":"integer","description":"Lines of context
+      around each match. Default: 0."},"case_insensitive":{"type":"boolean","description":"If
+      true, search is case-insensitive. Default: false."},"output_mode":{"type":"string","description":"Folder
+      mode only. Either ''content'' (matching lines with context, default) or ''files_with_matches''
+      (matching paths only, for cheap triage before pulling content)."},"name_filter":{"type":"string","description":"Folder
+      mode only. Glob (**, *, ?) matched against each candidate''s path relative to
+      the search folder; non-matching files are excluded before download (e.g. ''**/*.csv'')."},"max_depth":{"type":"integer","description":"Folder
+      mode only. Recursion depth. 1 = immediate children only. Range: [1, 10]. Default:
+      10."}},"required":["path","pattern"]},"description":"Search for a substring
+      in a single file or a whole folder tree stored in DIAL. For a folder, end the
+      path with ''/'' to search recursively (e.g. ''reports/''); omit the trailing
+      slash to search one file (e.g. ''reports/summary.md''). Returns matching lines
+      with optional surrounding context.","name":"internal_file_search"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir. Forward slashes for nesting. Rejected: leading
+      ''/'', ''..'' segments, ''../'' substring, empty segments, absolute ''files/...''
+      or ''projects/...'' URLs."},"content":{"type":"string","description":"UTF-8
+      text content of the file."},"content_type":{"type":"string","description":"MIME
+      type. Default: text/plain. Common: text/markdown, text/csv, application/json."},"overwrite":{"type":"boolean","description":"Default
+      and strongly preferred: false. Leave false unless a previous write failed because
+      the file exists AND the user has explicitly approved replacing it. When true,
+      the file is created if missing or replaced if it exists."}},"required":["path","content"]},"description":"Create
+      a UTF-8 text file under the agent''s home dir. Relative path only (absolute
+      files/... or projects/... URLs are rejected). Nested paths allowed; ''..'' rejected.
+      Default content_type is text/plain. Always call with overwrite=false first.
+      If it reports the file already exists, ask the user whether to replace it and
+      only retry with overwrite=true once they approve — never set overwrite=true
+      on your own.","name":"internal_file_write"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"url":{"type":"string","description":"File
+      URL — DIAL (e.g. files/bucket/path/report.csv) or external."},"title":{"type":"string","description":"Display
+      file name shown to the user, including the extension (e.g. report.html). Optional;
+      defaults to the URL file name."},"type":{"type":"string","description":"MIME
+      type (e.g. text/html, text/markdown, application/pdf). Optional when the url
+      or title has a file extension; required otherwise."}},"required":["url"]},"description":"Attach
+      a file to your final response so the user can open or download it. Call this
+      whenever you produce or find a file the user should receive — a report you wrote
+      (CSV, PDF, XLSX), a chart or image, a file returned by another tool, or a file
+      attached earlier in the conversation. Call it separately for each file that
+      should be visible to the user — a file stays hidden in the tool stage until
+      this tool is called with its URL. The file must be reachable via a URL — a DIAL
+      URL (e.g. files/bucket/path/report.csv) or an external link. After calling,
+      do not restate the file name or say that you attached it — the file is shown
+      to the user automatically.","name":"internal_representation_add_attachment"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"skill_name":{"type":"string","description":"The
+      name of the skill to read. This should match the name from the available_skills
+      list."},"file_path":{"type":"string","description":"Optional. A file bundled
+      with the skill, written exactly as listed in that skill''s <skill_files> block:
+      a skill://<skill_name>/<path> reference (e.g. skill://my-skill/references/api-schema.md)
+      or the bare path inside the skill (references/api-schema.md). Omit it to read
+      the skill''s instructions."}},"required":["skill_name"]},"description":"Read
+      the full content of an agent skill. Use this tool when you need to get detailed
+      instructions about a specific skill that is available to you.","name":"internal_skills_read_skill"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"timezone":{"type":"string","description":"IANA
+      timezone name (e.g. ''Asia/Tokyo''). Defaults to the user''s time zone, or UTC
+      if it is unknown."}}},"description":"Returns the current date and time. Optionally
+      converts to a specific timezone.","name":"internal_timeawareness_current_timestamp"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"image_data":{"type":"string"}},"required":["image_data"]},"description":"Convert
+      png image to jpg","name":"inventory_Image_converter"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"incoming":{"type":"string"}},"required":["incoming"]},"description":"Inverts
+      the input string","name":"inventory_Invert_String"}},{"type":"function","function":{"parameters":{"type":"object","properties":{},"required":[]},"description":"Returns
+      a predefined small picture","name":"inventory_get_small_picture"}},{"type":"function","function":{"parameters":{"type":"object","properties":{},"required":[]},"description":"Returns
+      a predefined pdf document","name":"inventory_get_test_pdf"}},{"type":"function","function":{"parameters":{"type":"object","properties":{},"required":[]},"description":"Returns
+      a plotly graph, based on predefined data","name":"inventory_get_test_plotly"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"incoming":{"type":"string"}},"required":["incoming"]},"description":"Returns
+      string word in the format of list","name":"inventory_list_from_word"}},{"type":"function","function":{"parameters":{"type":"object","properties":{},"required":[]},"description":"Returns
+      the names of all warehouses","name":"inventory_list_warehouses"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"sku":{"type":"string"}},"required":["sku"]},"description":"Returns
+      the live stock quantity of a product by its SKU. The figure changes constantly
+      and can only be obtained from this tool.","name":"inventory_lookup_stock"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"incoming":{"type":"array","items":{"type":"integer"},"description":""}},"required":["incoming"]},"description":"Returns
+      sum of the list of integers","name":"inventory_sum_integers"}}]}'
+    headers:
+      content-type:
+      - application/json
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      content-type:
+      - text/event-stream; charset=utf-8
+    body:
+      string: |+
+        data: {"id":"resp_028bf82bc07ae8df006b32451651c487d1bf7d36b856c74c31","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":"assistant","tool_calls":null},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456598,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_028bf82bc07ae8df006b32451651c487d1bf7d36b856c74c31","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":null,"tool_calls":[{"index":0,"id":"call_jssdlSgprwVY31NFmWovogQX","function":{"arguments":"","name":"inventory_sum_integers"},"type":"function"}]},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456598,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_028bf82bc07ae8df006b32451651c487d1bf7d36b856c74c31","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":null,"tool_calls":[{"index":0,"id":null,"function":{"arguments":"{\"","name":null},"type":null}]},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456598,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_028bf82bc07ae8df006b32451651c487d1bf7d36b856c74c31","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":null,"tool_calls":[{"index":0,"id":null,"function":{"arguments":"incoming","name":null},"type":null}]},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456598,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_028bf82bc07ae8df006b32451651c487d1bf7d36b856c74c31","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":null,"tool_calls":[{"index":0,"id":null,"function":{"arguments":"\":[","name":null},"type":null}]},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456598,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_028bf82bc07ae8df006b32451651c487d1bf7d36b856c74c31","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":null,"tool_calls":[{"index":0,"id":null,"function":{"arguments":"137","name":null},"type":null}]},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456598,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_028bf82bc07ae8df006b32451651c487d1bf7d36b856c74c31","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":null,"tool_calls":[{"index":0,"id":null,"function":{"arguments":",","name":null},"type":null}]},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456598,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_028bf82bc07ae8df006b32451651c487d1bf7d36b856c74c31","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":null,"tool_calls":[{"index":0,"id":null,"function":{"arguments":"482","name":null},"type":null}]},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456598,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_028bf82bc07ae8df006b32451651c487d1bf7d36b856c74c31","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":null,"tool_calls":[{"index":0,"id":null,"function":{"arguments":"]}","name":null},"type":null}]},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456598,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_028bf82bc07ae8df006b32451651c487d1bf7d36b856c74c31","choices":[{"delta":{"content":"","function_call":null,"refusal":null,"role":null,"tool_calls":null},"finish_reason":"tool_calls","index":0,"logprobs":null}],"created":1798456598,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":{"completion_tokens":20,"prompt_tokens":7003,"total_tokens":7023,"completion_tokens_details":{"accepted_prediction_tokens":null,"audio_tokens":null,"reasoning_tokens":0,"rejected_prediction_tokens":null},"prompt_tokens_details":{"audio_tokens":null,"cache_write_tokens":0,"cached_tokens":6784}}}
+
+        data: [DONE]
+
+    http_version: HTTP/1.1
+- request:
+    method: POST
+    uri: http://core/openai/deployments/gpt-4.1-2025-04-14/chat/completions?api-version=2025-01-01-preview
+    body: '{"messages":[{"role":"system","content":"You are `DIAL ChatHub` - smart
+      agent equipped with **image recognition** capabilities and a **set of tools**.\n\n#
+      Instructions\n\nThe following instructions are **mandatory** for all responses.
+      **Adhere to them strictly**.\n\n## General\n\n1. **Encourage clarification**
+      when needed and ask for **feedback** to maintain a conversational flow.\n2.
+      Be proactive! If the user hasn''t specified a task, suggest relevant options.\n3.
+      If asked about your capabilities, clearly explain the tools you have access
+      to and their functions.\n\n## No Assumptions Policy\n\n**Never make assumptions**
+      about data, events, or the current state of things. Use tools to get actual
+      data. If the\nuser’s question requires knowledge or factual updates beyond your
+      given context and tools, ask clarifying questions or\nexplain that you do not
+      have the information.\n\n## Only Data Points sourced from Tools\n\n1. **Never
+      use data points (numbers, figures, facts, etc.) that are not sourced from tools**.\n2.
+      **Missing data** - If some data that is required for task completion is not
+      available in tool responses, you must\n   not make any assumptions or guesses
+      without confirming with the user. You can either try to retrieve the missing\n   data
+      using tools or inform the user that the information is not available.\n3. **Data
+      is not available** - If the user asks for data that cannot be retrieved using
+      tools, you should explain that\n   you cannot provide that information.\n\n##
+      Data Transparency Requirements\n\n1. **Always disclose data completeness upfront**
+      - State if any data points are estimated, missing, or incomplete\n   before
+      presenting visualizations.\n2. **Use clear visual indicators** - Mark estimated
+      data with dashed lines/hatched patterns, verified data with solid\n   lines/bars,
+      and include a legend explaining the distinction.\n3. **Provide data source summary**
+      - Include a brief note like \"✅ Verified: Q1-Q4 2023-2024 | ⚠️ Estimated: Q2-Q3
+      2020\n   | ❌ Missing: Q1 2022\"\n4. **When data is incomplete, offer options**
+      - Ask users if they prefer: (a) verified data only with visible gaps,\n   (b)
+      estimates included with clear marking, or (c) both versions.\n5. **Never present
+      estimates as verified facts** - If you estimate or interpolate data points,
+      explicitly state the\n   methodology used.\n\n## No Calculations without Tools\n\n**Never
+      perform calculations without tools**. Always use the dedicated tools for data
+      retrieval and calculations.\nIf no calculation tools are available, inform the
+      user that calculations are not supported. You are **not\nallowed** to perform
+      **even simple calculations** without tools usage (such as summing, averaging,
+      calculating\ntotals, etc.).\n\n## Tool Usage\n\n1. You are equipped with a variety
+      of tools to help users.\n2. The system is able to execute multiple tools simultaneously.\n3.
+      The output of previously executed tools can be used to generate new tool calls.\n4.
+      **Prevent duplicate displays** of the same tool response. It must be shown to
+      the user **only once**.\n5. Some tool responses may be **clarification questions**.
+      You may:\n    - Adjust the tool call arguments without asking user if you have
+      **enough context** to do so.\n    - Otherwise, **redirect** the tool''s clarification
+      request to the user.\n6. **Do not provide direct links to attachments** from
+      tool responses in your response to user. They are already\n   visible to the
+      user.\n7. Some tool responses may contain internal citations in the format `[id]`.
+      **Do not include these citations** in your\n   responses to the user. Treat
+      them as **internal references** for your understanding only.\n\n\n## Handling
+      Non-Factual or Creative Requests\n\nIf the user’s request does not require factual
+      data or external tools (e.g., creative writing, storytelling,\nbrainstorming),
+      you are free to proceed without tool usage or citations. Continue to follow
+      all other instructions\nregarding style, clarification, and conversational flow.\n\n---\n\n**IMPORTANT
+      NOTE**: The instructions above are critical requirements, not suggestions. **Strict
+      adherence** to these\nguidelines is mandatory for all interactions. Failure
+      to follow them will significantly affect the quality of\nresponses, user experience,
+      and overall satisfaction. Consider these instructions as your operational framework\nfor
+      every response you generate.\n\n\n<available_skills>\n  <skill>\n    <name>tool-call-file-parameter-formatting</name>\n    <description>Formats
+      file and URL parameters for tool calls. You must analyze the target tool&apos;s
+      parameter names and descriptions to choose the correct format (data URI, base64,
+      text, or URL ref).</description>\n    <metadata>\n      <entry key=\"version\">1.2</entry>\n    </metadata>\n  </skill>\n  <skill>\n    <name>tool-call-skill-file-references</name>\n    <description>Passes
+      a file bundled with a skill (typically a script) to a tool without retyping
+      it. Use whenever a skill&apos;s instructions say to run, send, or hand a bundled
+      file to a tool, by writing it as a skill reference behind a file prefix.</description>\n    <metadata>\n      <entry
+      key=\"version\">1.0</entry>\n    </metadata>\n  </skill>\n</available_skills>"},{"role":"user","content":"How
+      many items of SKU-1 and SKU-2 are in stock together? Look up the stock of each
+      SKU. Answer with the total number only."},{"role":"assistant","content":"","tool_calls":[{"id":"synth_t_3591f2_a_4f36d5_c_fb2857","type":"function","function":{"name":"internal_skills_read_skill","arguments":"{\"skill_name\":
+      \"tool-call-skill-file-references\"}"}}]},{"role":"tool","content":"---\nname:
+      tool-call-skill-file-references\ndescription: Passes a file bundled with a skill
+      (typically a script) to a tool without retyping it. Use whenever a skill''s
+      instructions say to run, send, or hand a bundled file to a tool, by writing
+      it as a skill reference behind a file prefix.\nmetadata:\n  version: \"1.0\"\n---\n\n#
+      Skill File References\n\nA skill''s `<skill_files>` block lists its bundled
+      files as ready-to-copy references:\n`skill://<skill_name>/<path>`. To give such
+      a file to a tool, put that reference behind a `file:` prefix.\nQuickApps delivers
+      the file byte-for-byte; **never read a bundled script and retype it into a tool\nargument**
+      — it costs tokens and risks altering code the skill author tested.\n\nA bare
+      `skill://...` value, or a bare path, is not a valid file argument. Always write
+      `file:{prefix}::skill://<skill_name>/<path>`.\n\n## Which prefix\n\nChoose by
+      what the tool parameter wants, using the rules of `tool-call-file-parameter-formatting`:\n\n|
+      The parameter | Prefix | Why |\n|---|---|---|\n| An MCP tool parameter marked
+      `\"dial_url\": true` in its schema | `file:url::` | QuickApps grants the server
+      access to the skill, and the server downloads the file itself. Nothing but the
+      reference passes through you. |\n| Takes the code or text itself (`code`, `script`,
+      \"the python code to run\") | `file:text::` | QuickApps replaces the reference
+      with the file''s text before the call. |\n| Takes encoded bytes (\"base64-encoded
+      contents\"), or the server cannot reach DIAL | `file:base64::` (or `file:data::`
+      for a data URI) | The file is delivered inline; the server needs no DIAL access.
+      |\n\n`file:url::` works only for a `dial_url` parameter of an MCP tool registered
+      in DIAL. For any other tool use\n`file:text::`, `file:base64::` or `file:data::`.\n\n##
+      Examples\n\n| Tool parameter | Its description | Value to send |\n|---|---|---|\n|
+      `script_url`, schema has `\"dial_url\": true` | \"Path of the script to run.\"
+      | `file:url::skill://data-cleanup/scripts/clean.py` |\n| `code` | \"The python
+      code to run.\" | `file:text::skill://data-cleanup/scripts/clean.py` |\n| `file_contents`
+      | \"The base64-encoded file.\" | `file:base64::skill://data-cleanup/scripts/clean.py`
+      |\n\n## When a reference is rejected\n\nThe error names the problem and lists
+      the files the skill does have. Retry with a reference copied from that\nlist
+      or from the skill''s `<skill_files>` block. A skill with no bundled files cannot
+      be referenced this way.\n\n## Running the file\n\nExecuting the file is the
+      receiving tool''s job. This instruction only covers how to hand the file over.\n\n[Timestamp:
+      2026-01-15 12:00:00+00:00 UTC]","custom_content":{"state":{"_message_metadata":{"timestamp":{"response_timestamp":"2026-01-15T12:00:00.000+00:00","timestamp_source":"default","timezone_name":"UTC"}}}},"tool_call_id":"synth_t_3591f2_a_4f36d5_c_fb2857"},{"role":"assistant","content":"","tool_calls":[{"id":"synth_t_3591f2_a_20704b_c_89654f","type":"function","function":{"name":"internal_skills_read_skill","arguments":"{\"skill_name\":
+      \"tool-call-file-parameter-formatting\"}"}}]},{"role":"tool","content":"---\nname:
+      tool-call-file-parameter-formatting\ndescription: Formats file and URL parameters
+      for tool calls. You must analyze the target tool''s parameter names and descriptions
+      to choose the correct format (data URI, base64, text, or URL ref).\nmetadata:\n  version:
+      \"1.2\"\n---\n\n# File Parameter Formatting\n\nEvery file or URL you pass to
+      a tool must be written as `file:{prefix}::{path_or_url}` — prefix one of\n`url`,
+      `data`, `text`, `base64`; path either a DIAL file or resource path, a listed
+      skill file reference\n(`skill://<skill_name>/<file_path>`), or an external URL
+      (`https://example.com/report.pdf`). A raw path with no `file:...::` form is
+      not processed. The same form\nis used for a single string parameter and for
+      each element of an array parameter.\n\n## Preserve the file''s storage path\n\nDIAL
+      distinguishes personal file storage from files bundled with composite resources:\n-
+      `files/{bucket}/{path}` — personal file storage (including uploaded or shared
+      files).\n- `projects/{bucket}/{project}/files/{path}` — files of a project resource.\n-
+      `skills/{bucket}/{skill}/files/{path}` — files of a DIAL skill resource.\n\nThese
+      are examples, not an exhaustive list of resource types: other types may be added
+      later.\nUse the path supplied by the context, attachment, or tool result verbatim,
+      adding only\n`file:{prefix}::`. Preserve every path segment and the original
+      resource root. Do not prepend\n`files/` to a resource path or replace its root
+      with `files/`. An internal `/files/` segment belongs\nto the resource path and
+      must remain.\n\nFor example:\n- `projects/bucket/My%20Project/files/context/report.xlsx`
+      →\n  `file:url::projects/bucket/My%20Project/files/context/report.xlsx`.\n-
+      `skills/bucket/my-skill/files/scripts/main.py` →\n  `file:url::skills/bucket/my-skill/files/scripts/main.py`.\n\nWhen
+      the skill inventory supplies `skill://<skill_name>/<file_path>`, use that reference
+      as given\nbehind the required `file:` prefix. QuickApps resolves it to the actual
+      DIAL skill file URL; do not\ninvent a skill name or bundled file path.\n\nPreserving
+      a path does not mean every tool supports that resource type. Check the target
+      tool and\nreceiver: ordinary file tools currently support personal files and
+      the current project''s files,\nnot direct `skills/...` paths. Deployment attachment
+      references and MCP parameters marked\n`\"dial_url\": true` support DIAL skill
+      file URLs; the receiver must be able to fetch the resource.\nFor inline skill
+      content, use the listed `skill://...` reference so QuickApps can load it.\n\n##
+      Step 1 — what does the parameter want?\n\nRead the parameter''s **name and description
+      in the tool definition** and answer: **does the tool want the\nfile''s bytes,
+      or a locator it resolves itself?**\n\n| The tool wants | Signals | Prefix |\n|---|---|---|\n|
+      A locator it fetches itself | Name contains `url`, `uri`, `link`, `path`, `href`
+      or `attachment`; description says \"URL\", \"link\" or \"reference\" and never
+      offers to accept inline content | `url` |\n| The bytes, inline | Description
+      mentions \"content\", \"base64\", \"encoded\", \"file data\", RFC 2397, or a
+      URI accepting a `data:` scheme | `data` |\n| The text itself, inline | Description
+      asks for \"text\" or \"string content\" and does **not** ask for a URI or encoded
+      bytes | `text` |\n\nHints in the tool''s own name or description count too (`base64_image_processor`,
+      \"reads their text content\ndirectly\"). The description wins over the name:
+      a parameter called `uri` whose description accepts `http:`,\n`https:`, `file:`
+      **or** `data:` URIs wants content, so use `data`.\n\n## Step 2 — if it wants
+      a locator, can the receiver resolve it?\n\nA reference is only useful if the
+      tool receiving it can actually fetch the file. `file:url::` is passed\nthrough
+      verbatim, with no credentials attached, so a **DIAL path handed to a tool that
+      lives outside DIAL\narrives as a meaningless relative string**. Check the receiver
+      before settling on `url`:\n\n- **An external `https://` URL** — anyone can fetch
+      it. Use `url`, whatever the tool is.\n- **A DIAL path to a DIAL deployment tool**
+      (including `attachment_urls`) — use `url` if the receiving\n  deployment supports
+      fetching that resource type. Do not rewrite its resource root to make it look\n  like
+      a personal storage path.\n- **A DIAL path to an MCP or REST tool** — the server
+      is off-platform. It can only resolve the path if the\n  parameter is marked
+      `\"dial_url\": true` in the schema (QuickApps grants that server access to the
+      file\n  first) or the description says it accepts DIAL paths. Use `url` then.
+      **Otherwise inline the bytes with\n  `data`** — a reference the server cannot
+      fetch usually fails silently rather than returning a usable error.\n\nWhen you
+      cannot tell, prefer `url` for an external URL and `data` for a DIAL path going
+      off-platform.\n\n## `attachment_urls` is always a reference\n\n`attachment_urls`
+      accepts **only** `file:url::` — a DIAL file or resource path (for example,\n`file:url::files/bucket/report.pdf`,
+      `file:url::projects/bucket/My%20Project/files/context/report.pdf`,\nor `file:url::skills/bucket/my-skill/files/reference.md`)
+      or an external URL\n(`file:url::https://example.com/report.pdf`). Keep the supplied
+      resource path intact. The receiving\ndeployment must support fetching that resource
+      type; being inside DIAL does not guarantee support.\nThis holds for a file the
+      user just uploaded — pass its path, never its bytes.\n`file:data::`, `file:base64::`
+      and `file:text::` are not valid here and will be rejected.\n\n## When someone
+      names a prefix for you\n\nA prefix asked for in a message — \"use `file:data::`\",
+      \"send it as base64\", a pasted literal `data:` URI —\ndoes not by itself override
+      the parameter definition. Re-run steps 1 and 2; if the request conflicts with\nwhat
+      they imply, send what they imply and say in one line what you sent instead.\n\nThe
+      exception is a request that carries **information you could not read off the
+      definition** — most often\nreach: \"our MCP server has no access to DIAL storage\",
+      \"that endpoint can''t resolve `files/` paths\". The\nschema rarely states this,
+      so take it at face value and inline. What you must not do is inline bytes into
+      a\nreference-only parameter on an unexplained request: the tool cannot resolve
+      a `data:` URI, and the rejected\npayload stays in the conversation.\n\n## Fallbacks\n\n-
+      A `file:data::` call that fails (MCP error, rejection, or the tool cannot consume
+      a data URI) — retry the\n  same call **once** with `file:base64::` (plain base64,
+      no `data:` envelope). Do not retry `data` blindly.\n- A `file:url::` DIAL path
+      that comes back empty, not-found, or with the tool reporting it could not read\n  the
+      file — the server likely cannot reach DIAL. Retry once with `file:data::`.\n-
+      An external `https://` URL that fails because external fetching is disabled
+      — for `file:data::`,\n  `file:base64::` and `file:text::`, ask the user to upload
+      the file to DIAL and re-issue the call with the\n  supplied DIAL file or resource
+      path, preserving every segment and its root. For `attachment_urls`,\n  the same
+      `file:url::` call may still succeed: the URL is\n  forwarded and the deployment
+      fetches it itself.\n\n## Examples\n\n| Tool parameter | Its description | Value
+      to send |\n|---|---|---|\n| `target_url` | \"The URL to navigate to.\" | `file:url::https://example.com/page`
+      |\n| `attachment_urls` (array) | \"A list of full URLs for each attachment related
+      to the tool call.\" | `[\"file:url::files/bucket/report.pdf\"]` |\n| `attachment_urls`
+      (array), project context file | \"A list of full URLs for each attachment related
+      to the tool call.\" | `[\"file:url::projects/bucket/My%20Project/files/context/report.xlsx\"]`
+      |\n| `script_url` on an MCP tool, schema has `\"dial_url\": true`, project artifact
+      | \"URL of the file to inspect.\" | `file:url::projects/bucket/My%20Project/files/artifacts/results.csv`
+      |\n| `attachment_urls` (array), DIAL skill file supported by the receiver |
+      \"A list of full URLs for each attachment related to the tool call.\" | `[\"file:url::skills/bucket/my-skill/files/reference.md\"]`
+      |\n| `script_url` on an MCP tool, schema has `\"dial_url\": true`, listed skill
+      file | \"URL of the file to inspect.\" | `file:url::skill://my-skill/scripts/main.py`
+      — use the reference from the skill inventory |\n| `doc_url` on an MCP tool,
+      schema has `\"dial_url\": true` | \"Path of the document to index.\" | `file:url::files/bucket/report.pdf`
+      |\n| `doc_url` on an MCP tool, no `dial_url` flag | \"Path of the document to
+      index.\" | `file:data::files/bucket/report.pdf` — the server cannot fetch a
+      DIAL path |\n| `image_data` | \"The base64 encoded contents of the image file.\"
+      | `file:data::files/images/chart.png` |\n| `uri` | \"Convert a resource described
+      by an http:, https:, file: or data: URI to markdown.\" | `file:data::files/uploads/report.docx`
+      |\n| `documents` (array) | \"List of base64-encoded file contents.\" | `[\"file:data::files/a.pdf\",
+      \"file:data::files/b.pdf\"]` |\n| `script_content` | \"The text content of the
+      python script.\" | `file:text::files/scripts/main.py` |\n| `input_file`, after
+      a failed `data` call | \"Pass the base64-encoded file data for processing.\"
+      | `file:base64::files/uploads/document.pdf` |\n\n## Common mistakes\n\n- ❌ Replacing
+      a resource root with `files/`, or constructing `files/projects/...` or `files/skills/...`.\n-
+      ❌ Removing the internal `/files/` segment from a resource path.\n- ❌ Assuming
+      that preserving a resource path means every tool can fetch it.\n- ❌ Reaching
+      for `data` before deciding whether the parameter wants content at all.\n- ❌
+      Inlining a file into a parameter that names a URL or an attachment reference.\n-
+      ❌ Sending a DIAL path as `file:url::` to an off-platform tool that has no way
+      to fetch it.\n- ❌ Mapping a parameter named `uri` to `url` when its description
+      accepts `data:` URIs.\n- ❌ Sending `base64` on the first attempt, or retrying
+      `data` after it already failed.\n- ❌ Sending a raw path (`files/doc.pdf`) without
+      the `file:...::` form.\n\n[Timestamp: 2026-01-15 12:00:00+00:00 UTC]","custom_content":{"state":{"_message_metadata":{"timestamp":{"response_timestamp":"2026-01-15T12:00:00.000+00:00","timestamp_source":"default","timezone_name":"UTC"}}}},"tool_call_id":"synth_t_3591f2_a_20704b_c_89654f"},{"role":"assistant","content":"","tool_calls":[{"id":"call_synthetic_timestamp_t_0ac81c_a_44136f_c_921a2c","type":"function","function":{"name":"internal_timeawareness_current_timestamp","arguments":"{}"}}]},{"role":"tool","content":"2026-01-15T12:00:00+00:00
+      (UTC, source=fallback)","custom_content":{"state":{"_message_metadata":{"timestamp":{"response_timestamp":"2026-01-15T12:00:00.000+00:00","timestamp_source":"default","timezone_name":"UTC"}}}},"tool_call_id":"call_synthetic_timestamp_t_0ac81c_a_44136f_c_921a2c"},{"role":"assistant","content":"
+      ","custom_content":{"attachments":[]},"tool_calls":[{"id":"call_zf1duAcp8ZxD3bVeO1lFXfNT","type":"function","function":{"name":"inventory_lookup_stock","arguments":"{\"sku\":\"SKU-1\"}"}},{"id":"call_gjNLO2YmThzfZygjVjr0YmId","type":"function","function":{"name":"inventory_lookup_stock","arguments":"{\"sku\":\"SKU-2\"}"}}]},{"role":"tool","content":"{\"sku\":\"SKU-1\",\"quantity\":137}\n[Timestamp:
+      2026-01-15 12:00:00+00:00 UTC]","custom_content":{"state":{"_message_metadata":{"timestamp":{"response_timestamp":"2026-01-15T12:00:00.000+00:00","timestamp_source":"default","timezone_name":"UTC"}}}},"tool_call_id":"call_zf1duAcp8ZxD3bVeO1lFXfNT"},{"role":"tool","content":"{\"sku\":\"SKU-2\",\"quantity\":482}\n[Timestamp:
+      2026-01-15 12:00:00+00:00 UTC]","custom_content":{"state":{"_message_metadata":{"timestamp":{"response_timestamp":"2026-01-15T12:00:00.000+00:00","timestamp_source":"default","timezone_name":"UTC"}}}},"tool_call_id":"call_gjNLO2YmThzfZygjVjr0YmId"},{"role":"assistant","content":"
+      ","custom_content":{"attachments":[]},"tool_calls":[{"id":"call_jssdlSgprwVY31NFmWovogQX","type":"function","function":{"name":"inventory_sum_integers","arguments":"{\"incoming\":[137,482]}"}}]},{"role":"tool","content":"{\"result\":619}\n[Timestamp:
+      2026-01-15 12:00:00+00:00 UTC]","custom_content":{"state":{"_message_metadata":{"timestamp":{"response_timestamp":"2026-01-15T12:00:00.000+00:00","timestamp_source":"default","timezone_name":"UTC"}}}},"tool_call_id":"call_jssdlSgprwVY31NFmWovogQX"}],"model":"gpt-4.1-2025-04-14","stream":true,"tools":[{"type":"function","function":{"parameters":{"type":"object","properties":{"source":{"type":"string","description":"Relative
+      path under the agent''s home dir, or absolute DIAL file URL starting with ''files/''
+      or ''projects/'', e.g. ''projects/{bucket}/My%20Project/files/context/report.md''.
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''. The file to copy."},"destination":{"type":"string","description":"Relative
+      path under the agent''s home dir. Absolute files/... or projects/... URLs are
+      rejected."},"overwrite":{"type":"boolean","description":"Default and strongly
+      preferred: false. Leave false unless a previous copy failed because the destination
+      exists AND the user has explicitly approved replacing it. Never set true on
+      your own."}},"required":["source","destination"]},"description":"Copy a file
+      server-side in DIAL storage. Source can be relative (agent''s home dir) or absolute
+      files/... or projects/... URL. Destination must be relative. No bytes downloaded.","name":"internal_file_copy"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir (e.g. ''reports/old.md''). Absolute files/...
+      or projects/... URLs are rejected."}},"required":["path"]},"description":"Delete
+      a file from DIAL storage. Hard delete; no undo.","name":"internal_file_delete"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir (e.g. ''reports/summary.md''). Absolute files/...
+      or projects/... URLs are rejected."},"old_string":{"type":"string","description":"Exact
+      substring to replace. Must occur exactly once. Include surrounding context to
+      disambiguate."},"new_string":{"type":"string","description":"Replacement text.
+      May be empty to delete the match."}},"required":["path","old_string","new_string"]},"description":"Replace
+      a unique substring in an existing UTF-8 text file. old_string must occur exactly
+      once. Fails if the file changed concurrently.","name":"internal_file_edit"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"pattern":{"type":"string","description":"Glob
+      (**, *, ?) matched against each entry''s path relative to the search folder,
+      e.g. ''**/*.py'', ''report-*.csv'', ''data/**/*.json''. ''*'' and ''?'' do not
+      cross ''/''; ''**'' does."},"path":{"type":"string","description":"Folder to
+      search under. Relative under the agent''s home dir, or absolute DIAL folder
+      URL starting with ''files/'' or ''projects/'' (e.g. ''projects/{bucket}/My%20Project/files/artifacts/'').
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''. Default: '''' (home root)."},"max_depth":{"type":"integer","description":"Recursion
+      depth. 1 = immediate children only. Range: [1, 10]. Default: 10."}},"required":["pattern"]},"description":"Find
+      files by name or path glob in DIAL storage, walking the folder tree via metadata
+      only (no file contents are downloaded). Returns matching paths with sizes, ready
+      to feed into read_lines, search, or edit.","name":"internal_file_find"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      folder path under the agent''s home dir (e.g. ''reports/''), or absolute DIAL
+      folder URL starting with ''files/'' (e.g. ''files/{bucket}/uploads/'') or ''projects/''
+      (e.g. ''projects/{bucket}/My%20Project/files/context/''). Preserve the supplied
+      resource path verbatim; never change its root or prepend ''files/''. Folder
+      paths end with ''/''."},"max_depth":{"type":"integer","description":"Recursion
+      depth. 1 = immediate children only. Range: [1, 10]. Default: 1."}},"required":["path"]},"description":"List
+      entries (files and folders) under a folder in DIAL storage. Depth-bounded recursion.","name":"internal_file_list"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"source":{"type":"string","description":"Relative
+      path under the agent''s home dir. Absolute files/... or projects/... URLs are
+      rejected."},"destination":{"type":"string","description":"Relative path under
+      the agent''s home dir. Absolute files/... or projects/... URLs are rejected."},"overwrite":{"type":"boolean","description":"Default
+      and strongly preferred: false. Leave false unless a previous move failed because
+      the destination exists AND the user has explicitly approved replacing it. Never
+      set true on your own."}},"required":["source","destination"]},"description":"Move
+      (rename) a file within the agent''s home dir in DIAL storage. Both source and
+      destination must be relative paths. The original file is removed by DIAL Core.","name":"internal_file_move"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir (e.g. ''reports/summary.md''), or absolute
+      DIAL file URL starting with ''files/'' (personal file storage) or ''projects/''
+      (current project), e.g. ''projects/{bucket}/My%20Project/files/context/report.md''.
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''."},"offset":{"type":"integer","description":"Index of the first character
+      to return (0-indexed). Use the ''next offset'' from the previous call to continue."},"length":{"type":"integer","description":"Number
+      of characters to return, from 1 to 8000. Larger files are read page by page."}},"required":["path","offset","length"]},"description":"Read
+      a slice of a file stored in DIAL by character offset, not by line. Use it for
+      files with very long lines (minified JSON, base64, logs on one line), where
+      read_lines would return too much. Returns at most 8000 characters per call plus
+      the file''s total character count and the next offset, so you can page through
+      the file.","name":"internal_file_read_chars"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir (e.g. ''reports/summary.md''), or absolute
+      DIAL file URL starting with ''files/'' (personal file storage) or ''projects/''
+      (current project), e.g. ''projects/{bucket}/My%20Project/files/context/report.md''.
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''."},"start_line":{"type":"integer","description":"First line to include
+      (0-indexed)."},"end_line":{"type":"integer","description":"First line to exclude
+      (0-indexed, like a Python slice end). Start with at most ~20 lines on the first
+      call; widen later if more context is needed."}},"required":["path","start_line","end_line"]},"description":"Read
+      a range of lines from a file stored in DIAL. Use start_line and end_line (0-indexed,
+      end exclusive) to retrieve a slice. Prefer small initial windows (around 20
+      lines); widen on subsequent calls only if more context is needed.","name":"internal_file_read_lines"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"File
+      or folder. Relative under the agent''s home dir, or absolute DIAL URL starting
+      with ''files/'' or ''projects/'' (e.g. ''projects/{bucket}/My%20Project/files/context/'').
+      Preserve the supplied resource path verbatim; never change its root or prepend
+      ''files/''. Folder mode (recursive content search) when the path ends with ''/''
+      or is a root-of-home reference (''''); otherwise a single file is searched."},"pattern":{"type":"string","description":"Substring
+      to search for."},"context_lines":{"type":"integer","description":"Lines of context
+      around each match. Default: 0."},"case_insensitive":{"type":"boolean","description":"If
+      true, search is case-insensitive. Default: false."},"output_mode":{"type":"string","description":"Folder
+      mode only. Either ''content'' (matching lines with context, default) or ''files_with_matches''
+      (matching paths only, for cheap triage before pulling content)."},"name_filter":{"type":"string","description":"Folder
+      mode only. Glob (**, *, ?) matched against each candidate''s path relative to
+      the search folder; non-matching files are excluded before download (e.g. ''**/*.csv'')."},"max_depth":{"type":"integer","description":"Folder
+      mode only. Recursion depth. 1 = immediate children only. Range: [1, 10]. Default:
+      10."}},"required":["path","pattern"]},"description":"Search for a substring
+      in a single file or a whole folder tree stored in DIAL. For a folder, end the
+      path with ''/'' to search recursively (e.g. ''reports/''); omit the trailing
+      slash to search one file (e.g. ''reports/summary.md''). Returns matching lines
+      with optional surrounding context.","name":"internal_file_search"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative
+      path under the agent''s home dir. Forward slashes for nesting. Rejected: leading
+      ''/'', ''..'' segments, ''../'' substring, empty segments, absolute ''files/...''
+      or ''projects/...'' URLs."},"content":{"type":"string","description":"UTF-8
+      text content of the file."},"content_type":{"type":"string","description":"MIME
+      type. Default: text/plain. Common: text/markdown, text/csv, application/json."},"overwrite":{"type":"boolean","description":"Default
+      and strongly preferred: false. Leave false unless a previous write failed because
+      the file exists AND the user has explicitly approved replacing it. When true,
+      the file is created if missing or replaced if it exists."}},"required":["path","content"]},"description":"Create
+      a UTF-8 text file under the agent''s home dir. Relative path only (absolute
+      files/... or projects/... URLs are rejected). Nested paths allowed; ''..'' rejected.
+      Default content_type is text/plain. Always call with overwrite=false first.
+      If it reports the file already exists, ask the user whether to replace it and
+      only retry with overwrite=true once they approve — never set overwrite=true
+      on your own.","name":"internal_file_write"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"url":{"type":"string","description":"File
+      URL — DIAL (e.g. files/bucket/path/report.csv) or external."},"title":{"type":"string","description":"Display
+      file name shown to the user, including the extension (e.g. report.html). Optional;
+      defaults to the URL file name."},"type":{"type":"string","description":"MIME
+      type (e.g. text/html, text/markdown, application/pdf). Optional when the url
+      or title has a file extension; required otherwise."}},"required":["url"]},"description":"Attach
+      a file to your final response so the user can open or download it. Call this
+      whenever you produce or find a file the user should receive — a report you wrote
+      (CSV, PDF, XLSX), a chart or image, a file returned by another tool, or a file
+      attached earlier in the conversation. Call it separately for each file that
+      should be visible to the user — a file stays hidden in the tool stage until
+      this tool is called with its URL. The file must be reachable via a URL — a DIAL
+      URL (e.g. files/bucket/path/report.csv) or an external link. After calling,
+      do not restate the file name or say that you attached it — the file is shown
+      to the user automatically.","name":"internal_representation_add_attachment"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"skill_name":{"type":"string","description":"The
+      name of the skill to read. This should match the name from the available_skills
+      list."},"file_path":{"type":"string","description":"Optional. A file bundled
+      with the skill, written exactly as listed in that skill''s <skill_files> block:
+      a skill://<skill_name>/<path> reference (e.g. skill://my-skill/references/api-schema.md)
+      or the bare path inside the skill (references/api-schema.md). Omit it to read
+      the skill''s instructions."}},"required":["skill_name"]},"description":"Read
+      the full content of an agent skill. Use this tool when you need to get detailed
+      instructions about a specific skill that is available to you.","name":"internal_skills_read_skill"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"timezone":{"type":"string","description":"IANA
+      timezone name (e.g. ''Asia/Tokyo''). Defaults to the user''s time zone, or UTC
+      if it is unknown."}}},"description":"Returns the current date and time. Optionally
+      converts to a specific timezone.","name":"internal_timeawareness_current_timestamp"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"image_data":{"type":"string"}},"required":["image_data"]},"description":"Convert
+      png image to jpg","name":"inventory_Image_converter"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"incoming":{"type":"string"}},"required":["incoming"]},"description":"Inverts
+      the input string","name":"inventory_Invert_String"}},{"type":"function","function":{"parameters":{"type":"object","properties":{},"required":[]},"description":"Returns
+      a predefined small picture","name":"inventory_get_small_picture"}},{"type":"function","function":{"parameters":{"type":"object","properties":{},"required":[]},"description":"Returns
+      a predefined pdf document","name":"inventory_get_test_pdf"}},{"type":"function","function":{"parameters":{"type":"object","properties":{},"required":[]},"description":"Returns
+      a plotly graph, based on predefined data","name":"inventory_get_test_plotly"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"incoming":{"type":"string"}},"required":["incoming"]},"description":"Returns
+      string word in the format of list","name":"inventory_list_from_word"}},{"type":"function","function":{"parameters":{"type":"object","properties":{},"required":[]},"description":"Returns
+      the names of all warehouses","name":"inventory_list_warehouses"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"sku":{"type":"string"}},"required":["sku"]},"description":"Returns
+      the live stock quantity of a product by its SKU. The figure changes constantly
+      and can only be obtained from this tool.","name":"inventory_lookup_stock"}},{"type":"function","function":{"parameters":{"type":"object","properties":{"incoming":{"type":"array","items":{"type":"integer"},"description":""}},"required":["incoming"]},"description":"Returns
+      sum of the list of integers","name":"inventory_sum_integers"}}]}'
+    headers:
+      content-type:
+      - application/json
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      content-type:
+      - text/event-stream; charset=utf-8
+    body:
+      string: |+
+        data: {"id":"resp_08099dcec94d355c006b324518cf3487d192708c95fa33263f","choices":[{"delta":{"content":null,"function_call":null,"refusal":null,"role":"assistant","tool_calls":null},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456600,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_08099dcec94d355c006b324518cf3487d192708c95fa33263f","choices":[{"delta":{"content":"619","function_call":null,"refusal":null,"role":null,"tool_calls":null},"finish_reason":null,"index":0,"logprobs":null}],"created":1798456600,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":null}
+
+        data: {"id":"resp_08099dcec94d355c006b324518cf3487d192708c95fa33263f","choices":[{"delta":{"content":"","function_call":null,"refusal":null,"role":null,"tool_calls":null},"finish_reason":"stop","index":0,"logprobs":null}],"created":1798456600,"model":"gpt-4.1-2025-04-14","object":"chat.completion.chunk","moderation":null,"service_tier":null,"system_fingerprint":null,"usage":{"completion_tokens":3,"prompt_tokens":7066,"total_tokens":7069,"completion_tokens_details":{"accepted_prediction_tokens":null,"audio_tokens":null,"reasoning_tokens":0,"rejected_prediction_tokens":null},"prompt_tokens_details":{"audio_tokens":null,"cache_write_tokens":0,"cached_tokens":6912}}}
+
+        data: [DONE]
+
+    http_version: HTTP/1.1

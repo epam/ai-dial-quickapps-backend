@@ -1,2 +1,5 @@
 # Ensure shell scripts always use LF line endings, even on Windows checkouts
 *.sh text eol=lf
+
+# Recorded component-test traffic: generated, never hand-edited; collapsed in PR diffs
+src/tests/component_tests/cases/**/cassette.yaml linguist-generated=true

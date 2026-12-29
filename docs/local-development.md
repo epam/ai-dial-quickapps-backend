@@ -203,9 +203,10 @@ Navigation: [Documentation hub](./README.md) · [Configuration / env vars](../CO
 4. Run tests:
 
     ```bash
-    make test                          # Run all unit tests
+    make test                          # Run all unit and component tests
     make test ARGS="-k test_name -x"   # Run specific tests / fail fast
     make test_cov                      # Run unit tests with coverage report
+    make component_test                # Run component tests only (recorded DIAL Core traffic, offline)
     ```
 
 5. Run arbitrary Python scripts:
@@ -221,6 +222,10 @@ Navigation: [Documentation hub](./README.md) · [Configuration / env vars](../CO
    ```
 
    This command will set up the git hook scripts.
+
+## Component tests
+
+Refer to [Component tests](../src/tests/component_tests/README.md) for writing, recording and replaying them.
 
 ## E2E & Integration tests
 
