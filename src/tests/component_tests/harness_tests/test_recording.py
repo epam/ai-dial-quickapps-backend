@@ -18,15 +18,14 @@ from vcr.request import Request as VcrRequest
 
 from quickapp.common.tool_call_context import current_tool_call_id
 from tests.component_tests.harness.core_requests import TOOL_CALL_ID_HEADER
-from tests.component_tests.harness.live_server import live_server
 from tests.component_tests.harness.recording import (
-    LIVE_SERVER_NETLOCS,
     Recording,
     _ReadableYamlSerializer,
     _scrub_request,
     interaction_key,
     recording,
 )
+from tests.test_servers.live import LIVE_SERVER_NETLOCS, live_server
 
 CHAT_PATH = "/openai/deployments/model-a/chat/completions"
 

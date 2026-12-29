@@ -1,7 +1,7 @@
 """Runs local test servers (MCP, REST) live on a free localhost port.
 
-A live server is registered in ``LIVE_SERVER_NETLOCS``, so its traffic is never recorded: every
-test talks to a fresh instance with its own state.
+A live server is registered in ``LIVE_SERVER_NETLOCS`` while it runs, so the component-test
+recorder never records its traffic (``is_live``): tests always talk to the real local server.
 """
 
 import socket
@@ -9,11 +9,18 @@ import threading
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
+from urllib.parse import urlsplit
 
 import uvicorn
 from starlette.types import ASGIApp
 
-from tests.component_tests.harness.recording import LIVE_SERVER_NETLOCS
+LIVE_SERVER_NETLOCS: set[str] = set()
+"""``host:port`` of the local test servers running now."""
+
+
+def is_live(uri: str) -> bool:
+    """Whether ``uri`` points at a running local test server."""
+    return urlsplit(uri).netloc in LIVE_SERVER_NETLOCS
 
 
 def _free_port() -> int:

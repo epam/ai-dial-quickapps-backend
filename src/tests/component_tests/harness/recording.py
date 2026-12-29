@@ -2,7 +2,7 @@
 
 Record mode (``RECORD=1``) sends every Core request to the real DIAL Core from ``.env`` and saves
 the exchanges to a cassette. Replay mode (default) serves them back with no network. Requests to
-the local REST/MCP test servers (registered in ``LIVE_SERVER_NETLOCS``) are never recorded and
+the local REST/MCP test servers (``tests.test_servers.live``) are never recorded and
 always run live. A DIAL Core on localhost (the local docker stack) is recorded like any other.
 
 Matching never looks at our prompts or tool definitions, so a prompt change cannot cause a miss:
@@ -31,6 +31,7 @@ from vcr.request import Request as VcrRequest
 
 from quickapp.common.tool_call_context import current_tool_call_id
 from tests.component_tests.harness.core_requests import TOOL_CALL_ID_HEADER, deployment_of
+from tests.test_servers.live import is_live
 
 CORE_PLACEHOLDER = "http://core"
 _CORE_SCHEME, _CORE_NETLOC = urlsplit(CORE_PLACEHOLDER)[:2]
@@ -48,14 +49,6 @@ _GENERATED_SEGMENT = re.compile(
 
 def is_record_mode() -> bool:
     return os.getenv("RECORD", "").lower() in ("1", "true", "yes")
-
-
-LIVE_SERVER_NETLOCS: set[str] = set()
-"""``host:port`` of local test servers that tests talk to live; see ``live_server.live_server``."""
-
-
-def _is_live_server(uri: str) -> bool:
-    return urlsplit(uri).netloc in LIVE_SERVER_NETLOCS
 
 
 def _body_json(request: VcrRequest) -> Any:
@@ -95,7 +88,7 @@ def _key_matcher(live: VcrRequest, recorded: VcrRequest) -> None:
 
 def _scrub_request(request: VcrRequest) -> VcrRequest | None:
     """vcrpy's ``before_record_request``: runs on a copy of every request, live or stored."""
-    if _is_live_server(request.uri):
+    if is_live(request.uri):
         return None
     parts = urlsplit(request.uri)
     request.uri = urlunsplit((_CORE_SCHEME, _CORE_NETLOC, parts.path, parts.query, ""))
