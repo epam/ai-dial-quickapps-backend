@@ -111,7 +111,7 @@ run_python: install_dev
 
 # --- Testing ---
 
-PYTEST_UNIT = $(POETRY) run pytest src/tests/unit_tests -m "not integration and not e2e"
+PYTEST_UNIT = $(POETRY) run pytest src/tests/unit_tests src/tests/component_tests -m "not integration and not e2e"
 
 test: install_dev
 	$(PYTEST_UNIT) --junitxml=reports/tests-unit.xml $(ARGS)
