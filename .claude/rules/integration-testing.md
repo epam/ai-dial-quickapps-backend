@@ -12,12 +12,11 @@ paths:
 ## Running
 
 ```bash
-make integration_test MODEL=<model>                  # from cache (single model)
-make integration_test_all                            # all models in INTEGRATION_TEST_MODELS (sequential, local)
-make integration_test_ci MODEL=<model>               # CI entry point (single model, fails if MODEL unset)
-REFRESH=TRUE make integration_test MODEL=<model>     # build cache against live DIAL Core (only if absent)
-REFRESH=TRUE make integration_test_all               # refresh cache for all configured models
-make e2e_test                                         # happy-path e2e (always live)
+make test_integration MODEL=<model>                  # from cache (single model)
+make test_integration_all                            # all models in INTEGRATION_TEST_MODELS (sequential, local)
+REFRESH=TRUE make test_integration MODEL=<model>     # build cache against live DIAL Core (only if absent)
+REFRESH=TRUE make test_integration_all               # refresh cache for all configured models
+make test_e2e                                        # happy-path e2e (always live)
 ```
 
 ### CI (optional, manual)
@@ -259,7 +258,7 @@ In `cache_middleware.py` — models that are **never cached** (always proxied li
 ### Refreshing the Cache
 
 ```bash
-REFRESH=TRUE make integration_test MODEL=<model>
+REFRESH=TRUE make test_integration MODEL=<model>
 ```
 
 - Rebuilds cache against live DIAL Core

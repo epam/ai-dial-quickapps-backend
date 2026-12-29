@@ -30,7 +30,8 @@ unit_tests/
 ## Running
 
 ```bash
-make test                          # all unit tests
+make test                          # unit + component tests
+make test_unit                     # unit tests only
 make test ARGS="-k test_name -x"   # filtered, stop on first failure
 make test_cov                      # with coverage report
 ```

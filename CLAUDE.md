@@ -24,16 +24,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | Format specific files/dirs | `make format FILES="src/quickapp/core/agent"` | |
 | Lint (all checks) | `make lint` | Runs: `poetry check --lock` + `flake8` + `black --check` + `isort --check` + `autoflake --check` + `mypy` + schema check |
 | Type check only | `make mypy` | |
-| Unit tests | `make test` | |
+| Unit + component tests | `make test` | Used by CI |
+| Unit tests only | `make test_unit` | |
 | Unit tests (filtered) | `make test ARGS="-k test_name -x"` | |
 | Unit tests + coverage | `make test_cov` | |
-| Component tests (replay) | `make component_test TEST=<-k expr>` | Also run by `make test`; no network, no secrets |
-| Component tests (record) | `make component_record TEST=<-k expr>` | Re-records cassettes against `DIAL_URL` from `.env` |
-| Component summaries | `make component_summary` | Regenerates the readable `summary.md` in each case folder |
-| Integration tests (single model) | `make integration_test MODEL=<model>` | Automatically starts/stops the local MCP + REST test server |
-| Integration tests (all models, local) | `make integration_test_all` | Sequential run over `INTEGRATION_TEST_MODELS` in Makefile |
-| Integration tests (CI) | `make integration_test_ci MODEL=<model>` | Used by the manual **Integration Tests** GitHub Actions workflow |
-| E2E tests | `make e2e_test` | |
+| Component tests (replay) | `make test_component TEST=<-k expr>` | Also run by `make test`; no network, no secrets |
+| Component tests (record) | `make test_component_record TEST=<-k expr>` | Re-records cassettes against `DIAL_URL` from `.env` |
+| Component summaries | `make test_component_summaries` | Regenerates the readable `summary.md` in each case folder |
+| Integration tests (single model) | `make test_integration MODEL=<model>` | Automatically starts/stops the local MCP + REST test server |
+| Integration tests (all models) | `make test_integration_all` | Sequential run over `INTEGRATION_TEST_MODELS` in Makefile; used by the manual **Integration Tests** GitHub Actions workflow |
+| E2E tests | `make test_e2e` | |
 | Dump app schema | `make dump_app_schema` | |
 
 > **Note:** `PYDANTIC_V2=True` is enforced by the Makefile (aidial-sdk requirement) — do not override it.

@@ -93,4 +93,4 @@ denied; the app has no permission for it"). It goes through the tool's fallback 
 
 | Suite | Runs | Covers |
 |---|---|---|
-| `src/tests/integration_tests/test_projects.py` | with the other integration tests (`make integration_test MODEL=...`): in-process, static key; skipped when Core has no v2 project API | instructions, `context/` read, a file written in chat 1 found in chat 2 under `artifacts/`, no header, an MCP file output in `artifacts/`, an assistant-only MCP file (`audience: ["assistant"]`) kept out of `artifacts/` |
+| `src/tests/integration_tests/test_projects.py` | with the other integration tests (`make test_integration MODEL=...`): in-process, static key; skipped when Core has no v2 project API | instructions, `context/` read, a file written in chat 1 found in chat 2 under `artifacts/`, no header, an MCP file output in `artifacts/`, an assistant-only MCP file (`audience: ["assistant"]`) kept out of `artifacts/` |

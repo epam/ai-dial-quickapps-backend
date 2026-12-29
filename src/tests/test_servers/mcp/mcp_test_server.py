@@ -10,7 +10,7 @@ from pydantic import AnyUrl
 
 mcp = FastMCP("TEST_MCP_SERVER")
 
-# Shared by the integration tests (`make start_test_server`, fixed port) and the component tests
+# Shared by the integration tests (`make test_server_start`, fixed port) and the component tests
 # (`mcp.http_app()` on a free port). Fixture files resolve next to this module, not the working directory.
 _HERE = Path(__file__).parent
 
