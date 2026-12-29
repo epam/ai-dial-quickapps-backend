@@ -24,7 +24,7 @@ commands: `src/tests/component_tests/README.md`.
 
 ## Recording
 
-- `make component_record TEST=<-k expr>` records against `DIAL_URL`/`DIAL_API_KEY` from `.env`. Files are
+- `make test_component_record TEST=<-k expr>` records against `DIAL_URL`/`DIAL_API_KEY` from `.env`. Files are
   replaced only when the test passes.
 - Before committing, read `summary.md` and the cassette diff, and search the cassette for real hosts and
   bucket IDs. The recorder refuses only the `DIAL_URL` host and the API key.

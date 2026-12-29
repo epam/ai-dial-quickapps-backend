@@ -53,7 +53,7 @@ The old integration suite also has to go once both questions have a home.
 Once the logic suites are ported (Part 1) and the contract stage runs nightly:
 - **Delete** `test_runner/cache/`, `similarity_checker.py`, `e2e_runner.py`, `app_test_module.py`, the committed `.response` files, `test_e2e.py`, `test_usage_statistics.py` and `stub_deployment.py`'s `usage-stub-*` handling (Usage Statistics is out of scope).
 - `test_projects.py` is replaced by the component projects case (Part 1, OQ-1) plus the projects smoke flow.
-- **Remove** the `sentence-transformers`/`torch` integration group, the `make e2e_test` and `make integration_test*` targets, and the `e2e`/`integration` markers.
+- **Remove** the `sentence-transformers`/`torch` integration group, the `make test_e2e` and `make test_integration*` targets, and the `e2e`/`integration` markers.
 - **Update** `.claude/rules/integration-testing.md`, `src/tests/integration_tests/README.md`, `docs/local-development.md` and the Testing sections of `CLAUDE.md`.
 
 ---
@@ -96,13 +96,13 @@ expect:
 
 ### Breaking changes
 
-None for users. For developers, `make integration_test*` and `make e2e_test` are removed; `make component_*` (Part 1) and the contract target replace them.
+None for users. For developers, `make test_integration*` and `make test_e2e` are removed; `make test_component*` (Part 1) and the contract target replace them.
 
 ## Summary of Changes
 
 | Component | Change |
 |---|---|
-| `Makefile` | **New** `contract_test`; `integration_test*` and `e2e_test` removed |
+| `Makefile` | **New** `test_contract`; `test_integration*` and `test_e2e` removed |
 | `pyproject.toml` | **Remove** the integration group (`torch`, `sentence-transformers`) and the `e2e`/`integration` markers |
 | `src/tests/integration_tests/` | Harness, cache, `test_e2e.py`, `test_usage_statistics.py`, `test_projects.py` **deleted** |
 | `.github/workflows/integration-tests.yml` | Becomes the nightly contract stage |

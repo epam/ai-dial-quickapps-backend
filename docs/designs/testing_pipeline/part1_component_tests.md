@@ -37,7 +37,7 @@ are covered by [Part 2](part2_contract_and_eval.md).
 
 ### UC-1: Add a test case
 
-**Trigger:** A developer writes a test (app config, user messages, intent asserts) and runs `make component_record TEST=…`.\
+**Trigger:** A developer writes a test (app config, user messages, intent asserts) and runs `make test_component_record TEST=…`.\
 **Behavior:** The case runs against real dev Core. Every Core HTTP exchange is saved to a cassette, with a readable `summary.md`.\
 **Outcome:** The developer reads `summary.md`; if the result is what they expect, they commit the case folder. That result is the expected one. CI replays the case offline.
 
@@ -112,7 +112,7 @@ streaming and errors only**. Logic that depends on individual branches stays in 
 - **Summary:** `summary.md` in the case folder, generated from the cassette on recording: every Core request in order and, per LLM call, the messages sent, the model's reply and the tools it called. Reviewers read it instead of the cassette.
 - **Staleness:** each recorded completion call stores a hash of its system prompt and tool schemas. On replay, a differing hash marks the case **stale**: it still passes, and a "stale cassettes" summary goes to the CI job summary. This is the only signal for a pure wording change.
 - **Errors:** a cassette override helper, e.g. `cassette.fail(deployment=…, call=2, status=429)` or `cassette.stream_cut(after_chunks=3)`. Error body shapes come from `src/tests/sample_apps/error_injection_app`.
-- **Recording** is a developer-only step (`make component_record`), which needs dev Core and secrets. CI only replays; a missing cassette fails with "record this case".
+- **Recording** is a developer-only step (`make test_component_record`), which needs dev Core and secrets. CI only replays; a missing cassette fails with "record this case".
 - **Model families:** one default recording model. Family-specific tests (temperature rules, Claude thinking blocks, Gemini quirks) assert only the *request shape*; provider acceptance belongs to Part 2.
 
 ### 4. Test cases
@@ -195,9 +195,9 @@ Small PRs, each reviewable on its own, opened as one linear stack (each PR based
 | 2 | `chore(tests): share the MCP test server` | Move it to `src/tests/test_servers/mcp/`, `pillow` to the test group, drop the header `print`; integration tests unchanged | — |
 | 3 | `feat(tools): expose current tool_call_id` | `current_tool_call_id` ContextVar in `common/`, set by `StagedBaseTool`, plus unit tests | — |
 | 4 | `test: component-test recorder` | `recording.py`, `vcrpy`, unit tests of the recorder itself (key, scrubbing, serializer, keep-only-on-pass, leak guard); `component_tests` added to `make test` | 3 |
-| 5 | `test: first component test (MCP)` | App client, response accessors, live servers, `conftest`, the MCP case, `dirty-equals`, `make component_test` / `component_record`, README, `.claude/rules/component-testing.md`, the Testing sections of `CLAUDE.md` and `docs/local-development.md`, the `.gitattributes` `linguist-generated` entry | 2, 4 |
+| 5 | `test: first component test (MCP)` | App client, response accessors, live servers, `conftest`, the MCP case, `dirty-equals`, `make test_component` / `test_component_record`, README, `.claude/rules/component-testing.md`, the Testing sections of `CLAUDE.md` and `docs/local-development.md`, the `.gitattributes` `linguist-generated` entry | 2, 4 |
 | 6 | `test: check LLM request structure on replay` | Compare each replayed LLM request with the recorded one by structure; re-record the MCP case | 5 |
-| 7 | `test: readable recording summaries` | `summary.md` per case, `make component_summary` | 5 |
+| 7 | `test: readable recording summaries` | `summary.md` per case, `make test_component_summaries` | 5 |
 
 **Then, one PR each:**
 - Reliability: `max_retries=0` in replay, the cassette scrub CI check, role-keeping bucket placeholders, replacing only the `DIAL_URL` host (not every recorded host), and the loud failure for two same-key requests in flight (Section 3).
@@ -226,7 +226,7 @@ None.
 | `src/tests/component_tests/` | **New**: harness, `cases/<area>/test_<suite>.py` tests with artefacts in `test_<suite>/<case>/` (cassette, summary), cassette scrub check |
 | `src/tests/test_servers/mcp/` | **Moved** from `integration_tests/test_runner/mcp_server/`, shared by both test suites |
 | `common/` (`staged_base_tool.py`) | **New** `ContextVar` holding the executing `tool_call_id`, set around every tool run |
-| `Makefile` | `PYTEST_UNIT` includes component tests; **new** `component_test`, `component_record`, `component_summary` |
+| `Makefile` | `PYTEST_UNIT` includes component tests; **new** `test_component`, `test_component_record`, `test_component_summaries` |
 | `pyproject.toml` | **Add** `vcrpy`, `dirty-equals` (test); **move** `pillow` from the integration group to test |
 | `CLAUDE.md`, `docs/local-development.md`, `src/tests/component_tests/README.md`, **new** `.claude/rules/component-testing.md` | Component-test commands and layout (PR 5) |
 | `.gitattributes` | **New** `linguist-generated` entry for case cassettes (PR 5) |

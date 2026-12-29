@@ -15,11 +15,11 @@ export
 export PYDANTIC_V2=True
 
 .PHONY: init_venv install install_dev install_integration install_all clean \
-	lint mypy format install_pre_commit_hooks run_chat run_error_injection_app test test_cov \
-	component_test component_record component_summary \
-	dump_app_schema dump_internal_tools dump_config_support_openapi generate_dial_config generate_certs start_test_server stop_test_server \
-	integration_test integration_test_run integration_test_ci integration_test_all print-integration-test-models \
-	e2e_test run_python \
+	lint mypy format install_pre_commit_hooks run_chat run_error_injection_app test test_unit test_cov \
+	test_component test_component_record test_component_summaries \
+	dump_app_schema dump_internal_tools dump_config_support_openapi generate_dial_config generate_certs test_server_start test_server_stop \
+	test_integration test_integration_no_server test_integration_all test_integration_models \
+	test_e2e run_python \
 	black black_check isort isort_check autoflake autoflake_check flake8
 
 init_venv:
@@ -117,6 +117,10 @@ PYTEST_UNIT = $(POETRY) run pytest src/tests/unit_tests src/tests/component_test
 test: install_dev
 	$(PYTEST_UNIT) --junitxml=reports/tests-unit.xml $(ARGS)
 
+# Unit tests only (no component tests).
+test_unit: install_dev
+	$(POETRY) run pytest src/tests/unit_tests -m "not integration and not e2e" $(ARGS)
+
 test_cov: install_dev
 	$(PYTEST_UNIT) --cov=src/quickapp --cov-report=term-missing $(ARGS)
 
@@ -126,16 +130,16 @@ test_cov: install_dev
 COMPONENT_PYTEST = $(POETRY) run pytest src/tests/component_tests -k "$(TEST)"
 
 # Replay from cassettes: no network, no secrets.
-component_test: install_dev
+test_component: install_dev
 	$(COMPONENT_PYTEST) $(ARGS)
 
 # Re-record cassettes against the DIAL Core from .env (DIAL_URL / DIAL_API_KEY).
 # Files are replaced only when the test passes.
-component_record: install_dev
+test_component_record: install_dev
 	RECORD=1 $(COMPONENT_PYTEST) $(ARGS)
 
 # Regenerate the readable summary.md in each case folder (no network).
-component_summary: install_dev
+test_component_summaries: install_dev
 	PYTHONPATH=src $(POETRY) run python -m tests.component_tests.harness.summary
 
 dump_app_schema: install_dev
@@ -157,13 +161,13 @@ generate_dial_config: install_dev
 generate_certs:
 	./docker_compose_files/keycloak/generate-certs.sh
 
-start_test_server: stop_test_server
+test_server_start: test_server_stop
 	echo "Starting MCP + REST servers..."
 	PYTHONPATH=src $(POETRY) run python src/tests/integration_tests/data_server_for_tests.py & echo $$! > .mcp_rest_server.pid
 	sleep 1
 	echo "Servers started with PID `cat .mcp_rest_server.pid`"
 
-stop_test_server:
+test_server_stop:
 	@$(POETRY) run python src/tests/integration_tests/stop_data_server_for_tests.py stop || true
 
 # Canonical integration-test matrix (one per provider family). Update when DIAL deployments change.
@@ -180,40 +184,34 @@ INTEGRATION_PYTEST = ENABLE_PREVIEW_FEATURES=true $(POETRY) run pytest -n $(or $
 	--junitxml=reports/tests-integration-$(MODEL_REPORT_SUFFIX).xml \
 	-m "integration" $(ARGS)
 
-print-integration-test-models:
+test_integration_models:
 	@printf '%s\n' $(INTEGRATION_TEST_MODELS)
 
-integration_test: install_integration
-	$(MAKE) start_test_server
+test_integration: install_integration
+	$(MAKE) test_server_start
 	@status=0; \
 	$(INTEGRATION_PYTEST) || status=$$?; \
-	$(MAKE) stop_test_server; \
+	$(MAKE) test_server_stop; \
 	exit $$status
 
-integration_test_run:
+test_integration_no_server:
 	$(INTEGRATION_PYTEST)
 
-integration_test_ci:
-ifndef MODEL
-	$(error MODEL is required, e.g. make integration_test_ci MODEL=gemini-2.5-pro)
-endif
-	$(MAKE) integration_test MODEL=$(MODEL)
-
-integration_test_all: install_integration
-	$(MAKE) start_test_server
+test_integration_all: install_integration
+	$(MAKE) test_server_start
 	@failed=""; \
 	for model in $(INTEGRATION_TEST_MODELS); do \
 		echo "=== Integration tests: $$model ==="; \
-		if ! $(MAKE) integration_test_run MODEL="$$model"; then \
+		if ! $(MAKE) test_integration_no_server MODEL="$$model"; then \
 			echo "=== FAILED: $$model ==="; \
 			failed="$$failed $$model"; \
 		fi; \
 	done; \
-	$(MAKE) stop_test_server; \
+	$(MAKE) test_server_stop; \
 	if [ -n "$$failed" ]; then \
 		echo "Integration tests failed for:$$failed"; \
 		exit 1; \
 	fi
 
-e2e_test: install_integration
+test_e2e: install_integration
 	ENABLE_PREVIEW_FEATURES=true $(POETRY) run pytest -n $(or ${WORKERS},logical) --no-cache --junitxml=reports/tests-e2e.xml -m "e2e" $(ARGS)

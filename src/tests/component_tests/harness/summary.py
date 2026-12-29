@@ -4,7 +4,7 @@ Long texts are folded into ``<details>`` blocks with the full text inside.
 
 Written next to the cassette (``summary.md`` in the case folder) on every recording and committed
 with it, so a reviewer reads the flow without parsing the cassette. Regenerate all summaries from the existing cassettes
-(no network) with ``make component_summary``.
+(no network) with ``make test_component_summaries``.
 """
 
 import html

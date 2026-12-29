@@ -206,7 +206,7 @@ Navigation: [Documentation hub](./README.md) · [Configuration / env vars](../CO
     make test                          # Run all unit and component tests
     make test ARGS="-k test_name -x"   # Run specific tests / fail fast
     make test_cov                      # Run unit tests with coverage report
-    make component_test                # Run component tests only (recorded DIAL Core traffic, offline)
+    make test_component                # Run component tests only (recorded DIAL Core traffic, offline)
     ```
 
 5. Run arbitrary Python scripts:

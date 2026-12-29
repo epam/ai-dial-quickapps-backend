@@ -58,9 +58,9 @@ Don't use `monkeypatch.setenv` for app settings: the app is already built when t
 
 | Task | Command |
 |---|---|
-| Replay (CI) | `make test` (with unit tests) or `make component_test [TEST=<-k expression>]` |
-| Record / re-record a case | `make component_record TEST=<test name or -k expression>` (uses `DIAL_URL`/`DIAL_API_KEY` from `.env`) |
-| Regenerate readable summaries | `make component_summary` (no network) |
+| Replay (CI) | `make test` (with unit tests) or `make test_component [TEST=<-k expression>]` |
+| Record / re-record a case | `make test_component_record TEST=<test name or -k expression>` (uses `DIAL_URL`/`DIAL_API_KEY` from `.env`) |
+| Regenerate readable summaries | `make test_component_summaries` (no network) |
 
 A recording is committed only if the test passes, so a transient model error never overwrites a
 good cassette. Before committing, read `summary.md` and the cassette diff, and search the cassette for real
