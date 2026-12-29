@@ -140,7 +140,7 @@ generate_certs:
 
 start_test_server: stop_test_server
 	echo "Starting MCP + REST servers..."
-	$(POETRY) run python src/tests/integration_tests/data_server_for_tests.py & echo $$! > .mcp_rest_server.pid
+	PYTHONPATH=src $(POETRY) run python src/tests/integration_tests/data_server_for_tests.py & echo $$! > .mcp_rest_server.pid
 	sleep 1
 	echo "Servers started with PID `cat .mcp_rest_server.pid`"
 
